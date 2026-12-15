@@ -135,7 +135,7 @@
         },
         "data_description": {
           "control_tiles": "Internet, Gaming, Social, Video, Porn, Gambling, Violence, Drug & Alcohol, P2P, Shopping, VPN sites.",
-          "control_apps": "Each picked app becomes a 'Block <app>' switch on every picked target.",
+          "control_apps": "Each picked app becomes a 'Block (app name)' switch on every picked target.",
           "control_toggles": "Emergency Access and Rules Active follow the target's Block timer: they switch back by themselves when it runs out.",
           "control_time_limits": "Daily time limits for Internet or an app, like the app's Time Limit. Each picked device, group, user or network gets a daily-limit number (0 = no limit), a time-used-today sensor, an on/off switch and a +30 minutes button."
         }
