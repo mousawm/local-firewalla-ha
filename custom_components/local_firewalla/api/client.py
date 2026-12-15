@@ -1025,6 +1025,17 @@ class FirewallaApiClient:
             target=host_mac,
         )
 
+    async def async_set_feature(self, feature: str, enabled: bool) -> None:
+        """Turn one box feature (the app's main Ad Block switch...) on or off."""
+        await self._async_send_local_message(
+            message_type=_COMMAND_MESSAGE_TYPE,
+            data={
+                _COMMAND_ITEM_KEY: "enableFeature" if enabled else "disableFeature",
+                _COMMAND_VALUE_KEY: {"featureName": feature},
+            },
+            target=DEFAULT_INIT_TARGET,
+        )
+
     async def async_delete_host(self, host_mac: str) -> dict[str, object]:
         """Delete one MAC-identified host device from the Firewalla inventory."""
         return await self._async_send_local_message(

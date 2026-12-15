@@ -146,6 +146,11 @@ class PolicyToggle:
     # ("Group On"). The box's DNS plugins read `true` as on, `null` as
     # explicitly off and `false` (or nothing) as "inherit".
     inherits: bool = False
+    # The box feature behind the app's main switch on the feature's own page
+    # (Ad Block, Safe Search, ...). It is turned on and off with the
+    # `enableFeature` / `disableFeature` commands, not with a policy; when it
+    # is off the setting does nothing anywhere.
+    feature: str | None = None
 
 
 _ALL: Final = (
@@ -171,6 +176,7 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         PolicyShape.BOOL,
         _ALL,
         inherits=True,
+        feature="adblock",
     ),
     PolicyToggle(
         "safe_search",
@@ -180,6 +186,7 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         PolicyShape.STATE,
         _ALL,
         inherits=True,
+        feature="safe_search",
     ),
     PolicyToggle(
         "family_protect",
@@ -189,6 +196,7 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         PolicyShape.BOOL,
         _ALL,
         inherits=True,
+        feature="family_protect",
     ),
     PolicyToggle(
         "dns_over_https",
@@ -198,6 +206,7 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         PolicyShape.STATE,
         _ALL,
         inherits=True,
+        feature="doh",
     ),
     PolicyToggle(
         "unbound",
@@ -207,6 +216,7 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         PolicyShape.STATE,
         _ALL,
         inherits=True,
+        feature="unbound",
     ),
     PolicyToggle(
         "monitoring",

@@ -328,6 +328,9 @@ class FirewallaToggleSwitch(FirewallaControlEntity, SwitchEntity):
         if POLICY_TOGGLES_BY_KEY[self._toggle_key].inherits:
             # "own", or inherited from a "group", the "network" or the "box".
             attributes["source"] = target.toggle_sources.get(self._toggle_key, "own")
+            if self._toggle_key in target.all_devices:
+                # The box policy: on for every device ("Apply To: All Devices").
+                attributes["all_devices"] = target.all_devices[self._toggle_key]
         if self._toggle_key == "emergency_access" and target.emergency_until:
             attributes["ends_at"] = datetime.fromtimestamp(
                 target.emergency_until, UTC

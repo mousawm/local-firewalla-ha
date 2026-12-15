@@ -19,7 +19,7 @@ from Home Assistant:
 | **Internet / Gaming / Social / Video / Porn / Gambling / Violence / Drug & Alcohol** tiles (and P2P, Shopping, VPN sites under *More*) | `switch.<target>_block_<tile>` |
 | **App blocks** (YouTube, TikTok, Roblox, Discord, Disney+ ...) | `switch.<target>_block_<app>` |
 | **Block For 30 Minutes / 1 Hour / Block For... / Block Until... / Always Block** | `select.<target>_block_timer` decides how long a switch-on lasts, or call `local_firewalla.block` with `minutes` / `until` / `always` |
-| **Ad Block, Safe Search, Family Protect, DNS over HTTPS, Unbound** | toggle switches on the box, networks, groups, users and devices |
+| **Ad Block, Safe Search, Family Protect, DNS over HTTPS, Unbound** | toggle switches on the box, networks, groups, users and devices. The box switch is the app's main switch on the feature's page; the others are its "Apply To" choices and show inherited states ("Group On") |
 | **VqLAN, Device Isolation** | toggle switches on groups and networks |
 | **Emergency Access** (device) | switch; turns itself off when the block timer runs out |
 | **Monitoring** (device), **pause all rules** (box) | switches |

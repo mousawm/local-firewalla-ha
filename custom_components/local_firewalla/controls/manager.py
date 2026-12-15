@@ -247,6 +247,15 @@ class FirewallaControlManager:
             raise FirewallaControlError(
                 f"{toggle_key} is not available on {target.name}"
             )
+        if (
+            target.kind is TargetKind.BOX
+            and toggle.feature
+            and toggle.feature in self.snapshot.features
+        ):
+            # The app's main switch for the feature, on its own page.
+            await self._client.async_set_feature(toggle.feature, turn_on)
+            await self._coordinator.async_request_refresh()
+            return
         value: dict[str, Any] = {
             toggle.policy_key: build_toggle_value(
                 target.policy,

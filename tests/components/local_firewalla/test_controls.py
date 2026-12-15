@@ -299,6 +299,10 @@ class _FakeClient:
         self.policies: list[tuple[str, dict[str, Any]]] = []
         self.updated: list[dict[str, Any]] = []
         self.paused: list[tuple[str, bool]] = []
+        self.features: list[tuple[str, bool]] = []
+
+    async def async_set_feature(self, feature: str, enabled: bool) -> None:
+        self.features.append((feature, enabled))
 
     async def async_create_rule_raw(self, value: dict[str, Any]) -> str:
         self.created.append(value)
@@ -834,3 +838,52 @@ async def test_turning_an_inherited_toggle_off_writes_null() -> None:
     # Non-inheriting toggles keep plain booleans below the box.
     await manager.async_set_toggle(tv, "monitoring", False)
     assert client.policies[-1] == (TV, {"monitor": False})
+
+
+# --- the app's main feature switches (Ad Block page, ...) ---------------------
+
+
+def _feature_payload(**features: bool) -> dict[str, Any]:
+    payload = _inheritance_payload()
+    payload["runtimeFeatures"] = {"adblock": True, "safe_search": True, **features}
+    return payload
+
+
+def test_box_switch_is_the_app_feature_switch() -> None:
+    # Box policy says Ad Block applies to all devices, but the feature is off.
+    snap = build_control_snapshot(_feature_payload(adblock=False), now=NOW)
+    box = snap.find(TargetKind.BOX, "box")
+    tv = snap.find(TargetKind.DEVICE, TV)
+    assert box.toggles["ad_block"] is False
+    assert box.toggle_sources["ad_block"] == "feature"
+    assert box.all_devices["ad_block"] is True
+    # With the feature off, it is off everywhere, as in the app.
+    assert (tv.toggles["ad_block"], tv.toggle_sources["ad_block"]) == (False, "feature")
+
+    snap = build_control_snapshot(_feature_payload(), now=NOW)
+    assert snap.find(TargetKind.BOX, "box").toggles["ad_block"] is True
+    tv = snap.find(TargetKind.DEVICE, TV)
+    assert (tv.toggles["ad_block"], tv.toggle_sources["ad_block"]) == (True, "box")
+    # Safe Search: feature on, the group turns it on for the TV.
+    assert tv.toggle_sources["safe_search"] == "group"
+    # A feature the box does not report keeps reading the box policy.
+    box = snap.find(TargetKind.BOX, "box")
+    assert box.toggle_sources["family_protect"] == "own"
+
+
+async def test_box_switch_sends_enable_and_disable_feature() -> None:
+    client = _FakeClient()
+    manager = FirewallaControlManager(_FakeCoordinator(_feature_payload()), client)
+
+    await manager.async_set_toggle("box_box", "ad_block", False)
+    await manager.async_set_toggle("box_box", "safe_search", True)
+    assert client.features == [("adblock", False), ("safe_search", True)]
+    assert client.policies == []
+    # Devices still get their own policy ("Apply To").
+    await manager.async_set_toggle(
+        _key(manager, TargetKind.DEVICE, TV), "ad_block", True
+    )
+    assert client.policies == [(TV, {"adblock": True})]
+    # Without runtimeFeatures the box policy is written, as before.
+    await manager.async_set_toggle("box_box", "family_protect", True)
+    assert client.policies[-1] == ("0.0.0.0", {"family": True})

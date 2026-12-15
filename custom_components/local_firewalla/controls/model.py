@@ -136,9 +136,13 @@ class ControlTarget:
     tiles: dict[str, BlockState] = field(default_factory=dict)
     apps: dict[str, BlockState] = field(default_factory=dict)
     toggles: dict[str, bool] = field(default_factory=dict)
-    # Where each toggle's state comes from: "own", "group", "network", "box"
-    # or "default" (only inheriting toggles can be anything but "own").
+    # Where each toggle's state comes from: "own", "group", "network", "box",
+    # "default", or "feature" (the box's main switch for the feature; off
+    # means off everywhere). Only inheriting toggles vary.
     toggle_sources: dict[str, str] = field(default_factory=dict)
+    # Box only: inheriting toggles applied to all devices by the box policy
+    # (the app's "Apply To: All Devices").
+    all_devices: dict[str, bool] = field(default_factory=dict)
     # Daily time limits keyed by "internet" or an app id.
     time_limits: dict[str, TimeLimitState] = field(default_factory=dict)
     # Device-only details shown on the app's device page.
@@ -171,6 +175,7 @@ class ControlTarget:
             "apps": {key: state.as_dict() for key, state in self.apps.items()},
             "toggles": dict(self.toggles),
             "toggle_sources": dict(self.toggle_sources),
+            "all_devices": dict(self.all_devices),
             "time_limits": (
                 {key: limit.as_dict(now) for key, limit in self.time_limits.items()}
                 if self.kind in TIME_LIMIT_KINDS
@@ -194,6 +199,8 @@ class ControlSnapshot:
     targets: dict[str, ControlTarget] = field(default_factory=dict)
     apps: dict[str, str] = field(default_factory=dict)
     rule_count: int = 0
+    # The box's feature switches (`runtimeFeatures`), e.g. {"adblock": True}.
+    features: dict[str, bool] = field(default_factory=dict)
 
     def by_kind(self, kind: TargetKind) -> list[ControlTarget]:
         """Return targets of one kind sorted by name."""
@@ -743,12 +750,17 @@ def build_control_snapshot(
         t.target_id: t.policy for t in targets if t.kind is TargetKind.NETWORK
     }
     box = targets[0]
+    raw_features = payload.get("runtimeFeatures")
+    if isinstance(raw_features, Mapping):
+        snapshot.features = {str(name): bool(on) for name, on in raw_features.items()}
     for target in targets:
         if target.rule_tags:
             refs = set(target.rule_tags)
             target.member_count = sum(1 for d in devices if refs & set(d.parent_tags))
         _fill_states(target, rules, snapshot.apps)
-        _inherit_toggles(target, box.policy, network_policies, tag_policies)
+        _inherit_toggles(
+            target, box.policy, network_policies, tag_policies, snapshot.features
+        )
         snapshot.targets[target.unique_key] = target
     return snapshot
 
@@ -758,16 +770,29 @@ def _inherit_toggles(
     box_policy: Mapping[str, Any],
     network_policies: Mapping[str, Mapping[str, Any]],
     tag_policies: Mapping[str, Mapping[str, Any]],
+    features: Mapping[str, bool],
 ) -> None:
     """Resolve inheriting toggles the way the box applies them.
 
-    A device follows its own setting, then its groups and users, then its
-    network, then the box; groups, users and networks follow the box.
+    The box's switch is the feature itself, as on the app's feature page.
+    Below it, nothing is on while the feature is off; otherwise a device
+    follows its own setting, then its groups and users, then its network,
+    then the box policy ("all devices"); groups, users and networks follow
+    the box policy.
     """
-    if target.kind is TargetKind.BOX:
-        return
     for toggle in POLICY_TOGGLES:
         if not toggle.inherits or toggle.key not in target.toggles:
+            continue
+        feature_on = features.get(toggle.feature) if toggle.feature else None
+        if target.kind is TargetKind.BOX:
+            target.all_devices[toggle.key] = target.toggles[toggle.key]
+            if feature_on is not None:
+                target.toggles[toggle.key] = feature_on
+                target.toggle_sources[toggle.key] = "feature"
+            continue
+        if feature_on is False:
+            target.toggles[toggle.key] = False
+            target.toggle_sources[toggle.key] = "feature"
             continue
         chain: list[tuple[str, list[Mapping[str, Any]]]] = [("own", [target.policy])]
         if target.kind is TargetKind.DEVICE:
