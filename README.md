@@ -23,11 +23,12 @@ from Home Assistant:
 | **VqLAN, Device Isolation** | toggle switches on groups and networks |
 | **Emergency Access** (device) | switch; turns itself off when the block timer runs out |
 | **Monitoring** (device), **pause all rules** (box) | switches |
+| **Time Limits** (a daily allowance for the Internet or an app, then blocked until midnight) | `number.<target>_<limit>_daily_limit` (minutes, 0 = no limit), `sensor.<target>_<limit>_time_used_today`, `switch.<target>_<limit>_time_limit` (off = paused), `button.<target>_<limit>_extra_30_minutes` |
 | Device, group and user pages | a **Firewalla** sidebar panel styled like the app |
 
 Each device, group, user or network you pick becomes its own Home Assistant device holding those entities. You choose what to expose in
 **Settings → Devices & services → Local Firewalla HA → Configure → App controls**: tick the devices, groups, users and networks you care about, the
-tiles, the apps and the toggles. Nothing else is created, so a box with 100 devices does not flood Home Assistant.
+tiles, the apps, the toggles and the time limits (Internet by default). Nothing else is created, so a box with 100 devices does not flood Home Assistant.
 
 ### The sidebar panel
 
@@ -37,6 +38,8 @@ After setup a **Firewalla** item appears in the Home Assistant sidebar (admins o
 - **Devices**: Networks / Groups / Users / All tabs with search, just like the app.
 - **A device, group or user page**: the app tiles, app blocks and toggles. Tapping a tile opens the same sheet as the app:
   *Block For 30 Minutes*, *Block For 1 Hour*, *Block For...*, *Block Until...*, *Always Block*, or *Unblock*.
+- **Time Limits** on each device, group, user or network page: a usage bar per limit (used today, time left, *Limit reached*,
+  *Paused*), and a sheet to add a limit, change it, give 15 / 30 / 60 more minutes today, pause, resume or remove it.
 - **Alarms** and **Protect** (box-wide controls, pause all rules for a while).
 
 The panel works for every target on the box, picked in the options or not.
@@ -48,7 +51,9 @@ The panel works for every target on the box, picked in the options or not.
 | `local_firewalla.block` | `target` (MAC, IP, name, `group:5`, `box`), `block` (`gaming`, `internet`, `youtube` ...), and `minutes`, `until` or `always` |
 | `local_firewalla.unblock` | turns that block off |
 | `local_firewalla.set_toggle` | `toggle` (`ad_block`, `safe_search`, `emergency_access`, `rules_active` ...), `on`, optional `minutes` |
-| `local_firewalla.list_control_targets` | returns every target with what is blocked and the app ids you can use |
+| `local_firewalla.set_time_limit` | `target`, `limit` (`internet` or an app such as `youtube`), `minutes` per day (0 removes it) and/or `paused` |
+| `local_firewalla.add_extra_time` | `target`, `limit`, `minutes` more for today (ends at midnight) |
+| `local_firewalla.list_control_targets` | returns every target with what is blocked, its time limits and the app ids you can use |
 
 ```yaml
 # Kids' bedtime: block gaming and TikTok for the "Kids" group until 7 am
@@ -56,6 +61,12 @@ The panel works for every target on the box, picked in the options or not.
   data: { target: Kids, block: gaming, until: "{{ today_at('07:00') + timedelta(days=1) }}" }
 - action: local_firewalla.block
   data: { target: Kids, block: tiktok, until: "{{ today_at('07:00') + timedelta(days=1) }}" }
+
+# Two hours of YouTube a day for the "Kids" group, and 30 minutes more after chores
+- action: local_firewalla.set_time_limit
+  data: { target: Kids, limit: youtube, minutes: 120 }
+- action: local_firewalla.add_extra_time
+  data: { target: Kids, limit: youtube, minutes: 30 }
 ```
 
 ### How it maps to the box
@@ -65,6 +76,11 @@ category rules (`games`, `social`, `av`, `porn`, `gamble`, `violence`, `drugs`, 
 `mac` rules for Internet. Timed blocks carry `expire` and remove themselves. Toggles write the box's policy keys (`adblock`, `safeSearch`,
 `family`, `doh`, `unbound`, `monitor`, `isolation`, `acl` + `aclTimer`). Turning a block off deletes the target's own rule; a block that comes
 from a group shows as *Group On* and is turned off on the group.
+
+Time limits are `app_block` rules with an `appTimeUsage` quota (`quota` minutes per `period` `0 0 * * *`, i.e. per day), exactly as the app
+writes them. The box counts the minutes (`appTimeUsed`) and only blocks once the quota is used. Changing a limit, pausing it or giving extra
+time (`extraQuota` until `extraQuotaUntilTs`, the next midnight in Home Assistant's time zone) updates that rule in place. A limit set on a
+group shows on its devices as inherited; set the device's own limit to override it.
 
 ---
 

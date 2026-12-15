@@ -3,9 +3,22 @@
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.local_firewalla.const import (
+    CONF_AID,
+    CONF_EID,
+    CONF_GID,
+    CONF_HOST,
+    CONF_LICENSE,
+    CONF_SYMMETRIC_KEY,
+    DOMAIN,
+)
 from custom_components.local_firewalla.controls import (
     FirewallaControlError,
     FirewallaControlManager,
@@ -13,6 +26,12 @@ from custom_components.local_firewalla.controls import (
     build_control_snapshot,
 )
 from custom_components.local_firewalla.controls.options import get_control_options
+from custom_components.local_firewalla.models import (
+    FirewallaApplianceIdentityInput,
+    FirewallaApplianceRuntimeInput,
+    FirewallaHostRuntime,
+    FirewallaRuntimeSnapshot,
+)
 
 NOW = 1_800_000_000.0
 TV = "AA:BB:CC:00:00:01"
@@ -138,6 +157,62 @@ def _payload() -> dict[str, Any]:
                 "target": "violence",
                 "scope": [PHONE],
             },
+            # A 2-hour daily Internet limit on the TV, 45 minutes used.
+            {
+                "pid": "20",
+                "action": "app_block",
+                "type": "mac",
+                "target": TV,
+                "disabled": "0",
+                "appTimeUsage": {
+                    "app": "internet",
+                    "apps": ["internet"],
+                    "quota": 120,
+                    "period": "0 0 * * *",
+                    "uniqueMinute": True,
+                },
+                "appTimeUsed": 45,
+            },
+            # A 1-hour YouTube limit on the IOT group (sent as a JSON string),
+            # used up but with 30 extra minutes granted today.
+            {
+                "pid": "21",
+                "action": "app_block",
+                "type": "category",
+                "target": "TLX-fw-youtube",
+                "app_name": "youtube",
+                "tag": ["tag:5"],
+                "appTimeUsage": (
+                    '{"app": "youtube", "quota": 60, "period": "0 0 * * *",'
+                    f' "extraQuota": 30, "extraQuotaUntilTs": {NOW + 3600}}}'
+                ),
+                "appTimeUsed": 70,
+            },
+            # A paused TikTok limit on the user, with active hours.
+            {
+                "pid": "22",
+                "action": "app_block",
+                "type": "category",
+                "target": "TLX-fw-tiktok",
+                "tag": ["tag:8"],
+                "disabled": "1",
+                "cronTime": "0 21 * * *",
+                "duration": "36000",
+                "appTimeUsage": {"app": "tiktok", "quota": 30, "period": "0 0 * * *"},
+                "appTimeUsed": 0,
+            },
+            # One limit the app made for two apps together.
+            {
+                "pid": "23",
+                "action": "app_block",
+                "type": "category",
+                "target": "TLX-fw-roblox",
+                "scope": [TV],
+                "appTimeUsage": {"apps": ["roblox", "minecraft"], "quota": 90},
+                "appTimeUsed": 95,
+            },
+            # Slow-down (QoS) on the phone's internet is not an Internet block.
+            {"pid": "24", "action": "qos", "type": "mac", "target": PHONE},
         ],
         "appConfs": {"roblox": {"features": {}}, "brand_new_app": {"features": {}}},
     }
@@ -222,6 +297,8 @@ class _FakeClient:
         self.created: list[dict[str, Any]] = []
         self.deleted: list[str] = []
         self.policies: list[tuple[str, dict[str, Any]]] = []
+        self.updated: list[dict[str, Any]] = []
+        self.paused: list[tuple[str, bool]] = []
 
     async def async_create_rule_raw(self, value: dict[str, Any]) -> str:
         self.created.append(value)
@@ -233,6 +310,14 @@ class _FakeClient:
     async def async_set_target_policy(self, target: str, value: dict[str, Any]) -> dict:
         self.policies.append((target, value))
         return {}
+
+    async def async_update_rule_raw(self, value: dict[str, Any]) -> None:
+        self.updated.append(value)
+
+    async def async_update_rule_control_only(
+        self, rule_id: str, *, enabled: bool, idle_ts: int | None = None
+    ) -> None:
+        self.paused.append((rule_id, not enabled))
 
 
 class _FakeCoordinator:
@@ -360,9 +445,284 @@ def test_options_defaults() -> None:
     )
     assert picked.devices == (TV,)
     assert picked.apps == ("youtube",)
+    assert options.time_limits == ("internet",)
+    assert get_control_options({"control_time_limits": []}).time_limits == ()
 
 
 def test_empty_payload() -> None:
     assert build_control_snapshot(None).targets == {}
     snap = build_control_snapshot({"hosts": "bad", "tags": [], "policyRules": None})
     assert [t.kind for t in snap.targets.values()] == [TargetKind.BOX]
+
+
+# --- time limits ---------------------------------------------------------------
+
+
+def test_time_limit_states() -> None:
+    snap = build_control_snapshot(_payload(), now=NOW)
+    tv = snap.find(TargetKind.DEVICE, TV)
+    iot = snap.find(TargetKind.GROUP, "5")
+    areen = snap.find(TargetKind.USER, "7")
+    phone = snap.find(TargetKind.DEVICE, PHONE)
+
+    internet = tv.time_limits["internet"]
+    assert (internet.rule_id, internet.quota, internet.used) == ("20", 120, 45)
+    assert internet.remaining(NOW) == 75 and not internet.reached(NOW)
+    assert not internet.inherited
+
+    # The group's YouTube limit shows on the TV too, marked as inherited.
+    group_yt = iot.time_limits["youtube"]
+    assert not group_yt.inherited
+    assert group_yt.extra_active(NOW) == 30
+    assert group_yt.remaining(NOW) == 20 and not group_yt.reached(NOW)
+    assert group_yt.reached(NOW + 7200)  # the extra time ran out
+    assert tv.time_limits["youtube"].inherited
+
+    # Scheduled and paused limits are still read; multi-app limits keep both.
+    assert areen.time_limits["tiktok"].paused
+    assert not areen.time_limits["tiktok"].reached(NOW)
+    assert tv.time_limits["roblox+minecraft"].reached(NOW)
+    assert "minecraft" in snap.apps
+
+    # Time limits and slow-down rules are never treated as blocks: a block
+    # switch must not delete them.
+    assert tv.tiles["internet"].rule_ids == ["11"]
+    assert tv.tiles["internet"].paused_rule_ids == []
+    assert phone.tiles["internet"].paused_rule_ids == []
+    assert not iot.apps["youtube"].blocked and iot.apps["youtube"].paused_rule_ids == []
+
+    assert snap.targets["box_box"].time_limits == {}
+    assert snap.targets["box_box"].as_dict(NOW)["time_limits"] is None
+    view = tv.as_dict(NOW)["time_limits"]["internet"]
+    assert view == {
+        "rule_id": "20",
+        "quota": 120,
+        "used": 45,
+        "extra": 0,
+        "extra_until": None,
+        "remaining": 75,
+        "reached": False,
+        "paused": False,
+        "inherited": False,
+    }
+
+
+async def test_create_time_limits_like_the_app() -> None:
+    manager, client, coordinator = _manager()
+    await manager.async_set_time_limit(
+        _key(manager, TargetKind.DEVICE, PHONE), "internet", 90
+    )
+    rule = client.created[-1]
+    assert rule["action"] == "app_block"
+    assert rule["type"] == "mac"
+    assert rule["target"] == PHONE
+    assert rule["appTimeUsage"] == {
+        "app": "internet",
+        "apps": ["internet"],
+        "uniqueMinute": True,
+        "quota": 90,
+        "period": "0 0 * * *",
+    }
+    assert "expire" not in rule
+
+    await manager.async_set_time_limit(
+        _key(manager, TargetKind.GROUP, "5"), "tiktok", 45
+    )
+    rule = client.created[-1]
+    assert rule["type"] == "category"
+    assert rule["target"] == "TLX-fw-tiktok"
+    assert rule["app_name"] == "tiktok"
+    assert rule["tag"] == ["tag:5"]
+    assert rule["appTimeUsage"]["quota"] == 45
+    assert coordinator.refreshes == 2
+    assert client.deleted == []
+
+
+async def test_change_pause_and_remove_a_limit() -> None:
+    manager, client, _ = _manager()
+    tv = _key(manager, TargetKind.DEVICE, TV)
+
+    await manager.async_set_time_limit(tv, "internet", 150)
+    assert client.created == []
+    update = client.updated[-1]
+    assert update["pid"] == "20"
+    assert update["appTimeUsage"]["quota"] == 150
+    assert update["appTimeUsage"]["period"] == "0 0 * * *"
+
+    await manager.async_set_time_limit(tv, "internet", None, paused=True)
+    assert client.paused[-1] == ("20", True)
+    await manager.async_set_time_limit(
+        _key(manager, TargetKind.USER, "7"), "tiktok", None, paused=False
+    )
+    assert client.paused[-1] == ("22", False)
+
+    # A multi-app limit keeps its app list when its quota changes.
+    await manager.async_set_time_limit(tv, "roblox+minecraft", 120)
+    assert client.updated[-1]["appTimeUsage"]["apps"] == ["roblox", "minecraft"]
+
+    await manager.async_set_time_limit(tv, "internet", 0)
+    assert client.deleted == ["20"]
+    # Removing a limit that is not there does nothing.
+    await manager.async_set_time_limit(
+        _key(manager, TargetKind.DEVICE, PHONE), "internet", 0
+    )
+    assert client.deleted == ["20"]
+
+
+async def test_extra_time_and_inherited_limits() -> None:
+    manager, client, _ = _manager()
+    iot = _key(manager, TargetKind.GROUP, "5")
+    tv = _key(manager, TargetKind.DEVICE, TV)
+
+    import time as _time
+
+    await manager.async_add_extra_time(iot, "youtube", 15)
+    usage = client.updated[-1]["appTimeUsage"]
+    assert client.updated[-1]["pid"] == "21"
+    assert usage["quota"] == 60
+    assert usage["app"] == "youtube"
+    # New extra time adds to extra time still running (the payload's 30 minutes
+    # last until NOW + 1 hour; the manager reads the real clock).
+    still_running = 30 if _time.time() < NOW + 3600 else 0
+    assert usage["extraQuota"] == 15 + still_running
+    assert _time.time() < usage["extraQuotaUntilTs"] <= _time.time() + 86400
+
+    # The TV only inherits the group's YouTube limit: it cannot change it ...
+    with pytest.raises(FirewallaControlError):
+        await manager.async_add_extra_time(tv, "youtube", 15)
+    with pytest.raises(FirewallaControlError):
+        await manager.async_set_time_limit(tv, "youtube", None, paused=True)
+    # ... but it can get its own.
+    await manager.async_set_time_limit(tv, "youtube", 30)
+    rule = client.created[-1]
+    assert rule["scope"] == [TV]
+    assert rule["appTimeUsage"]["quota"] == 30
+
+
+async def test_time_limit_refusals() -> None:
+    manager, _, _ = _manager()
+    with pytest.raises(FirewallaControlError):
+        await manager.async_set_time_limit("box_box", "internet", 60)
+    phone = _key(manager, TargetKind.DEVICE, PHONE)
+    with pytest.raises(FirewallaControlError):
+        await manager.async_set_time_limit(phone, "internet", 2000)
+    with pytest.raises(FirewallaControlError):
+        await manager.async_add_extra_time(phone, "internet", 30)
+    with pytest.raises(FirewallaControlError):
+        await manager.async_add_extra_time(phone, "internet", 0)
+    with pytest.raises(FirewallaControlError):
+        await manager.async_set_time_limit(phone, "a+b", 30)
+
+
+async def test_time_limit_entities(hass: HomeAssistant) -> None:
+    """The number, sensor, switch and button drive the TV's Internet limit."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="license-123",
+        title="Firewalla (192.168.200.1)",
+        data={
+            CONF_LICENSE: "license-123",
+            CONF_HOST: "192.168.200.1",
+            CONF_GID: "gid-123",
+            CONF_EID: "eid-123",
+            CONF_AID: "aid-123",
+            CONF_SYMMETRIC_KEY: "symmetric-key",
+        },
+        options={
+            "control_devices": [TV],
+            "control_tiles": [],
+            "control_toggles": [],
+            "control_time_limits": ["internet"],
+        },
+    )
+    entry.add_to_hass(hass)
+    client = "custom_components.local_firewalla.api.client.FirewallaApiClient"
+    with (
+        patch(f"{client}.async_get_runtime_init_payload", return_value=_payload()),
+        patch(f"{client}.build_runtime_snapshot", return_value=_snapshot()),
+        patch(f"{client}.async_update_rule_raw", new=AsyncMock()) as update,
+        patch(
+            f"{client}.async_update_rule_control_only", new=AsyncMock()
+        ) as control_only,
+        patch(f"{client}.async_delete_rule", new=AsyncMock()) as delete,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        registry = er.async_get(hass)
+        ids = {
+            e.unique_id.rsplit("_limit_", 1)[1]: e.entity_id
+            for e in er.async_entries_for_config_entry(registry, entry.entry_id)
+            if "_limit_" in e.unique_id
+        }
+        assert set(ids) == {
+            "internet_quota",
+            "internet_used",
+            "internet_active",
+            "internet_extra",
+        }
+        number = hass.states.get(ids["internet_quota"])
+        assert float(number.state) == 120
+        assert number.attributes["used_minutes"] == 45
+        assert hass.states.get(ids["internet_used"]).state == "45"
+        assert hass.states.get(ids["internet_active"]).state == "on"
+
+        await hass.services.async_call(
+            "number",
+            "set_value",
+            {"entity_id": ids["internet_quota"], "value": 90},
+            blocking=True,
+        )
+        assert update.await_args.args[0]["appTimeUsage"]["quota"] == 90
+
+        await hass.services.async_call(
+            "switch", "turn_off", {"entity_id": ids["internet_active"]}, blocking=True
+        )
+        assert control_only.await_args.args == ("20",)
+        assert control_only.await_args.kwargs == {"enabled": False}
+
+        await hass.services.async_call(
+            "button", "press", {"entity_id": ids["internet_extra"]}, blocking=True
+        )
+        assert update.await_args.args[0]["appTimeUsage"]["extraQuota"] == 30
+
+        await hass.services.async_call(
+            DOMAIN,
+            "set_time_limit",
+            {"target": "Living room TV", "limit": "Internet", "minutes": 0},
+            blocking=True,
+        )
+        assert delete.await_args.args == ("20",)
+
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+
+
+def _snapshot() -> FirewallaRuntimeSnapshot:
+    return FirewallaRuntimeSnapshot(
+        appliance_identity=FirewallaApplianceIdentityInput(
+            host="192.168.200.1",
+            group_name="Firewalla",
+            device_name=None,
+            model="gold",
+            serial_number="serial-123",
+            software_version="1.0.0",
+        ),
+        appliance_runtime=FirewallaApplianceRuntimeInput(),
+        policy_rules=(),
+        exception_rule_count=0,
+        hosts=(
+            FirewallaHostRuntime(
+                mac="AA:BB:CC:DD:EE:00",
+                host_name="Firewalla",
+                ip_address="192.168.200.1",
+                group_name=None,
+                network_name=None,
+                connection_type=None,
+                last_active=None,
+                download_bytes=None,
+                upload_bytes=None,
+                stale=False,
+            ),
+        ),
+    )

@@ -240,6 +240,25 @@ const STYLE = `
   .kv .k { color: var(--fw-text); }
   .kv .v { color: var(--fw-dim); text-align: right; word-break: break-all; }
 
+  /* ---- time limits ---- */
+  .limit-row {
+    display: flex; align-items: center; gap: 14px; padding: 14px 20px; width: 100%;
+    border: 0; border-top: 1px solid var(--fw-line); background: none; color: inherit;
+    cursor: pointer; text-align: left; font: inherit;
+  }
+  .limit-row:first-of-type { border-top: 0; }
+  .limit-row:hover { background: #26262a; }
+  .limit-row > ha-icon { color: var(--fw-blue); --mdc-icon-size: 26px; }
+  .limit-row .main { flex: 1; min-width: 0; }
+  .limit-row .title { font-size: 17px; }
+  .limit-row .sub { color: var(--fw-dim); font-size: 13px; margin-top: 3px; }
+  .limit-row .sub.red { color: var(--fw-red); }
+  .bar { height: 6px; border-radius: 3px; background: #3a3a3e; margin-top: 8px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--fw-blue); border-radius: 3px; }
+  .bar.red > i { background: var(--fw-red); }
+  .bar.paused > i { background: #6b6b70; }
+  .pick-list { max-height: 50vh; overflow-y: auto; }
+
   .note { color: var(--fw-dim); font-size: 13px; padding: 0 6px 16px; line-height: 1.4; }
   .empty { color: var(--fw-dim); text-align: center; padding: 28px 16px; }
 
@@ -331,6 +350,13 @@ function clock(ts) {
   const sameDay = d.toDateString() === today.toDateString();
   const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return sameDay ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${t}`;
+}
+
+function mins(m) {
+  const n = Math.max(0, Math.round(Number(m) || 0));
+  if (n < 60) return `${n} min`;
+  const h = Math.floor(n / 60);
+  return n % 60 ? `${h} h ${n % 60} min` : `${h} h`;
 }
 
 function ago(ts) {
@@ -692,6 +718,8 @@ class LocalFirewallaPanel extends HTMLElement {
         ${extra.length ? `<button class="more-btn" data-act="more">${this._showMore ? "Show less" : "More"}</button>` : ""}
       </div>
 
+      ${this._limitsCard(t)}
+
       <div class="card">
         ${this._toggleCircles(t)}
         ${this._switchRows(t)}
@@ -706,6 +734,125 @@ class LocalFirewallaPanel extends HTMLElement {
       </div>` : ""}
       <div class="note">Home Assistant's "Block timer" for ${esc(t.name)} is <b>${esc(timerLabel)}</b>; it decides how long a block switched on from an automation lasts. Tiles on this page ask each time.</div>
     `;
+  }
+
+  // ---- time limits ----------------------------------------------------------
+
+  _limitLabel(key) {
+    if (key === "internet") return "Internet";
+    return key.split("+").map((id) => this._box.apps[id] || id).join(" + ");
+  }
+
+  _limitIcon(key) {
+    return key === "internet" ? "mdi:web-clock" : (APP_ICONS[key] || "mdi:timer-sand");
+  }
+
+  _limitsCard(t) {
+    if (!t.time_limits) return "";
+    const keys = Object.keys(t.time_limits).sort((a, b) =>
+      a === "internet" ? -1 : b === "internet" ? 1 : this._limitLabel(a).localeCompare(this._limitLabel(b)));
+    const rows = keys.map((key) => this._limitRow(t, key, t.time_limits[key])).join("");
+    return `
+      <div class="card">
+        <div class="card-title"><span>Time Limits</span></div>
+        ${rows || `<div class="note" style="padding:0 20px 6px">No daily limits. A limit lets ${esc(t.name)} use the Internet or an app for a set time each day, then blocks it until midnight.</div>`}
+        <button class="more-btn" data-limit-add="1" data-target="${esc(t.key)}">Add Time Limit</button>
+      </div>`;
+  }
+
+  _limitRow(t, key, lim) {
+    const allowed = lim.quota + (lim.extra || 0);
+    const pct = allowed ? Math.min(100, Math.round((lim.used / allowed) * 100)) : 100;
+    let sub = `${mins(lim.used)} of ${mins(allowed)} used today · ${mins(lim.remaining)} left`;
+    let cls = "";
+    if (lim.paused) { sub = `Paused · ${mins(lim.quota)} per day`; cls = "paused"; }
+    else if (lim.reached) { sub = `Limit reached · ${mins(lim.used)} used today`; cls = "red"; }
+    if (lim.extra && !lim.paused) sub += ` · +${mins(lim.extra)} extra`;
+    if (lim.inherited) sub += " · from a group";
+    return `
+      <button class="limit-row" data-limit="${esc(key)}" data-target="${esc(t.key)}">
+        <ha-icon icon="${this._limitIcon(key)}"></ha-icon>
+        <div class="main">
+          <div class="title">${esc(this._limitLabel(key))}${lim.reached && !lim.paused ? `<span class="pill red">Blocked</span>` : ""}</div>
+          <div class="sub ${cls === "red" ? "red" : ""}">${esc(sub)}</div>
+          <div class="bar ${cls}"><i style="width:${pct}%"></i></div>
+        </div>
+        <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon>
+      </button>`;
+  }
+
+  _openLimitSheet(targetKey, key) {
+    const t = this._target(targetKey);
+    if (!t) return;
+    const lim = key ? t.time_limits?.[key] : null;
+    this._sheet = {
+      kind: "limit", targetKey, limit: key || null, lim,
+      title: key ? this._limitLabel(key) : "Add Time Limit",
+      icon: key ? this._limitIcon(key) : "mdi:timer-plus-outline",
+      sub: t.name,
+      mode: !key ? "pick" : (!lim || lim.inherited) ? "quota" : "menu",
+    };
+    this._render();
+  }
+
+  _limitSheetBody(s) {
+    if (s.mode === "pick") {
+      const t = this._target(s.targetKey);
+      const own = (k) => t?.time_limits?.[k] && !t.time_limits[k].inherited;
+      const keys = ["internet", ...Object.keys(this._box.apps)].filter((k) => !own(k));
+      return `
+        <div class="group-btns pick-list">${keys.map((k) => `
+          <button class="sheet-btn" data-limit-pick="${esc(k)}">${esc(this._limitLabel(k))}</button>`).join("")}
+        </div>`;
+    }
+    if (s.mode === "quota") {
+      const presets = this._state.catalog.time_limit_presets || [15, 30, 60, 90, 120, 180, 240];
+      const current = s.lim && !s.lim.inherited ? s.lim.quota : 60;
+      return `
+        <div class="picker">
+          <label>Daily limit</label>
+          <div class="chips">${presets.map((m) => `<button class="chip ${m === current ? "on" : ""}" data-chip="${m}">${mins(m)}</button>`).join("")}</div>
+          <label for="mins">Or minutes per day</label>
+          <input id="mins" type="number" min="1" max="1440" value="${current}">
+          <button class="sheet-btn solo" data-limit-set="1">Set Daily Limit</button>
+        </div>`;
+    }
+    const lim = s.lim;
+    return `
+      <div class="group-btns">
+        <button class="sheet-btn" data-limit-act="extra" data-min="15">Give 15 Minutes More Today</button>
+        <button class="sheet-btn" data-limit-act="extra" data-min="30">Give 30 Minutes More Today</button>
+        <button class="sheet-btn" data-limit-act="extra" data-min="60">Give 1 Hour More Today</button>
+      </div>
+      <button class="sheet-btn solo" data-sheet-mode="quota">Change Daily Limit</button>
+      <button class="sheet-btn solo" data-limit-act="${lim.paused ? "resume" : "pause"}">${lim.paused ? "Resume Limit" : "Pause Limit"}</button>
+      <button class="sheet-btn solo red" data-limit-act="remove">Remove Limit</button>`;
+  }
+
+  _limitSheetSub(s) {
+    const lim = s.lim;
+    if (s.mode === "pick") return `Pick what to limit for ${esc(s.sub)}`;
+    if (!lim) return `New daily limit for ${esc(s.sub)}`;
+    if (lim.inherited) return `${esc(mins(lim.quota))} per day, set on a group. Set ${esc(s.sub)}'s own limit:`;
+    if (lim.paused) return `Paused · ${esc(mins(lim.quota))} per day`;
+    return `${esc(mins(lim.used))} of ${esc(mins(lim.quota + (lim.extra || 0)))} used today`;
+  }
+
+  _limitAction(action, minutes) {
+    const s = this._sheet;
+    this._sheet = null;
+    const label = this._limitLabel(s.limit);
+    const text = {
+      set: `${label} limited to ${mins(minutes)} a day`,
+      extra: `${label}: ${mins(minutes)} more today`,
+      pause: `${label} limit paused`,
+      resume: `${label} limit resumed`,
+      remove: `${label} limit removed`,
+    }[action];
+    this._call(
+      { type: `${DOMAIN}/controls/time_limit`, target: s.targetKey, limit: s.limit, action, minutes: minutes || null },
+      text,
+    );
   }
 
   _appTile(t, id) {
@@ -836,7 +983,9 @@ class LocalFirewallaPanel extends HTMLElement {
   _sheetHtml() {
     const s = this._sheet;
     let body;
-    if (s.kind === "toggle") {
+    if (s.kind === "limit") {
+      body = this._limitSheetBody(s);
+    } else if (s.kind === "toggle") {
       const verb = s.toggle === "rules_active" ? "Pause rules" : "Turn on";
       body = s.mode === "custom" ? this._customPicker(false) : `
         <div class="group-btns">
@@ -868,7 +1017,9 @@ class LocalFirewallaPanel extends HTMLElement {
         <button class="sheet-btn solo" data-sheet-mode="until">Block Until…</button>
         <button class="sheet-btn solo red" data-sheet-min="0">Always Block</button>`;
     }
-    const sub = s.kind === "toggle"
+    const sub = s.kind === "limit"
+      ? this._limitSheetSub(s)
+      : s.kind === "toggle"
       ? esc(s.sub || "")
       : s.st?.blocked
         ? (s.st.inherited ? "Blocked by a group" : s.st.ends_at ? `Blocked until ${esc(clock(s.st.ends_at))}` : "Block On")
@@ -993,6 +1144,27 @@ class LocalFirewallaPanel extends HTMLElement {
       if (!ts || ts <= Date.now() / 1000 + 30) return this._flash("Pick a time in the future", true);
       this._applySheet(null, ts);
     });
+    root.querySelectorAll("[data-limit]").forEach((el) =>
+      el.addEventListener("click", () => this._openLimitSheet(el.dataset.target, el.dataset.limit)));
+    root.querySelectorAll("[data-limit-add]").forEach((el) =>
+      el.addEventListener("click", () => this._openLimitSheet(el.dataset.target, null)));
+    root.querySelectorAll("[data-limit-pick]").forEach((el) =>
+      el.addEventListener("click", () => {
+        const key = el.dataset.limitPick;
+        const t = this._target(this._sheet.targetKey);
+        Object.assign(this._sheet, {
+          limit: key, lim: t?.time_limits?.[key] || null, mode: "quota",
+          title: this._limitLabel(key), icon: this._limitIcon(key),
+        });
+        this._render();
+      }));
+    root.querySelector("[data-limit-set]")?.addEventListener("click", () => {
+      const m = Number(root.getElementById("mins").value);
+      if (!m || m < 1 || m > 1440) return this._flash("Pick between 1 and 1440 minutes", true);
+      this._limitAction("set", m);
+    });
+    root.querySelectorAll("[data-limit-act]").forEach((el) =>
+      el.addEventListener("click", () => this._limitAction(el.dataset.limitAct, Number(el.dataset.min) || null)));
     root.querySelector("[data-sheet-unblock]")?.addEventListener("click", () => {
       const s = this._sheet;
       this._sheet = null;

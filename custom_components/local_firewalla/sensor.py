@@ -68,6 +68,7 @@ from .const import (
     TRANS_KEY_PURPOSE_WATCHED_USER_USAGE,
     TRANS_PLACEHOLDER_WAN_NAME,
 )
+from .controls.entities import build_control_sensors
 from .coordinator import FirewallaConfigEntry
 from .entity import FirewallaEntity
 from .models import (
@@ -110,6 +111,7 @@ async def async_setup_entry(
                     entry.runtime_data.user_manager.configured_watched_user_ids
                 )
             ],
+            *build_control_sensors(entry),
         ]
     )
 

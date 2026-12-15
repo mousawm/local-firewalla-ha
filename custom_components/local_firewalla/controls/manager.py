@@ -8,16 +8,21 @@ on the coordinator's latest init payload and writes through the API client:
 - turning a block off deletes the target's own rules for that tile;
 - a toggle writes one policy key with `set policy`;
 - Emergency Access and "pause all rules" write `acl` with an `aclTimer` that
-  the box uses to switch protection back on by itself.
+  the box uses to switch protection back on by itself;
+- a time limit is an `app_block` rule whose `appTimeUsage` holds a daily quota;
+  the box only starts blocking once that many minutes were used today. Changing
+  the limit, pausing it or giving extra time updates that rule in place.
 """
 
 from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from ..const import LOGGER
 from .catalog import (
@@ -25,6 +30,11 @@ from .catalog import (
     BLOCK_TILES_BY_KEY,
     DEFAULT_TIMER_PRESET,
     POLICY_TOGGLES_BY_KEY,
+    TIME_LIMIT_ACTION,
+    TIME_LIMIT_INTERNET,
+    TIME_LIMIT_KINDS,
+    TIME_LIMIT_MAX_MINUTES,
+    TIME_LIMIT_PERIOD_DAILY,
     TIMER_PRESETS_BY_KEY,
     TargetKind,
 )
@@ -32,6 +42,7 @@ from .model import (
     BlockState,
     ControlSnapshot,
     ControlTarget,
+    TimeLimitState,
     build_control_snapshot,
     build_toggle_value,
 )
@@ -257,4 +268,138 @@ class FirewallaControlManager:
         """Write raw policy keys (for anything the catalog does not name)."""
         target = self.require_target(unique_key)
         await self._client.async_set_target_policy(target.policy_target, policy_value)
+        await self._coordinator.async_request_refresh()
+
+    # --- time limits ---------------------------------------------------------
+
+    def _limit_target(self, unique_key: str) -> ControlTarget:
+        target = self.require_target(unique_key)
+        if target.kind not in TIME_LIMIT_KINDS:
+            raise FirewallaControlError(
+                f"Time limits are set on devices, groups, users or networks, "
+                f"not on {target.name}"
+            )
+        return target
+
+    def own_time_limit(
+        self, target: ControlTarget, limit_key: str
+    ) -> TimeLimitState | None:
+        """Return the target's own limit (not one it inherits from a group)."""
+        limit = target.time_limits.get(limit_key)
+        return None if limit is None or limit.inherited else limit
+
+    def _require_own_limit(
+        self, target: ControlTarget, limit_key: str
+    ) -> TimeLimitState:
+        limit = self.own_time_limit(target, limit_key)
+        if limit is not None:
+            return limit
+        if limit_key in target.time_limits:
+            raise FirewallaControlError(
+                f"The {limit_key} time limit on {target.name} comes from one of "
+                "its groups; change it on the group"
+            )
+        raise FirewallaControlError(
+            f"{target.name} has no {limit_key} time limit; set one first"
+        )
+
+    def build_time_limit_payload(
+        self, target: ControlTarget, limit_key: str, minutes: int
+    ) -> dict[str, Any]:
+        """Return the rule the app creates for a daily time limit."""
+        block_key = (
+            "internet" if limit_key == TIME_LIMIT_INTERNET else f"app:{limit_key}"
+        )
+        payload = self.build_block_payload(target, block_key, None)
+        payload["action"] = TIME_LIMIT_ACTION
+        payload["appTimeUsage"] = {
+            "app": limit_key,
+            "apps": [limit_key],
+            "uniqueMinute": True,
+            "quota": int(minutes),
+            "period": TIME_LIMIT_PERIOD_DAILY,
+        }
+        return payload
+
+    def _usage_value(self, limit: TimeLimitState, limit_key: str) -> dict[str, Any]:
+        """Return the rule's full `appTimeUsage`, which an update replaces."""
+        # A limit the app made for several apps at once is keyed "a+b".
+        apps = limit_key.split("+")
+        value: dict[str, Any] = {
+            "app": apps[0],
+            "apps": apps,
+            "uniqueMinute": True,
+            "quota": limit.quota,
+            "period": limit.period or TIME_LIMIT_PERIOD_DAILY,
+        }
+        now = time.time()
+        if limit.extra_active(now):
+            value["extraQuota"] = limit.extra
+            value["extraQuotaUntilTs"] = limit.extra_until
+        return value
+
+    async def async_set_time_limit(
+        self,
+        unique_key: str,
+        limit_key: str,
+        minutes: int | None,
+        *,
+        paused: bool | None = None,
+    ) -> None:
+        """Set, change or remove (`minutes` 0) a daily limit; pause or resume it."""
+        target = self._limit_target(unique_key)
+        limit = self.own_time_limit(target, limit_key)
+        if limit is None and "+" in limit_key:
+            raise FirewallaControlError("Set a time limit on one app at a time")
+        if minutes is not None and minutes <= 0:
+            if limit is None:
+                return
+            await self._client.async_delete_rule(limit.rule_id)
+            await self._coordinator.async_request_refresh()
+            return
+        if minutes is not None and minutes > TIME_LIMIT_MAX_MINUTES:
+            raise FirewallaControlError("A daily limit can be at most 24 hours")
+
+        if limit is None:
+            if minutes is None:
+                self._require_own_limit(target, limit_key)
+                return
+            payload = self.build_time_limit_payload(target, limit_key, minutes)
+            if paused:
+                payload["disabled"] = "1"
+            LOGGER.debug("Creating time limit for %s: %s", unique_key, payload)
+            await self._client.async_create_rule_raw(payload)
+        else:
+            if minutes is not None and minutes != limit.quota:
+                usage = self._usage_value(limit, limit_key)
+                usage["quota"] = int(minutes)
+                await self._client.async_update_rule_raw(
+                    {
+                        "pid": limit.rule_id,
+                        "appTimeUsage": usage,
+                        "updatedTime": time.time(),
+                    }
+                )
+            if paused is not None and paused != limit.paused:
+                await self._client.async_update_rule_control_only(
+                    limit.rule_id, enabled=not paused
+                )
+        await self._coordinator.async_request_refresh()
+
+    async def async_add_extra_time(
+        self, unique_key: str, limit_key: str, minutes: int
+    ) -> None:
+        """Give extra minutes for today, like the app's "Extra Time" button."""
+        if minutes <= 0:
+            raise FirewallaControlError("Extra time must be at least one minute")
+        target = self._limit_target(unique_key)
+        limit = self._require_own_limit(target, limit_key)
+        usage = self._usage_value(limit, limit_key)
+        # Extra time is for the current period: it ends at the next midnight.
+        midnight = dt_util.start_of_local_day() + timedelta(days=1)
+        usage["extraQuota"] = limit.extra_active(time.time()) + int(minutes)
+        usage["extraQuotaUntilTs"] = int(midnight.timestamp())
+        await self._client.async_update_rule_raw(
+            {"pid": limit.rule_id, "appTimeUsage": usage, "updatedTime": time.time()}
+        )
         await self._coordinator.async_request_refresh()

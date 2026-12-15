@@ -7,13 +7,21 @@ and follows Home Assistant's own admin check.
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import voluptuous as vol
 from homeassistant.components import panel_custom, websocket_api
-from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.http import (  # type: ignore[attr-defined]
+    StaticPathConfig,
+)
+from homeassistant.components.websocket_api.decorators import (
+    async_response,
+    require_admin,
+    websocket_command,
+)
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -25,6 +33,9 @@ from .catalog import (
     BLOCK_TILES_BY_KEY,
     POLICY_TOGGLES,
     POLICY_TOGGLES_BY_KEY,
+    TIME_LIMIT_INTERNET,
+    TIME_LIMIT_MAX_MINUTES,
+    TIME_LIMIT_PRESETS,
     TIMER_PRESETS,
     TargetKind,
 )
@@ -36,13 +47,15 @@ PANEL_ELEMENT = "local-firewalla-panel"
 PANEL_STATIC_URL = "/local_firewalla_static"
 PANEL_TITLE = "Firewalla"
 PANEL_ICON = "mdi:wall-fire"
-_PANEL_VERSION = "3.0.0"
+_PANEL_VERSION = "3.1.0"
 _DATA_SETUP_DONE = f"{DOMAIN}_controls_setup_done"
 
 SERVICE_BLOCK = "block"
 SERVICE_UNBLOCK = "unblock"
 SERVICE_SET_TOGGLE = "set_toggle"
 SERVICE_LIST_TARGETS = "list_control_targets"
+SERVICE_SET_TIME_LIMIT = "set_time_limit"
+SERVICE_ADD_EXTRA_TIME = "add_extra_time"
 
 
 # --- lookup ----------------------------------------------------------------
@@ -127,6 +140,19 @@ def _normalize_block(block: str, manager: FirewallaControlManager) -> str:
     )
 
 
+def _normalize_limit(limit: str, manager: FirewallaControlManager) -> str:
+    lowered = limit.strip().lower()
+    if lowered in (TIME_LIMIT_INTERNET, "internet access", "all"):
+        return TIME_LIMIT_INTERNET
+    app_id = lowered[4:] if lowered.startswith("app:") else lowered
+    for known_id, label in manager.snapshot.apps.items():
+        if app_id in (known_id.lower(), label.lower()):
+            return known_id
+    if app_id:
+        return app_id
+    raise ServiceValidationError("Name a limit: internet or an app id")
+
+
 def _until_ts(value: Any) -> float | None:
     if value is None:
         return None
@@ -184,6 +210,33 @@ async def _handle_set_toggle(call: ServiceCall) -> None:
     )
 
 
+async def _handle_set_time_limit(call: ServiceCall) -> None:
+    manager, target = resolve_target(
+        call.hass, call.data["target"], call.data.get("entry_id")
+    )
+    minutes = call.data.get("minutes")
+    paused = call.data.get("paused")
+    if minutes is None and paused is None:
+        raise ServiceValidationError("Give minutes, paused, or both")
+    await manager.async_set_time_limit(
+        target.unique_key,
+        _normalize_limit(call.data["limit"], manager),
+        minutes,
+        paused=paused,
+    )
+
+
+async def _handle_add_extra_time(call: ServiceCall) -> None:
+    manager, target = resolve_target(
+        call.hass, call.data["target"], call.data.get("entry_id")
+    )
+    await manager.async_add_extra_time(
+        target.unique_key,
+        _normalize_limit(call.data["limit"], manager),
+        call.data["minutes"],
+    )
+
+
 async def _handle_list(call: ServiceCall) -> dict[str, Any]:
     result: dict[str, Any] = {"boxes": []}
     for entry_id, (entry, manager) in _managers(call.hass).items():
@@ -200,6 +253,10 @@ async def _handle_list(call: ServiceCall) -> dict[str, Any]:
                         "blocked": [k for k, s in t.tiles.items() if s.blocked]
                         + [f"app:{k}" for k, s in t.apps.items() if s.blocked],
                         "toggles": t.toggles,
+                        "time_limits": {
+                            key: limit.as_dict(time.time())
+                            for key, limit in t.time_limits.items()
+                        },
                     }
                     for t in snapshot.targets.values()
                 ],
@@ -245,6 +302,34 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 vol.Required("on"): cv.boolean,
                 vol.Optional("minutes"): vol.All(
                     vol.Coerce(int), vol.Range(min=1, max=60 * 24 * 30)
+                ),
+            }
+        ),
+    )
+    _minutes = vol.All(vol.Coerce(int), vol.Range(min=0, max=TIME_LIMIT_MAX_MINUTES))
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_TIME_LIMIT,
+        _handle_set_time_limit,
+        schema=vol.Schema(
+            {
+                **_TARGET_SCHEMA,
+                vol.Required("limit"): cv.string,
+                vol.Optional("minutes"): _minutes,
+                vol.Optional("paused"): cv.boolean,
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ADD_EXTRA_TIME,
+        _handle_add_extra_time,
+        schema=vol.Schema(
+            {
+                **_TARGET_SCHEMA,
+                vol.Required("limit"): cv.string,
+                vol.Required("minutes"): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=TIME_LIMIT_MAX_MINUTES)
                 ),
             }
         ),
@@ -326,11 +411,12 @@ def _catalog_view() -> dict[str, Any]:
             {"key": p.key, "label": p.label, "minutes": p.minutes}
             for p in TIMER_PRESETS
         ],
+        "time_limit_presets": list(TIME_LIMIT_PRESETS),
     }
 
 
-@websocket_api.require_admin
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/controls/state"})
+@require_admin
+@websocket_command({vol.Required("type"): f"{DOMAIN}/controls/state"})
 @callback
 def _ws_state(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     connection.send_result(
@@ -350,8 +436,8 @@ def _ws_error(connection: Any, msg: dict[str, Any], err: Exception) -> None:
     connection.send_error(msg["id"], "firewalla_control_failed", str(err))
 
 
-@websocket_api.require_admin
-@websocket_api.websocket_command(
+@require_admin
+@websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/controls/block",
         vol.Required("entry_id"): str,
@@ -361,7 +447,7 @@ def _ws_error(connection: Any, msg: dict[str, Any], err: Exception) -> None:
         vol.Optional("until"): vol.Any(None, vol.Coerce(float)),
     }
 )
-@websocket_api.async_response
+@async_response
 async def _ws_block(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     try:
         manager = _manager_for(hass, msg["entry_id"])
@@ -378,8 +464,8 @@ async def _ws_block(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
     connection.send_result(msg["id"], {"ok": True})
 
 
-@websocket_api.require_admin
-@websocket_api.websocket_command(
+@require_admin
+@websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/controls/unblock",
         vol.Required("entry_id"): str,
@@ -387,7 +473,7 @@ async def _ws_block(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
         vol.Required("block"): str,
     }
 )
-@websocket_api.async_response
+@async_response
 async def _ws_unblock(
     hass: HomeAssistant, connection: Any, msg: dict[str, Any]
 ) -> None:
@@ -400,8 +486,8 @@ async def _ws_unblock(
     connection.send_result(msg["id"], {"ok": True})
 
 
-@websocket_api.require_admin
-@websocket_api.websocket_command(
+@require_admin
+@websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/controls/toggle",
         vol.Required("entry_id"): str,
@@ -411,7 +497,7 @@ async def _ws_unblock(
         vol.Optional("minutes"): vol.Any(None, vol.Coerce(int)),
     }
 )
-@websocket_api.async_response
+@async_response
 async def _ws_toggle(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     try:
         manager = _manager_for(hass, msg["entry_id"])
@@ -424,14 +510,53 @@ async def _ws_toggle(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) 
     connection.send_result(msg["id"], {"ok": True})
 
 
-@websocket_api.require_admin
-@websocket_api.websocket_command(
+@require_admin
+@websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/controls/time_limit",
+        vol.Required("entry_id"): str,
+        vol.Required("target"): str,
+        vol.Required("limit"): str,
+        vol.Required("action"): vol.In(["set", "remove", "pause", "resume", "extra"]),
+        vol.Optional("minutes"): vol.Any(None, vol.Coerce(int)),
+    }
+)
+@async_response
+async def _ws_time_limit(
+    hass: HomeAssistant, connection: Any, msg: dict[str, Any]
+) -> None:
+    try:
+        manager = _manager_for(hass, msg["entry_id"])
+        action = msg["action"]
+        minutes = msg.get("minutes")
+        if action == "extra":
+            await manager.async_add_extra_time(
+                msg["target"], msg["limit"], int(minutes or 0)
+            )
+        elif action == "remove":
+            await manager.async_set_time_limit(msg["target"], msg["limit"], 0)
+        elif action in ("pause", "resume"):
+            await manager.async_set_time_limit(
+                msg["target"], msg["limit"], None, paused=action == "pause"
+            )
+        else:
+            if not minutes or minutes < 1:
+                raise HomeAssistantError("Pick how many minutes per day")
+            await manager.async_set_time_limit(msg["target"], msg["limit"], minutes)
+    except Exception as err:
+        _ws_error(connection, msg, err)
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@require_admin
+@websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/controls/refresh",
         vol.Required("entry_id"): str,
     }
 )
-@websocket_api.async_response
+@async_response
 async def _ws_refresh(
     hass: HomeAssistant, connection: Any, msg: dict[str, Any]
 ) -> None:
@@ -451,7 +576,14 @@ async def async_setup_controls_api(hass: HomeAssistant) -> None:
     hass.data[_DATA_SETUP_DONE] = True
     _async_register_services(hass)
     if "websocket_api" in hass.config.components:
-        for handler in (_ws_state, _ws_block, _ws_unblock, _ws_toggle, _ws_refresh):
+        for handler in (
+            _ws_state,
+            _ws_block,
+            _ws_unblock,
+            _ws_toggle,
+            _ws_time_limit,
+            _ws_refresh,
+        ):
             websocket_api.async_register_command(hass, handler)
 
     if "frontend" not in hass.config.components or getattr(hass, "http", None) is None:

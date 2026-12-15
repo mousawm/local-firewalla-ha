@@ -2272,3 +2272,78 @@ set_toggle:
 list_control_targets:
   name: List control targets
   description: Return every device, group, user and network with the blocks and toggles that are on, and the app ids you can block.
+
+set_time_limit:
+  name: Set a Firewalla time limit
+  description: Set, change, pause, resume or remove (0 minutes) a daily time limit for the Internet or one app, like the app's Time Limit.
+  fields:
+    target:
+      required: true
+      example: "Living room TV"
+      selector:
+        text:
+      name: Target
+      description: A device MAC or IP, a group, user or network name, or a `group:5` style id.
+    limit:
+      required: true
+      example: "internet"
+      selector:
+        text:
+      name: Limit
+      description: "`internet`, or an app id or name such as `youtube`."
+    minutes:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+      name: Minutes per day
+      description: The daily allowance. 0 removes the limit.
+    paused:
+      required: false
+      selector:
+        boolean:
+      name: Paused
+      description: Pause the limit (no blocking today) or resume it.
+    entry_id:
+      required: false
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Only needed with more than one Firewalla box.
+
+add_extra_time:
+  name: Give extra time
+  description: Add minutes to today's allowance of a time limit; the extra time ends at midnight.
+  fields:
+    target:
+      required: true
+      example: "Living room TV"
+      selector:
+        text:
+      name: Target
+      description: A device MAC or IP, a group, user or network name, or a `group:5` style id.
+    limit:
+      required: true
+      example: "internet"
+      selector:
+        text:
+      name: Limit
+      description: "`internet`, or an app id or name such as `youtube`."
+    minutes:
+      required: true
+      example: 30
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
+      name: Minutes
+      description: How many minutes to add for today.
+    entry_id:
+      required: false
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Only needed with more than one Firewalla box.

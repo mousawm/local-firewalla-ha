@@ -7,38 +7,56 @@ Home Assistant device, and on it:
 - one switch per picked app (YouTube, TikTok ...),
 - one switch per policy toggle (Ad Block, Safe Search, Emergency Access ...),
 - one select for the block timer ("Always", "30 minutes", "1 hour" ...), which
-  decides how long the next block switched on from Home Assistant lasts.
+  decides how long the next block switched on from Home Assistant lasts,
+- per picked time limit (Internet or an app): a number for the daily limit in
+  minutes (0 removes it), a sensor for the minutes used today, a switch that
+  pauses or resumes the limit, and a button that gives 30 more minutes today.
 
 The box itself gets the same set on the main Firewalla device.
 """
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
+from homeassistant.components.button import ButtonEntity
+from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.components.select import SelectEntity
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, UnitOfTime
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from ..const import DOMAIN
 from ..coordinator import FirewallaConfigEntry
 from ..entity import FirewallaEntity
+from ..helpers.device_registry import via_device_kwargs
 from .catalog import (
     APP_ICONS,
     BLOCK_TILES,
     BLOCK_TILES_BY_KEY,
     POLICY_TOGGLES,
     POLICY_TOGGLES_BY_KEY,
+    TIME_LIMIT_DEFAULT_MINUTES,
+    TIME_LIMIT_EXTRA_BUTTON_MINUTES,
+    TIME_LIMIT_INTERNET,
+    TIME_LIMIT_KINDS,
+    TIME_LIMIT_MAX_MINUTES,
     TIMER_PRESETS,
     TIMER_PRESETS_BY_KEY,
     TIMER_PRESETS_BY_LABEL,
     TargetKind,
 )
 from .manager import FirewallaControlManager
-from .model import BlockState, ControlTarget
+from .model import BlockState, ControlTarget, TimeLimitState
 from .options import ControlOptions, get_control_options
 
 _KIND_MODEL = {
@@ -47,6 +65,14 @@ _KIND_MODEL = {
     TargetKind.USER: "User",
     TargetKind.NETWORK: "Network",
 }
+
+
+def control_manager_for(entry: FirewallaConfigEntry) -> FirewallaControlManager:
+    """Return the entry's control manager, which setup always creates."""
+    manager = entry.runtime_data.control_manager
+    if manager is None:
+        raise RuntimeError("Firewalla controls are used before setup finished")
+    return manager
 
 
 def selected_targets(
@@ -75,7 +101,7 @@ def build_control_switches(
     entry: FirewallaConfigEntry,
 ) -> list[SwitchEntity]:
     """Return every control switch for the picked targets."""
-    manager = entry.runtime_data.control_manager
+    manager = control_manager_for(entry)
     options = get_control_options(entry.options)
     entities: list[SwitchEntity] = []
     for target in selected_targets(manager, options):
@@ -87,12 +113,57 @@ def build_control_switches(
         for toggle in POLICY_TOGGLES:
             if toggle.key in options.toggles and toggle.key in target.toggles:
                 entities.append(FirewallaToggleSwitch(entry, target, toggle.key))
+        entities.extend(
+            FirewallaTimeLimitSwitch(entry, target, key)
+            for key in _limit_keys(target, options)
+        )
     return entities
+
+
+def _limit_keys(target: ControlTarget, options: ControlOptions) -> list[str]:
+    """Return the time limits that get entities on this target."""
+    if target.kind not in TIME_LIMIT_KINDS:
+        return []
+    return [key for key in options.time_limits if key]
+
+
+def _limit_pairs(entry: FirewallaConfigEntry) -> list[tuple[ControlTarget, str]]:
+    manager = control_manager_for(entry)
+    options = get_control_options(entry.options)
+    return [
+        (target, key)
+        for target in selected_targets(manager, options)
+        for key in _limit_keys(target, options)
+    ]
+
+
+def build_control_numbers(entry: FirewallaConfigEntry) -> list[NumberEntity]:
+    """Return one daily-limit number per picked target and time limit."""
+    return [
+        FirewallaTimeLimitNumber(entry, target, key)
+        for target, key in _limit_pairs(entry)
+    ]
+
+
+def build_control_sensors(entry: FirewallaConfigEntry) -> list[SensorEntity]:
+    """Return one time-used-today sensor per picked target and time limit."""
+    return [
+        FirewallaTimeUsedSensor(entry, target, key)
+        for target, key in _limit_pairs(entry)
+    ]
+
+
+def build_control_buttons(entry: FirewallaConfigEntry) -> list[ButtonEntity]:
+    """Return one extra-time button per picked target and time limit."""
+    return [
+        FirewallaExtraTimeButton(entry, target, key)
+        for target, key in _limit_pairs(entry)
+    ]
 
 
 def build_control_selects(entry: FirewallaConfigEntry) -> list[SelectEntity]:
     """Return one block-timer select per picked target."""
-    manager = entry.runtime_data.control_manager
+    manager = control_manager_for(entry)
     options = get_control_options(entry.options)
     return [
         FirewallaTimerSelect(entry, target)
@@ -114,7 +185,7 @@ class FirewallaControlEntity(FirewallaEntity):
     @property
     def control_manager(self) -> FirewallaControlManager:
         """Return the entry's control manager."""
-        return self._entry.runtime_data.control_manager
+        return control_manager_for(self._entry)
 
     @property
     def control_target(self) -> ControlTarget | None:
@@ -144,13 +215,18 @@ class FirewallaControlEntity(FirewallaEntity):
             box = self._entry.unique_id or self._entry.entry_id
             identifier = (DOMAIN, f"{box}_control_{self._target_key}")
         target = self.control_target
-        return DeviceInfo(
+        primary = integration.build_primary_device_identifier()
+        router = dr.async_get(self.hass).async_get_device(identifiers={primary})
+        info = DeviceInfo(
             identifiers={identifier},
             name=target.name if target else self._target_name,
             manufacturer="Firewalla",
             model=_KIND_MODEL.get(self._target_kind, "Target"),
-            via_device=integration.build_primary_device_identifier(),
         )
+        if router is None:
+            return info
+        # Core 2026.8 renamed `via_device`; the helper picks the running name.
+        return cast(DeviceInfo, {**info, **via_device_kwargs(router.id, primary)})
 
 
 class FirewallaBlockSwitch(FirewallaControlEntity, SwitchEntity):
@@ -164,7 +240,7 @@ class FirewallaBlockSwitch(FirewallaControlEntity, SwitchEntity):
         self._block_key = block_key
         if block_key.startswith("app:"):
             app_id = block_key[4:]
-            label = entry.runtime_data.control_manager.snapshot.apps.get(
+            label = control_manager_for(entry).snapshot.apps.get(
                 app_id, app_id.replace("_", " ").title()
             )
             self._attr_icon = APP_ICONS.get(app_id, "mdi:application-outline")
@@ -320,4 +396,183 @@ class FirewallaTimerSelect(FirewallaControlEntity, SelectEntity, RestoreEntity):
         """Pick the timer for the next block."""
         self.control_manager.set_timer_choice(
             self._target_key, TIMER_PRESETS_BY_LABEL[option].key
+        )
+
+
+class FirewallaTimeLimitEntity(FirewallaControlEntity):
+    """Base for the entities of one daily time limit."""
+
+    def __init__(
+        self, entry: FirewallaConfigEntry, target: ControlTarget, limit_key: str
+    ) -> None:
+        """Initialize the entity."""
+        super().__init__(entry, target)
+        self._limit_key = limit_key
+        if limit_key == TIME_LIMIT_INTERNET:
+            self._limit_label = "Internet"
+            self._attr_icon = "mdi:web-clock"
+        else:
+            apps = control_manager_for(entry).snapshot.apps
+            self._limit_label = " + ".join(
+                apps.get(app_id, app_id.replace("_", " ").title())
+                for app_id in limit_key.split("+")
+            )
+            self._attr_icon = APP_ICONS.get(limit_key, "mdi:timer-sand")
+        self._unique_base = (
+            f"{self._base_unique_id()}_limit_{limit_key.replace('+', '_')}"
+        )
+
+    def _limit(self) -> TimeLimitState | None:
+        target = self.control_target
+        return None if target is None else target.time_limits.get(self._limit_key)
+
+    def _limit_attributes(self) -> dict[str, Any]:
+        limit = self._limit()
+        if limit is None:
+            return {"limit_set": False}
+        now = time.time()
+        return {
+            "limit_set": True,
+            "daily_limit_minutes": limit.quota,
+            "used_minutes": limit.used,
+            "remaining_minutes": limit.remaining(now),
+            "extra_minutes": limit.extra_active(now),
+            "limit_reached": limit.reached(now),
+            "paused": limit.paused,
+            "inherited_from_group": limit.inherited,
+            "rule_id": limit.rule_id,
+        }
+
+
+class FirewallaTimeLimitNumber(FirewallaTimeLimitEntity, NumberEntity):
+    """The daily limit in minutes; 0 means no limit."""
+
+    _attr_native_min_value = 0
+    _attr_native_max_value = TIME_LIMIT_MAX_MINUTES
+    _attr_native_step = 1
+    _attr_mode = NumberMode.BOX
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+
+    def __init__(
+        self, entry: FirewallaConfigEntry, target: ControlTarget, limit_key: str
+    ) -> None:
+        """Initialize the number."""
+        super().__init__(entry, target, limit_key)
+        self._attr_name = f"{self._limit_label} daily limit"
+        self._attr_unique_id = f"{self._unique_base}_quota"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the daily limit, or 0 when there is none."""
+        if self.control_target is None:
+            return None
+        limit = self._limit()
+        return float(limit.quota) if limit is not None else 0.0
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return today's usage next to the limit."""
+        return self._limit_attributes()
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Set the daily limit; 0 removes it."""
+        await self.control_manager.async_set_time_limit(
+            self._target_key, self._limit_key, int(value)
+        )
+
+
+class FirewallaTimeUsedSensor(FirewallaTimeLimitEntity, SensorEntity):
+    """Minutes used today against the limit."""
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+
+    def __init__(
+        self, entry: FirewallaConfigEntry, target: ControlTarget, limit_key: str
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(entry, target, limit_key)
+        self._attr_name = f"{self._limit_label} time used today"
+        self._attr_unique_id = f"{self._unique_base}_used"
+        self._attr_icon = "mdi:timer-sand"
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the minutes used today; unknown while no limit is set."""
+        limit = self._limit()
+        return None if limit is None else limit.used
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the limit and what is left."""
+        return self._limit_attributes()
+
+
+class FirewallaTimeLimitSwitch(FirewallaTimeLimitEntity, SwitchEntity):
+    """Whether the limit is on; off pauses it, like the app's Pause."""
+
+    def __init__(
+        self, entry: FirewallaConfigEntry, target: ControlTarget, limit_key: str
+    ) -> None:
+        """Initialize the switch."""
+        super().__init__(entry, target, limit_key)
+        self._attr_name = f"{self._limit_label} time limit"
+        self._attr_unique_id = f"{self._unique_base}_active"
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return whether a limit is set and not paused."""
+        if self.control_target is None:
+            return None
+        limit = self._limit()
+        return limit is not None and not limit.paused
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return today's usage."""
+        return self._limit_attributes()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Resume the limit, or set a 1-hour one if there is none yet."""
+        target = self.control_target
+        own = (
+            None
+            if target is None
+            else self.control_manager.own_time_limit(target, self._limit_key)
+        )
+        if own is None:
+            await self.control_manager.async_set_time_limit(
+                self._target_key, self._limit_key, TIME_LIMIT_DEFAULT_MINUTES
+            )
+        else:
+            await self.control_manager.async_set_time_limit(
+                self._target_key, self._limit_key, None, paused=False
+            )
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Pause the limit."""
+        await self.control_manager.async_set_time_limit(
+            self._target_key, self._limit_key, None, paused=True
+        )
+
+
+class FirewallaExtraTimeButton(FirewallaTimeLimitEntity, ButtonEntity):
+    """Give 30 more minutes today."""
+
+    def __init__(
+        self, entry: FirewallaConfigEntry, target: ControlTarget, limit_key: str
+    ) -> None:
+        """Initialize the button."""
+        super().__init__(entry, target, limit_key)
+        self._attr_name = (
+            f"{self._limit_label} extra {TIME_LIMIT_EXTRA_BUTTON_MINUTES} minutes"
+        )
+        self._attr_unique_id = f"{self._unique_base}_extra"
+        self._attr_icon = "mdi:timer-plus-outline"
+
+    async def async_press(self) -> None:
+        """Add the extra time."""
+        await self.control_manager.async_add_extra_time(
+            self._target_key, self._limit_key, TIME_LIMIT_EXTRA_BUTTON_MINUTES
         )

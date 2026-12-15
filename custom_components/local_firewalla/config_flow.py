@@ -86,9 +86,11 @@ from .controls.catalog import (
     CONF_CONTROL_GROUPS,
     CONF_CONTROL_NETWORKS,
     CONF_CONTROL_TILES,
+    CONF_CONTROL_TIME_LIMITS,
     CONF_CONTROL_TOGGLES,
     CONF_CONTROL_USERS,
     POLICY_TOGGLES,
+    TIME_LIMIT_INTERNET,
     TargetKind,
 )
 from .controls.options import get_control_options
@@ -1050,6 +1052,7 @@ class FirewallaOptionsFlow(OptionsFlow):
         tile_choices = {tile.key: tile.label for tile in BLOCK_TILES}
         app_choices = dict(snapshot.apps)
         toggle_choices = {toggle.key: toggle.label for toggle in POLICY_TOGGLES}
+        time_limit_choices = {TIME_LIMIT_INTERNET: "Internet", **snapshot.apps}
 
         if user_input is not None:
             if user_input.get(_OPTION_RETURN_TO_MAIN_MENU, False):
@@ -1074,6 +1077,9 @@ class FirewallaOptionsFlow(OptionsFlow):
                     CONF_CONTROL_TILES: _picked(CONF_CONTROL_TILES, tile_choices),
                     CONF_CONTROL_APPS: _picked(CONF_CONTROL_APPS, app_choices),
                     CONF_CONTROL_TOGGLES: _picked(CONF_CONTROL_TOGGLES, toggle_choices),
+                    CONF_CONTROL_TIME_LIMITS: _picked(
+                        CONF_CONTROL_TIME_LIMITS, time_limit_choices
+                    ),
                 }
             )
             self._update_entry_options(options)
@@ -1116,6 +1122,10 @@ class FirewallaOptionsFlow(OptionsFlow):
                         CONF_CONTROL_TOGGLES,
                         default=_keep(current.toggles, toggle_choices),
                     ): cv.multi_select(toggle_choices),
+                    vol.Optional(
+                        CONF_CONTROL_TIME_LIMITS,
+                        default=_keep(current.time_limits, time_limit_choices),
+                    ): cv.multi_select(time_limit_choices),
                     vol.Optional(_OPTION_RETURN_TO_MAIN_MENU, default=False): bool,
                 }
             ),

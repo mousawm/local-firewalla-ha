@@ -385,6 +385,8 @@ Services added after 1.0.0:
 - `local_firewalla.unblock`
 - `local_firewalla.set_toggle`
 - `local_firewalla.list_control_targets`
+- `local_firewalla.set_time_limit`
+- `local_firewalla.add_extra_time`
 
 ## Installation
 

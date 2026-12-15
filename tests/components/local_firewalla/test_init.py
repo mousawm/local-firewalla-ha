@@ -1309,6 +1309,8 @@ async def test_setup_multiple_entries_registers_domain_services_once(
             (DOMAIN, "unblock"),
             (DOMAIN, "set_toggle"),
             (DOMAIN, "list_control_targets"),
+            (DOMAIN, "set_time_limit"),
+            (DOMAIN, "add_extra_time"),
         ]
     )
     assert set(hass.services.async_services()[DOMAIN]) == {
@@ -1316,6 +1318,8 @@ async def test_setup_multiple_entries_registers_domain_services_once(
         "unblock",
         "set_toggle",
         "list_control_targets",
+        "set_time_limit",
+        "add_extra_time",
         SERVICE_ARCHIVE_ALARMS,
         SERVICE_DELETE_ALARMS,
         SERVICE_GET_FLOW_REPORT,

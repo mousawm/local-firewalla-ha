@@ -963,6 +963,17 @@ class FirewallaApiClient:
             target=DEFAULT_INIT_TARGET,
         )
 
+    async def async_update_rule_raw(self, value: dict[str, object]) -> None:
+        """Update fields of one rule; `value` must carry the rule's `pid`."""
+        await self._async_send_local_message(
+            message_type=_COMMAND_MESSAGE_TYPE,
+            data={
+                _COMMAND_ITEM_KEY: _COMMAND_POLICY_UPDATE,
+                _COMMAND_VALUE_KEY: value,
+            },
+            target=DEFAULT_INIT_TARGET,
+        )
+
     async def async_update_rule_control_only(
         self,
         rule_id: str,

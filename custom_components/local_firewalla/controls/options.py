@@ -13,9 +13,11 @@ from .catalog import (
     CONF_CONTROL_GROUPS,
     CONF_CONTROL_NETWORKS,
     CONF_CONTROL_TILES,
+    CONF_CONTROL_TIME_LIMITS,
     CONF_CONTROL_TOGGLES,
     CONF_CONTROL_USERS,
     DEFAULT_CONTROL_TILES,
+    DEFAULT_CONTROL_TIME_LIMITS,
     DEFAULT_CONTROL_TOGGLES,
 )
 
@@ -32,6 +34,8 @@ class ControlOptions:
     tiles: tuple[str, ...]
     apps: tuple[str, ...]
     toggles: tuple[str, ...]
+    # "internet" and/or app ids that get time-limit entities.
+    time_limits: tuple[str, ...]
 
 
 def _strings(
@@ -56,4 +60,7 @@ def get_control_options(options: Mapping[str, Any]) -> ControlOptions:
         tiles=_strings(options, CONF_CONTROL_TILES, DEFAULT_CONTROL_TILES),
         apps=_strings(options, CONF_CONTROL_APPS),
         toggles=_strings(options, CONF_CONTROL_TOGGLES, DEFAULT_CONTROL_TOGGLES),
+        time_limits=_strings(
+            options, CONF_CONTROL_TIME_LIMITS, DEFAULT_CONTROL_TIME_LIMITS
+        ),
     )

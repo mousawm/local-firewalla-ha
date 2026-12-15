@@ -11,9 +11,10 @@ entities, services and panel all agree on what is on.
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .catalog import (
@@ -21,6 +22,9 @@ from .catalog import (
     BLOCK_TILES,
     DEFAULT_APPS,
     POLICY_TOGGLES,
+    TIME_LIMIT_ACTION,
+    TIME_LIMIT_INTERNET,
+    TIME_LIMIT_KINDS,
     BlockTile,
     PolicyShape,
     PolicyToggle,
@@ -65,6 +69,56 @@ class BlockState:
 
 
 @dataclass(slots=True)
+class TimeLimitState:
+    """One daily time limit (Internet or an app) on one target."""
+
+    rule_id: str
+    # Minutes allowed per day.
+    quota: int
+    # Minutes used so far today, as the box last counted them.
+    used: int = 0
+    # Extra minutes granted for today, and until when they count.
+    extra: int = 0
+    extra_until: float | None = None
+    paused: bool = False
+    # True when the limit is set on one of the device's groups or users.
+    inherited: bool = False
+    period: str = ""
+
+    def extra_active(self, now: float) -> int:
+        """Return the extra minutes that still count now."""
+        if self.extra and self.extra_until is not None and now < self.extra_until:
+            return self.extra
+        return 0
+
+    def allowed(self, now: float) -> int:
+        """Return today's allowance: the quota plus any extra time."""
+        return self.quota + self.extra_active(now)
+
+    def remaining(self, now: float) -> int:
+        """Return the minutes left today."""
+        return max(0, self.allowed(now) - self.used)
+
+    def reached(self, now: float) -> bool:
+        """Return whether the limit is used up and blocking now."""
+        return not self.paused and self.used >= self.allowed(now)
+
+    def as_dict(self, now: float) -> dict[str, Any]:
+        """Return a JSON-friendly view."""
+        return {
+            "rule_id": self.rule_id,
+            "quota": self.quota,
+            "used": self.used,
+            "extra": self.extra_active(now),
+            "extra_until": self.extra_until if self.extra_active(now) else None,
+            "remaining": self.remaining(now),
+            "reached": self.reached(now),
+            "paused": self.paused,
+            "inherited": self.inherited,
+        }
+
+
+@dataclass(slots=True)
 class ControlTarget:
     """One device, group, user, network or the box, as the app shows it."""
 
@@ -82,6 +136,8 @@ class ControlTarget:
     tiles: dict[str, BlockState] = field(default_factory=dict)
     apps: dict[str, BlockState] = field(default_factory=dict)
     toggles: dict[str, bool] = field(default_factory=dict)
+    # Daily time limits keyed by "internet" or an app id.
+    time_limits: dict[str, TimeLimitState] = field(default_factory=dict)
     # Device-only details shown on the app's device page.
     ip: str | None = None
     mac: str | None = None
@@ -97,8 +153,9 @@ class ControlTarget:
         """Return a stable id for entity unique ids and the panel."""
         return f"{self.kind.value}_{self.target_id}".lower().replace(":", "")
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self, now: float | None = None) -> dict[str, Any]:
         """Return a JSON-friendly view for the panel."""
+        now = time.time() if now is None else now
         return {
             "kind": self.kind.value,
             "target_id": self.target_id,
@@ -108,6 +165,11 @@ class ControlTarget:
             "tiles": {key: state.as_dict() for key, state in self.tiles.items()},
             "apps": {key: state.as_dict() for key, state in self.apps.items()},
             "toggles": dict(self.toggles),
+            "time_limits": (
+                {key: limit.as_dict(now) for key, limit in self.time_limits.items()}
+                if self.kind in TIME_LIMIT_KINDS
+                else None
+            ),
             "ip": self.ip,
             "mac": self.mac,
             "online": self.online,
@@ -236,9 +298,38 @@ def _rule_end(rule: Mapping[str, Any]) -> float | None:
     return start + expire
 
 
+def _rule_action(rule: Mapping[str, Any]) -> str:
+    return str(rule.get("action") or "block")
+
+
+def _time_usage(rule: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """Return a rule's `appTimeUsage`, which the box may send as a JSON string."""
+    usage = rule.get("appTimeUsage")
+    if isinstance(usage, str) and usage.strip():
+        try:
+            usage = json.loads(usage)
+        except ValueError:
+            return None
+    return usage if isinstance(usage, Mapping) and usage else None
+
+
+def _time_limit_key(usage: Mapping[str, Any]) -> str | None:
+    apps = _as_list(usage.get("apps"))
+    if not apps:
+        apps = _as_list(usage.get("app") or usage.get("category"))
+    if not apps:
+        return None
+    return "+".join(apps)
+
+
+def _as_int(value: Any) -> int:
+    try:
+        return max(0, int(float(value)))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _rule_is_active(rule: Mapping[str, Any], now: float) -> bool:
-    if str(rule.get("action", "block")) != "block":
-        return False
     if _truthy(rule.get("disabled")):
         return False
     end = _rule_end(rule)
@@ -259,11 +350,12 @@ class _RuleView:
     target: str
     ends_at: float | None
     active: bool
+    limit: TimeLimitState | None = None
 
 
 def _classify_rule(rule: Mapping[str, Any], now: float) -> _RuleView | None:
     rule_id = str(rule.get("pid") or "")
-    if not rule_id or _rule_is_scheduled(rule):
+    if not rule_id:
         return None
     purpose = str(rule.get("purpose") or "")
     if purpose in ("dap", "family", "bypass_prevention"):
@@ -272,6 +364,18 @@ def _classify_rule(rule: Mapping[str, Any], now: float) -> _RuleView | None:
     target = str(rule.get("target") or "")
     scope = [s.lower() for s in _as_list(rule.get("scope"))]
     tags = _as_list(rule.get("tag"))
+    action = _rule_action(rule)
+    usage = _time_usage(rule)
+    # A time limit may also carry active hours (`cronTime`); it is still a
+    # limit, and edits here only touch its quota, so the schedule is kept.
+    if action == TIME_LIMIT_ACTION or usage is not None:
+        return _classify_time_limit(rule, rule_id, usage, scope, tags, target)
+    if _rule_is_scheduled(rule):
+        return None
+    # Only plain blocks are tiles. Allow, slow-down ("qos"/"disturb") and other
+    # actions are rules the app shows elsewhere; never touch them from a tile.
+    if action != "block":
+        return None
     key: str | None = None
     if rule_type == "mac":
         key = "internet"
@@ -298,15 +402,53 @@ def _classify_rule(rule: Mapping[str, Any], now: float) -> _RuleView | None:
     )
 
 
+def _classify_time_limit(
+    rule: Mapping[str, Any],
+    rule_id: str,
+    usage: Mapping[str, Any] | None,
+    scope: list[str],
+    tags: list[str],
+    target: str,
+) -> _RuleView | None:
+    """Read one time-limit rule (an `app_block` rule with a quota)."""
+    if usage is None:
+        return None
+    key = _time_limit_key(usage)
+    if key is None:
+        return None
+    return _RuleView(
+        rule_id=rule_id,
+        kind=f"limit:{key}",
+        scope=scope,
+        tags=tags,
+        target=target.lower(),
+        ends_at=None,
+        active=not _truthy(rule.get("disabled")),
+        limit=TimeLimitState(
+            rule_id=rule_id,
+            quota=_as_int(usage.get("quota")),
+            used=_as_int(rule.get("appTimeUsed")),
+            extra=_as_int(usage.get("extraQuota")),
+            extra_until=_as_float(usage.get("extraQuotaUntilTs")),
+            paused=_truthy(rule.get("disabled")),
+            period=str(usage.get("period") or ""),
+        ),
+    )
+
+
+def _is_internet(view: _RuleView) -> bool:
+    return view.kind in ("internet", f"limit:{TIME_LIMIT_INTERNET}")
+
+
 def _rule_applies(view: _RuleView, target: ControlTarget) -> tuple[bool, bool]:
     """Return (applies, inherited) for one rule on one target."""
     if target.kind is TargetKind.BOX:
-        if view.kind == "internet":
+        if _is_internet(view) or view.limit is not None:
             return (False, False)
         return (not view.scope and not view.tags, False)
     if target.kind is TargetKind.DEVICE:
         mac = (target.mac or "").lower()
-        if view.kind == "internet" and view.target == mac and not view.tags:
+        if _is_internet(view) and view.target == mac and not view.tags:
             return (True, False)
         if mac and mac in view.scope:
             return (True, False)
@@ -346,6 +488,9 @@ def _collect_apps(payload: Mapping[str, Any], rules: list[_RuleView]) -> dict[st
         for app_id in app_confs:
             apps.setdefault(str(app_id), str(app_id).replace("_", " ").title())
     for view in rules:
+        if view.kind.startswith("limit:") and view.kind != "limit:internet":
+            for app_id in view.kind[6:].split("+"):
+                apps.setdefault(app_id, app_id.replace("_", " ").title())
         if view.kind.startswith("app:"):
             app_id = view.kind[4:]
             apps.setdefault(app_id, app_id.replace("_", " ").title())
@@ -549,9 +694,13 @@ def _fill_states(
 ) -> None:
     target.tiles = {tile.key: BlockState() for tile in _tiles_for(target)}
     target.apps = {app_id: BlockState() for app_id in apps}
+    target.time_limits = {}
     for view in rules:
         applies, inherited = _rule_applies(view, target)
         if not applies:
+            continue
+        if view.limit is not None:
+            _merge_limit(target, view, inherited)
             continue
         if view.kind.startswith("app:"):
             state = target.apps.setdefault(view.kind[4:], BlockState())
@@ -565,6 +714,17 @@ def _fill_states(
         for toggle in POLICY_TOGGLES
         if target.kind in toggle.kinds
     }
+
+
+def _merge_limit(target: ControlTarget, view: _RuleView, inherited: bool) -> None:
+    """Keep one limit per key: the target's own one wins over a group's."""
+    if view.limit is None or target.kind not in TIME_LIMIT_KINDS:
+        return
+    key = view.kind[6:]
+    current = target.time_limits.get(key)
+    if current is not None and (inherited or not current.inherited):
+        return
+    target.time_limits[key] = replace(view.limit, inherited=inherited)
 
 
 def _tiles_for(target: ControlTarget) -> list[BlockTile]:

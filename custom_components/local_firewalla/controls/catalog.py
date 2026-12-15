@@ -267,6 +267,24 @@ TIMER_PRESETS_BY_KEY: Final = {preset.key: preset for preset in TIMER_PRESETS}
 TIMER_PRESETS_BY_LABEL: Final = {preset.label: preset for preset in TIMER_PRESETS}
 DEFAULT_TIMER_PRESET: Final = "always"
 
+# --- time limits -----------------------------------------------------------
+# A time limit is an `app_block` rule with an `appTimeUsage` quota: the box
+# counts the minutes the app (or the whole internet) is used in each period and
+# only starts blocking once the quota is used up. The app always uses a daily
+# period that resets at midnight on the box.
+TIME_LIMIT_INTERNET: Final = "internet"
+TIME_LIMIT_ACTION: Final = "app_block"
+TIME_LIMIT_PERIOD_DAILY: Final = "0 0 * * *"
+TIME_LIMIT_MAX_MINUTES: Final = 24 * 60
+TIME_LIMIT_DEFAULT_MINUTES: Final = 60
+TIME_LIMIT_EXTRA_BUTTON_MINUTES: Final = 30
+# Daily limits offered by the app's "Time Limit" picker, in minutes.
+TIME_LIMIT_PRESETS: Final[tuple[int, ...]] = (15, 30, 60, 90, 120, 180, 240)
+# Target kinds the app offers time limits on.
+TIME_LIMIT_KINDS: Final = frozenset(
+    {TargetKind.DEVICE, TargetKind.GROUP, TargetKind.USER, TargetKind.NETWORK}
+)
+
 # Options keys for which targets get entities.
 CONF_CONTROL_DEVICES: Final = "control_devices"
 CONF_CONTROL_GROUPS: Final = "control_groups"
@@ -276,6 +294,7 @@ CONF_CONTROL_BOX: Final = "control_box"
 CONF_CONTROL_TILES: Final = "control_tiles"
 CONF_CONTROL_APPS: Final = "control_apps"
 CONF_CONTROL_TOGGLES: Final = "control_toggles"
+CONF_CONTROL_TIME_LIMITS: Final = "control_time_limits"
 CONF_ENABLE_PANEL: Final = "enable_panel"
 
 DEFAULT_CONTROL_TILES: Final[tuple[str, ...]] = tuple(
@@ -289,3 +308,4 @@ DEFAULT_CONTROL_TOGGLES: Final[tuple[str, ...]] = (
     "rules_active",
     "vqlan",
 )
+DEFAULT_CONTROL_TIME_LIMITS: Final[tuple[str, ...]] = (TIME_LIMIT_INTERNET,)
