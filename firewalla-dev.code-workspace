@@ -120,17 +120,17 @@
       "**/site-packages/**/*.py",
       "/home/vscode/.local/ha-venv/**/*.py",
       "/workspaces/core/**/*.py",
-      "/workspaces/firewalla-local-ha/poc.py",
-      "/workspaces/firewalla-local-ha/utils/poc.py",
+      "/workspaces/local-firewalla-ha/poc.py",
+      "/workspaces/local-firewalla-ha/utils/poc.py",
     ],
   },
   "tasks": {
     "version": "2.0.0",
     "tasks": [
       {
-        "label": "Auto-Link Firewalla Local",
+        "label": "Auto-Link Local Firewalla",
         "type": "shell",
-        "command": "mkdir -p /workspaces/core/config/custom_components && touch /workspaces/core/config/custom_components/__init__.py && ln -snf /workspaces/firewalla-local-ha/custom_components/firewalla_local /workspaces/core/config/custom_components/firewalla_local",
+        "command": "mkdir -p /workspaces/core/config/custom_components && touch /workspaces/core/config/custom_components/__init__.py && ln -snf /workspaces/local-firewalla-ha/custom_components/local_firewalla /workspaces/core/config/custom_components/local_firewalla",
         "runOptions": {
           "runOn": "folderOpen",
         },
@@ -147,35 +147,35 @@
         "type": "shell",
         "command": "uv venv .venv --python 3.14 && uv pip install --python .venv/bin/python -e '.[dev]'",
         "options": {
-          "cwd": "${workspaceFolder:firewalla-local-ha}",
+          "cwd": "${workspaceFolder:local-firewalla-ha}",
         },
         "problemMatcher": [],
       },
       {
         "label": "Ruff",
         "type": "shell",
-        "command": "${workspaceFolder:firewalla-local-ha}/.venv/bin/python",
+        "command": "${workspaceFolder:local-firewalla-ha}/.venv/bin/python",
         "args": ["-m", "ruff", "check", "."],
         "options": {
-          "cwd": "${workspaceFolder:firewalla-local-ha}",
+          "cwd": "${workspaceFolder:local-firewalla-ha}",
         },
       },
       {
         "label": "MyPy",
         "type": "shell",
-        "command": "${workspaceFolder:firewalla-local-ha}/.venv/bin/python",
-        "args": ["-m", "mypy", "custom_components/firewalla_local"],
+        "command": "${workspaceFolder:local-firewalla-ha}/.venv/bin/python",
+        "args": ["-m", "mypy", "custom_components/local_firewalla"],
         "options": {
-          "cwd": "${workspaceFolder:firewalla-local-ha}",
+          "cwd": "${workspaceFolder:local-firewalla-ha}",
         },
       },
       {
         "label": "Pytest",
         "type": "shell",
-        "command": "${workspaceFolder:firewalla-local-ha}/.venv/bin/python",
+        "command": "${workspaceFolder:local-firewalla-ha}/.venv/bin/python",
         "args": ["-m", "pytest", "tests/", "-v"],
         "options": {
-          "cwd": "${workspaceFolder:firewalla-local-ha}",
+          "cwd": "${workspaceFolder:local-firewalla-ha}",
         },
         "group": {
           "kind": "test",

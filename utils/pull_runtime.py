@@ -15,8 +15,8 @@ from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout
 
-from custom_components.firewalla_local.api.client import FirewallaApiClient
-from custom_components.firewalla_local.const import DEFAULT_PAIRING_DEVICE_NAME
+from custom_components.local_firewalla.api.client import FirewallaApiClient
+from custom_components.local_firewalla.const import DEFAULT_PAIRING_DEVICE_NAME
 
 CONFIG_PATH = Path("/workspaces/core/config/.storage/core.config_entries")
 
@@ -45,12 +45,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def load_entry() -> dict[str, object]:
-    """Return the first configured Firewalla Local config entry."""
+    """Return the first configured Local Firewalla config entry."""
     config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     for entry in config["data"]["entries"]:
-        if entry.get("domain") == "firewalla_local":
+        if entry.get("domain") == "local_firewalla":
             return entry
-    raise RuntimeError("No firewalla_local config entry found")
+    raise RuntimeError("No local_firewalla config entry found")
 
 
 def build_output_dir(root: Path) -> Path:

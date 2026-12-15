@@ -294,7 +294,7 @@ Entity-attribute values add **5** more files: `test_binary_sensor.py`,
 
 ## 7. The guard's work list — what Phase 1.5 must cover
 
-**Status: added in Phase 1.5**, in `tests/components/firewalla_local/test_vocabulary.py`.
+**Status: added in Phase 1.5**, in `tests/components/local_firewalla/test_vocabulary.py`.
 The table below is the guard's actual output, verified against the tree rather than
 predicted. **23 entries**, grouped by the phase that removes each.
 

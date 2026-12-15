@@ -1,0 +1,323 @@
+"""Home Assistant entities for the app-style controls.
+
+Each device, group, user or network the user picked in the options gets its own
+Home Assistant device, and on it:
+
+- one switch per block tile (Internet, Gaming, Social, Video ...),
+- one switch per picked app (YouTube, TikTok ...),
+- one switch per policy toggle (Ad Block, Safe Search, Emergency Access ...),
+- one select for the block timer ("Always", "30 minutes", "1 hour" ...), which
+  decides how long the next block switched on from Home Assistant lasts.
+
+The box itself gets the same set on the main Firewalla device.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from homeassistant.components.select import SelectEntity
+from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import EntityCategory
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.restore_state import RestoreEntity
+
+from ..const import DOMAIN
+from ..coordinator import FirewallaConfigEntry
+from ..entity import FirewallaEntity
+from .catalog import (
+    APP_ICONS,
+    BLOCK_TILES,
+    BLOCK_TILES_BY_KEY,
+    POLICY_TOGGLES,
+    POLICY_TOGGLES_BY_KEY,
+    TIMER_PRESETS,
+    TIMER_PRESETS_BY_KEY,
+    TIMER_PRESETS_BY_LABEL,
+    TargetKind,
+)
+from .manager import FirewallaControlManager
+from .model import BlockState, ControlTarget
+from .options import ControlOptions, get_control_options
+
+_KIND_MODEL = {
+    TargetKind.DEVICE: "Device",
+    TargetKind.GROUP: "Group",
+    TargetKind.USER: "User",
+    TargetKind.NETWORK: "Network",
+}
+
+
+def selected_targets(
+    manager: FirewallaControlManager, options: ControlOptions
+) -> list[ControlTarget]:
+    """Return the targets the user picked, in app order."""
+    snapshot = manager.snapshot
+    picked: list[ControlTarget] = []
+    for kind, ids, enabled in (
+        (TargetKind.BOX, ("box",), options.box),
+        (TargetKind.NETWORK, options.networks, True),
+        (TargetKind.GROUP, options.groups, True),
+        (TargetKind.USER, options.users, True),
+        (TargetKind.DEVICE, options.devices, True),
+    ):
+        if not enabled:
+            continue
+        for target_id in ids:
+            target = snapshot.find(kind, target_id)
+            if target is not None:
+                picked.append(target)
+    return picked
+
+
+def build_control_switches(
+    entry: FirewallaConfigEntry,
+) -> list[SwitchEntity]:
+    """Return every control switch for the picked targets."""
+    manager = entry.runtime_data.control_manager
+    options = get_control_options(entry.options)
+    entities: list[SwitchEntity] = []
+    for target in selected_targets(manager, options):
+        for tile in BLOCK_TILES:
+            if tile.key in options.tiles and tile.key in target.tiles:
+                entities.append(FirewallaBlockSwitch(entry, target, tile.key))
+        for app_id in options.apps:
+            entities.append(FirewallaBlockSwitch(entry, target, f"app:{app_id}"))
+        for toggle in POLICY_TOGGLES:
+            if toggle.key in options.toggles and toggle.key in target.toggles:
+                entities.append(FirewallaToggleSwitch(entry, target, toggle.key))
+    return entities
+
+
+def build_control_selects(entry: FirewallaConfigEntry) -> list[SelectEntity]:
+    """Return one block-timer select per picked target."""
+    manager = entry.runtime_data.control_manager
+    options = get_control_options(entry.options)
+    return [
+        FirewallaTimerSelect(entry, target)
+        for target in selected_targets(manager, options)
+    ]
+
+
+class FirewallaControlEntity(FirewallaEntity):
+    """Base for entities bound to one control target."""
+
+    def __init__(self, entry: FirewallaConfigEntry, target: ControlTarget) -> None:
+        """Initialize the entity."""
+        super().__init__(entry, entry.runtime_data.coordinator)
+        self._target_key = target.unique_key
+        self._target_kind = target.kind
+        self._target_name = target.name
+        self._target_mac = target.mac
+
+    @property
+    def control_manager(self) -> FirewallaControlManager:
+        """Return the entry's control manager."""
+        return self._entry.runtime_data.control_manager
+
+    @property
+    def control_target(self) -> ControlTarget | None:
+        """Return the live target, if the box still reports it."""
+        return self.control_manager.target(self._target_key)
+
+    @property
+    def available(self) -> bool:
+        """Return whether the target still exists."""
+        return super().available and self.control_target is not None
+
+    def _base_unique_id(self) -> str:
+        box = self._entry.unique_id or self._entry.entry_id
+        return f"{box}_control_{self._target_key}"
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Attach box controls to the box and the rest to their own device."""
+        integration = self.integration_manager
+        if self._target_kind is TargetKind.BOX:
+            return integration.build_device_info()
+        if self._target_kind is TargetKind.DEVICE and self._target_mac:
+            identifier = integration.build_tracked_client_device_identifier(
+                self._target_mac
+            )
+        else:
+            box = self._entry.unique_id or self._entry.entry_id
+            identifier = (DOMAIN, f"{box}_control_{self._target_key}")
+        target = self.control_target
+        return DeviceInfo(
+            identifiers={identifier},
+            name=target.name if target else self._target_name,
+            manufacturer="Firewalla",
+            model=_KIND_MODEL.get(self._target_kind, "Target"),
+            via_device=integration.build_primary_device_identifier(),
+        )
+
+
+class FirewallaBlockSwitch(FirewallaControlEntity, SwitchEntity):
+    """One block tile or app block, like the app's round buttons."""
+
+    def __init__(
+        self, entry: FirewallaConfigEntry, target: ControlTarget, block_key: str
+    ) -> None:
+        """Initialize the switch."""
+        super().__init__(entry, target)
+        self._block_key = block_key
+        if block_key.startswith("app:"):
+            app_id = block_key[4:]
+            label = entry.runtime_data.control_manager.snapshot.apps.get(
+                app_id, app_id.replace("_", " ").title()
+            )
+            self._attr_icon = APP_ICONS.get(app_id, "mdi:application-outline")
+            self._attr_unique_id = f"{self._base_unique_id()}_app_{app_id}"
+        else:
+            tile = BLOCK_TILES_BY_KEY[block_key]
+            label = tile.label
+            self._attr_icon = tile.icon
+            self._attr_unique_id = f"{self._base_unique_id()}_block_{block_key}"
+        self._attr_name = f"Block {label}"
+
+    def _state(self) -> BlockState | None:
+        target = self.control_target
+        if target is None:
+            return None
+        if self._block_key.startswith("app:"):
+            return target.apps.get(self._block_key[4:])
+        return target.tiles.get(self._block_key)
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return whether the block is on."""
+        state = self._state()
+        return None if state is None else state.blocked
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return when a timed block ends and where it comes from."""
+        state = self._state()
+        if state is None:
+            return {}
+        ends = (
+            datetime.fromtimestamp(state.ends_at, UTC).isoformat()
+            if state.ends_at
+            else None
+        )
+        return {
+            "status": state.label,
+            "ends_at": ends,
+            "inherited_from_group": state.inherited,
+            "rule_ids": state.rule_ids,
+            "next_block_timer": TIMER_PRESETS_BY_KEY[
+                self.control_manager.timer_choice(self._target_key)
+            ].label,
+        }
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Block, for as long as the target's timer select says."""
+        await self.control_manager.async_block(self._target_key, self._block_key)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Unblock."""
+        await self.control_manager.async_unblock(self._target_key, self._block_key)
+
+
+class FirewallaToggleSwitch(FirewallaControlEntity, SwitchEntity):
+    """One policy toggle: Ad Block, Safe Search, Emergency Access ..."""
+
+    def __init__(
+        self, entry: FirewallaConfigEntry, target: ControlTarget, toggle_key: str
+    ) -> None:
+        """Initialize the switch."""
+        super().__init__(entry, target)
+        toggle = POLICY_TOGGLES_BY_KEY[toggle_key]
+        self._toggle_key = toggle_key
+        self._attr_name = toggle.label
+        self._attr_icon = toggle.icon
+        self._attr_unique_id = f"{self._base_unique_id()}_toggle_{toggle_key}"
+        if toggle_key in ("monitoring", "rules_active"):
+            self._attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return whether the toggle is on."""
+        target = self.control_target
+        return None if target is None else target.toggles.get(self._toggle_key)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return when a timed Emergency Access ends."""
+        target = self.control_target
+        if (
+            target is None
+            or self._toggle_key != "emergency_access"
+            or not target.emergency_until
+        ):
+            return {}
+        return {
+            "ends_at": datetime.fromtimestamp(target.emergency_until, UTC).isoformat()
+        }
+
+    def _timer_minutes(self) -> int | None:
+        return TIMER_PRESETS_BY_KEY[
+            self.control_manager.timer_choice(self._target_key)
+        ].minutes
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Turn the toggle on (Emergency Access honours the timer)."""
+        await self.control_manager.async_set_toggle(
+            self._target_key,
+            self._toggle_key,
+            True,
+            minutes=self._timer_minutes()
+            if self._toggle_key == "emergency_access"
+            else None,
+        )
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Turn the toggle off (pausing rules honours the timer)."""
+        await self.control_manager.async_set_toggle(
+            self._target_key,
+            self._toggle_key,
+            False,
+            minutes=self._timer_minutes()
+            if self._toggle_key == "rules_active"
+            else None,
+        )
+
+
+class FirewallaTimerSelect(FirewallaControlEntity, SelectEntity, RestoreEntity):
+    """How long the next block from Home Assistant lasts."""
+
+    _attr_icon = "mdi:timer-outline"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_name = "Block timer"
+
+    def __init__(self, entry: FirewallaConfigEntry, target: ControlTarget) -> None:
+        """Initialize the select."""
+        super().__init__(entry, target)
+        self._attr_unique_id = f"{self._base_unique_id()}_block_timer"
+        self._attr_options = [preset.label for preset in TIMER_PRESETS]
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the last timer and follow changes made from the panel."""
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if last is not None and last.state in TIMER_PRESETS_BY_LABEL:
+            self.control_manager.set_timer_choice(
+                self._target_key, TIMER_PRESETS_BY_LABEL[last.state].key
+            )
+        self.async_on_remove(
+            self.control_manager.add_listener(self.async_write_ha_state)
+        )
+
+    @property
+    def current_option(self) -> str:
+        """Return the timer label."""
+        return TIMER_PRESETS_BY_KEY[
+            self.control_manager.timer_choice(self._target_key)
+        ].label
+
+    async def async_select_option(self, option: str) -> None:
+        """Pick the timer for the next block."""
+        self.control_manager.set_timer_choice(
+            self._target_key, TIMER_PRESETS_BY_LABEL[option].key
+        )

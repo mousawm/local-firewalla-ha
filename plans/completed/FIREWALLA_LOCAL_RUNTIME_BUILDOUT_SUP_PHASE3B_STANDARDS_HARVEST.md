@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Record which external best practices were adopted into the Firewalla Local guidance documents during the Phase 3b documentation gate and which patterns were intentionally not copied.
+Record which external best practices were adopted into the Local Firewalla guidance documents during the Phase 3b documentation gate and which patterns were intentionally not copied.
 
 This note is not a source-of-truth architecture document. It exists to explain the standards adoption outcome behind the durable repository guidance.
 
@@ -164,13 +164,13 @@ Adoption result:
 
 ## Patterns to adapt carefully, not copy directly
 
-These ChoreOps practices are valuable but must be simplified for Firewalla Local:
+These ChoreOps practices are valuable but must be simplified for Local Firewalla:
 
 - large constant taxonomies: keep naming disciplined, but avoid importing ChoreOps-scale prefix systems unless Firewalla complexity truly grows to require them
 - dispatcher-heavy event choreography: use only where multiple runtime components need clean decoupling; do not introduce a signal mesh prematurely
 - dual human-readable and machine-readable entity-ID strategy: keep the Firewalla UID-first identity contract already accepted for this repository
-- storage-heavy CRUD and migration architecture: Firewalla Local does not currently need ChoreOps-style custom storage ownership because runtime state is coordinator-driven and config-entry bounded
-- dashboard and translation-sensor patterns: informative but not relevant to Firewalla Local's current scope
+- storage-heavy CRUD and migration architecture: Local Firewalla does not currently need ChoreOps-style custom storage ownership because runtime state is coordinator-driven and config-entry bounded
+- dashboard and translation-sensor patterns: informative but not relevant to Local Firewalla's current scope
 
 ## Adopted repository outcomes
 
@@ -190,7 +190,7 @@ The standards refresh produced these durable Firewalla-specific outcomes:
 
 These ChoreOps practices remain intentionally out of scope unless future repository complexity justifies them:
 
-- large constant taxonomies beyond what Firewalla Local actually needs
+- large constant taxonomies beyond what Local Firewalla actually needs
 - dispatcher-heavy event meshes used only for parity with a larger integration
 - dual human-readable and machine-readable default entity-ID strategies that conflict with the current UID-first rule
 - storage-heavy CRUD and migration architecture that does not fit a coordinator-driven Firewalla runtime

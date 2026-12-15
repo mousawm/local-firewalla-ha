@@ -3,8 +3,8 @@ requires = ["setuptools>=69", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ha-firewalla-local"
-version = "2.5.5"
+name = "local-firewalla-ha"
+version = "3.0.0"
 description = "Local-first Home Assistant custom integration for Firewalla"
 readme = "README.md"
 # Home Assistant 2025.10 (the declared floor in hacs.json) runs on Python 3.13, so
@@ -60,14 +60,14 @@ exclude = [
 select = ["ASYNC", "B", "C4", "E", "F", "I", "RUF", "SIM", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
-"custom_components/firewalla_local/device_tracker.py" = ["I001"]
+"custom_components/local_firewalla/device_tracker.py" = ["I001"]
 
 [tool.mypy]
 python_version = "3.13"
 strict = true
 warn_unused_ignores = true
 show_error_codes = true
-files = ["custom_components/firewalla_local"]
+files = ["custom_components/local_firewalla"]
 
 [[tool.mypy.overrides]]
 module = "homeassistant.components.device_tracker"

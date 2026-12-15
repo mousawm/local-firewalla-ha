@@ -2,7 +2,7 @@
 
 ## 1. Initiative snapshot
 
-- **Source:** `ccpk1/firewalla-local-ha` issue #21 — *"[Feature]: Wireless Network Toggle for AP7"*.
+- **Source:** `mousawm/local-firewalla-ha` issue #21 — *"[Feature]: Wireless Network Toggle for AP7"*.
 - **Branch:** `ccpk1/issue21-wireless-write` (created 2026-09-03).
 - **Status:** **COMPLETED (2026-09-14).** The write contract was **CONFIRMED** from a packet capture submitted by the reporter on 2026-09-03, and all three workstreams shipped in the `1.3.0-beta.x` line:
   1. Fixed the capture tool bugs the reporter had to patch manually.
@@ -102,10 +102,10 @@ recurrence:
 ## 4. Workstream 2 — Rework the wireless toggle write
 
 **Files:**
-- `custom_components/firewalla_local/api/client.py` — `async_set_ssid_paused`
-- `custom_components/firewalla_local/managers/wireless_manager.py` — `_build_apc_with_paused`, `async_set_ssid_paused`
-- `custom_components/firewalla_local/const.py` — write-pattern constants
-- `tests/components/firewalla_local/test_services.py` — update tests
+- `custom_components/local_firewalla/api/client.py` — `async_set_ssid_paused`
+- `custom_components/local_firewalla/managers/wireless_manager.py` — `_build_apc_with_paused`, `async_set_ssid_paused`
+- `custom_components/local_firewalla/const.py` — write-pattern constants
+- `tests/components/local_firewalla/test_services.py` — update tests
 
 **Changes:**
 
@@ -126,17 +126,17 @@ recurrence:
 
 4. **Tests:** update `test_services.py` to assert the new payload shape (full `networkConfig` wrapped in `value.config`, `ts` present, `COMMAND_TIMEOUT`/`LAN_ONLY` present). Keep the existing tests for the other patterns.
 
-**Validation:** `python -m ruff check .`, `python -m ruff format .`, `python -m mypy custom_components/firewalla_local`, `python -m pytest tests/ -v`.
+**Validation:** `python -m ruff check .`, `python -m ruff format .`, `python -m mypy custom_components/local_firewalla`, `python -m pytest tests/ -v`.
 
 ## 5. Workstream 3 — Surface WiFi attributes on watched devices
 
 **Files:**
-- `custom_components/firewalla_local/models.py` — extend `FirewallaHostRuntime` (or add a wireless-connection model)
-- `custom_components/firewalla_local/managers/wireless_manager.py` — parse `switchTopology` into per-MAC wireless connection info
-- `custom_components/firewalla_local/binary_sensor.py` — `FirewallaWatchedDeviceBinarySensor.extra_state_attributes`
-- `custom_components/firewalla_local/const.py` — new `ATTR_WATCHED_DEVICE_*` constants
-- `custom_components/firewalla_local/translations/en.json` — attribute names
-- `tests/components/firewalla_local/` — tests
+- `custom_components/local_firewalla/models.py` — extend `FirewallaHostRuntime` (or add a wireless-connection model)
+- `custom_components/local_firewalla/managers/wireless_manager.py` — parse `switchTopology` into per-MAC wireless connection info
+- `custom_components/local_firewalla/binary_sensor.py` — `FirewallaWatchedDeviceBinarySensor.extra_state_attributes`
+- `custom_components/local_firewalla/const.py` — new `ATTR_WATCHED_DEVICE_*` constants
+- `custom_components/local_firewalla/translations/en.json` — attribute names
+- `tests/components/local_firewalla/` — tests
 
 **Data source:** the `switchTopology` section of the init response (already fetched during init — no new polling). Each client node has:
 - `connectionType: wireless` vs `wired`
@@ -276,7 +276,7 @@ when profiles disappear, using the `_ssid_` prefix check (analogous to the
 
 ## 9. References
 
-- Issue: `ccpk1/firewalla-local-ha#21`.
+- Issue: `mousawm/local-firewalla-ha#21`.
 - Evidence: `.tmp/wifi_toggle_capture_20260903/analysis.json`, `safe_report.zip`.
 - Supporting note: `plans/in-process/FIREWALLA_LOCAL_AP7_WIRELESS_TOGGLE_SUP_INVENTORY.md` §7.
 - RE doc: `docs/REVERSE_ENGINEERING_WORKFLOW.md` — "AP7 wireless controller findings" (Findings 19-20), "Proven payload families", "Next capture targets".

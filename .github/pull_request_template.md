@@ -5,7 +5,7 @@ Describe what changed and why.
 ## Validation
 
 - [ ] `bash ./utils/quick_lint.sh`
-- [ ] `python -m mypy custom_components/firewalla_local`
+- [ ] `python -m mypy custom_components/local_firewalla`
 - [ ] `python -m pytest tests/ -v`
 
 List any focused validation you ran and any intentionally skipped checks.

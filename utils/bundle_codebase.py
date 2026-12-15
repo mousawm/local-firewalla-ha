@@ -1,4 +1,4 @@
-"""Bundle Firewalla Local source and docs into upload-friendly text files."""
+"""Bundle Local Firewalla source and docs into upload-friendly text files."""
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ if __name__ == "__main__":
         BundleSpec(
             output_filename="bundle_firewalla_runtime.txt",
             sources=(
-                "custom_components/firewalla_local",
+                "custom_components/local_firewalla",
                 "utils",
                 "pyproject.toml",
                 "hacs.json",

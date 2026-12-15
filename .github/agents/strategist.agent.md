@@ -25,9 +25,9 @@ Read only what is necessary, but start from the repo guide and the current scaff
 - `AGENTS.md`
 - `README.md`
 - `pyproject.toml`
-- `custom_components/firewalla_local/manifest.json`
-- relevant integration files in `custom_components/firewalla_local/`
-- relevant tests in `tests/components/firewalla_local/`
+- `custom_components/local_firewalla/manifest.json`
+- relevant integration files in `custom_components/local_firewalla/`
+- relevant tests in `tests/components/local_firewalla/`
 
 If the task depends on Firewalla protocol details, use web research to confirm transport, auth, and API contract before planning implementation steps.
 

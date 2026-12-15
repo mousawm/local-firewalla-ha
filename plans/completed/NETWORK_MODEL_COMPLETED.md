@@ -2,7 +2,7 @@
 
 ## 1. Initiative snapshot
 
-- **Source:** `ccpk1/firewalla-local-ha` issue #34 — *"[Feature]: LAN Interface Details"* (label: `enhancement`).
+- **Source:** `mousawm/local-firewalla-ha` issue #34 — *"[Feature]: LAN Interface Details"* (label: `enhancement`).
 - **Requested capability:** A Home Assistant dashboard surface showing per-interface detail for **every network kind on the box** — LAN, VLAN, VPN, and WAN — including type, associated ports/VLAN, IPv4/IPv6 addressing, DHCP, traffic/usage, and (once protocol-confirmed) advanced options (mDNS Relay, SSDP Relay, Block ICMP).
 - **Current state (2026-08-26):** Initiative **complete**. Delivered across three commits on `ccpk1/issue34`:
   - `c73b2f0` — unified network inventory + model + per-network status entities (Phases 1-4 + 5A).
@@ -68,7 +68,7 @@
 - [x] Add a single `_collect_networks(data) -> tuple[FirewallaNetwork, ...]` in `managers/integration_manager.py` that walks the raw init payload for network identities **once**, covering LAN, VLAN, VPN, and WAN from `networkConfig.interface` (category-keyed: `phy`/`bond`/`vlan`/`wireguard`/`amneziawg`/`openvpn`) + `networkProfiles` + `networkMonitorData.wanStatus`. **Implemented** as a thin delegation to the shared pure `build_network_inventory` in `utils/network.py` (Option B — approved 2026-08-25).
 - [x] Replace `_collect_wan_interfaces` and the `_build_network_lookup` logic with the unified collector, preserving existing behaviors (`get_available_wans`, `get_available_networks`) as thin wrappers so no existing surface breaks. **Implemented** — old walkers removed after differential tests passed.
 - [x] Add a `network_kind` (lan/vlan/vpn/wan) discriminator to the model, derived from the `networkConfig.interface` **category key** (`phy`→wan, `bond`/`vlan`→lan/vlan, `wireguard`/`amneziawg`/`openvpn`→vpn), so downstream does not re-sniff the type. **Implemented** — `FirewallaNetworkKind` + `FirewallaNetwork` in `models.py`.
-- [x] Add tests in `tests/components/firewalla_local/` asserting the unified collector returns the same LAN/VLAN/WAN identities the two old walkers produced separately (no regressions). **Implemented** — kind + differential + speed-test-fallback tests in `test_integration_manager.py`.
+- [x] Add tests in `tests/components/local_firewalla/` asserting the unified collector returns the same LAN/VLAN/WAN identities the two old walkers produced separately (no regressions). **Implemented** — kind + differential + speed-test-fallback tests in `test_integration_manager.py`.
 - [x] Update `helpers/runtime_inventory.py` (or a related helper) to report the unified network inventory in `get_runtime_inventory`. **Implemented** — additive `networks` list (uuid/name/kind) + markdown section; `network_count` preserved.
 - [x] **Decision gate:** `get_networks()` returns a shared identity list for all network kinds; existing `get_available_wans()`/`get_available_networks()` return the same subsets as before. **Passed** — 245 tests green.
 - [x] Note: translations and quality-scale updated only where behavior actually lands. **No translation/quality-scale change** — Phase 1 is identity-only, no user-facing surface.
@@ -180,7 +180,7 @@ folds in the remaining unified `FirewallaNetwork` fields so everything is in one
 ## 6. Validation strategy
 
 - Run `python -m ruff check .` and `python -m ruff format .`.
-- Run `python -m mypy custom_components/firewalla_local`.
+- Run `python -m mypy custom_components/local_firewalla`.
 - Run `python -m pytest tests/ -v` (focused scopes allowed during iteration; final report states what was/wasn't run).
 - Confirm no root-level module drift (network logic lives in an owned manager/helper, never root-level).
 - Confirm translations regenerated and quality-scale honest; reverse-engineering chapter updated for every newly confirmed field mapping.
@@ -204,9 +204,9 @@ folds in the remaining unified `FirewallaNetwork` fields so everything is in one
 - Issue: `ccpk1/firewalla-local-h#34` — *"LAN Interface Details"* (unified/reworked).
 - App evidence: Network screen listing LAN/VLAN/VPN/WAN each with type + ports + IP range; network detail page (name, type, VLAN ID, ports, IPv4/IPv6/DHCP, mDNS Relay, SSDP Relay, Block ICMP, network usage + device count + related-rules link).
 - `docs/REVERSE_ENGINEERING_WORKFLOW.md` — finding + capture workflow + the new unified Network mapping section.
-- `custom_components/firewalla_local/models.py` — `FirewallaNetworkSegment`, `FirewallaNetworkSegmentView`, `FirewallaWanDataUsage*`.
-- `custom_components/firewalla_local/managers/integration_manager.py` — `_collect_wan_interfaces`, `_build_network_lookup`, `get_available_wans`, `get_available_networks`, `async_get_network_interfaces`, `async_get_wan_data_usage_reports`, `get_current_wan_usage_summaries`.
-- `custom_components/firewalla_local/api/client.py` — `async_get_network_interface_payload` (`item=intf`), `_build_network_lookup`, `async_get_monthly_wan_usage_payload`, `async_get_last12_monthly_wan_usage_payload`.
-- `custom_components/firewalla_local/services.py` — existing network-segment report/usage helpers (as reference for the usage surface); WAN/network service handlers + `_resolve_requested_wan`/`_resolve_requested_network` selectors (Phase 5 targets).
-- `custom_components/firewalla_local/config_flow.py` / `coordinator.py` — options flow + reconcile/orphan patterns (Phase 4).
+- `custom_components/local_firewalla/models.py` — `FirewallaNetworkSegment`, `FirewallaNetworkSegmentView`, `FirewallaWanDataUsage*`.
+- `custom_components/local_firewalla/managers/integration_manager.py` — `_collect_wan_interfaces`, `_build_network_lookup`, `get_available_wans`, `get_available_networks`, `async_get_network_interfaces`, `async_get_wan_data_usage_reports`, `get_current_wan_usage_summaries`.
+- `custom_components/local_firewalla/api/client.py` — `async_get_network_interface_payload` (`item=intf`), `_build_network_lookup`, `async_get_monthly_wan_usage_payload`, `async_get_last12_monthly_wan_usage_payload`.
+- `custom_components/local_firewalla/services.py` — existing network-segment report/usage helpers (as reference for the usage surface); WAN/network service handlers + `_resolve_requested_wan`/`_resolve_requested_network` selectors (Phase 5 targets).
+- `custom_components/local_firewalla/config_flow.py` / `coordinator.py` — options flow + reconcile/orphan patterns (Phase 4).
 - `plans/completed/NETWORK_MODEL_SUP_REVERSE_ENGINEERING.md` — supporting note for confirmed vs intended field mapping.

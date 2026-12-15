@@ -30,7 +30,7 @@
 **In scope**
 - API client mutation method: `async_delete_host(host_mac)` in `api/client.py`.
 - Manager method in `FirewallaIntegrationManager` (alongside existing host-scoped mutations) with validation and post-delete host-index effect.
-- Service `firewalla_local.delete_host` supporting **one or many hosts**, a **required destructive-confirmation toggle**, **skip-on-unmatched**, and a **per-host result response**.
+- Service `local_firewalla.delete_host` supporting **one or many hosts**, a **required destructive-confirmation toggle**, **skip-on-unmatched**, and a **per-host result response**.
 - `services.yaml` entry, translation keys (`SERVICE_*`, `SERVICE_FIELD_*`, `TRANS_KEY_*`) including a destructive-confirmation field key.
 - Tests (client, manager, service success/error, multi-host, skip-on-unmatched, confirm gate, post-delete reconciliation).
 - Docs (`docs/USER_GUIDE.md`) updates.
@@ -66,7 +66,7 @@
 
 ### Phase 1 — API client mutation
 
-- [ ] In `custom_components/firewalla_local/api/client.py`, add a module constant for the mutation item near the other `_COMMAND_*` constants:
+- [ ] In `custom_components/local_firewalla/api/client.py`, add a module constant for the mutation item near the other `_COMMAND_*` constants:
   - `_COMMAND_DELETE_HOST: Final = "host:delete"`.
   - Reuse `_RAW_HOST_MAC_KEY` (`"mac"`) — already defined at line 150 — for the value key. No new value-key constant needed.
 - [x] Add a method `async_delete_host(self, host_mac: str) -> dict[str, object]` following the existing `async_wake_host` / `async_run_internet_speed_test` `cmd` pattern:
@@ -74,33 +74,33 @@
   - `data={_COMMAND_ITEM_KEY: _COMMAND_DELETE_HOST, _COMMAND_VALUE_KEY: {_RAW_HOST_MAC_KEY: host_mac}}`,
   - `target=DEFAULT_INIT_TARGET` (i.e. `0.0.0.0`), confirming box-level target per Finding 22.
   - Docstring: "Delete one MAC-identified host device from the Firewalla inventory."
-- [x] Add client unit test in `tests/components/firewalla_local/test_client.py` (model on `test_async_wake_host_sends_host_targeted_command`):
+- [x] Add client unit test in `tests/components/local_firewalla/test_client.py` (model on `test_async_wake_host_sends_host_targeted_command`):
   - Patch `_async_send_local_message` (`AsyncMock`).
   - Assert returned response; assert `mock_send.await_args.kwargs == {"message_type": "cmd", "data": {"item": "host:delete", "value": {"mac": "00:AA:BB:CC:DD:26"}}, "target": "0.0.0.0"}`.
 - Note: no translation/quality-scale changes in this phase.
 
 ### Phase 2 — Manager orchestration + host-index reconciliation
 
-- [x] In `custom_components/firewalla_local/managers/integration_manager.py`, add `async_delete_host(self, host_mac: str) -> dict[str, object]` alongside `async_wake_host`:
+- [x] In `custom_components/local_firewalla/managers/integration_manager.py`, add `async_delete_host(self, host_mac: str) -> dict[str, object]` alongside `async_wake_host`:
   - Call `self.client.async_delete_host(host_mac)`.
   - On success, route the MAC through the host manager for index reconciliation (see next step) so the deleted host drops out of `_host_index` without waiting for the next periodic snapshots.
   - Return the raw command response (consistent with other mutations).
 - [x] Register the client as the sole write path: the manager method must be the only caller of `client.async_delete_host` (respect the `ARCHITECTURE.md` "single write path" rule: services go through the manager, never straight to the API).
-- [x] In `custom_components/firewalla_local/managers/host_manager.py`, add a public index-reconciliation hook wired from the integration manager, `def remove_host_from_index(self, mac: str) -> None` that drops the normalized MAC from `self._host_index`. This is a read-side index correction, NOT a new write path, and does not mutate config `options`.
+- [x] In `custom_components/local_firewalla/managers/host_manager.py`, add a public index-reconciliation hook wired from the integration manager, `def remove_host_from_index(self, mac: str) -> None` that drops the normalized MAC from `self._host_index`. This is a read-side index correction, NOT a new write path, and does not mutate config `options`.
 - [x] In the integration manager's `async_delete_host`, after a successful client call, evict the MAC from the host index via `remove_host_from_index`. The manager mutation stays pure (send + index eviction); the service's standard `refresh` mechanism refreshes afterward. The coordinator is not triggered from the manager (matches current setter methods).
-- [x] Manager unit test in `tests/components/firewalla_local/test_integration_manager.py`:
+- [x] Manager unit test in `tests/components/local_firewalla/test_integration_manager.py`:
   - Mock `client.async_delete_host`.
   - Assert it is forwarded with a normalized MAC, and that the host-manager index no longer returns the deleted MAC after `remove_host_from_index`.
 - Note: no translation changes in this phase.
 
 ### Phase 3 — Service surface
 
-- [x] **Constants** in `custom_components/firewalla_local/const.py`:
+- [x] **Constants** in `custom_components/local_firewalla/const.py`:
   - `SERVICE_DELETE_HOST: Final = "delete_host"` next to `SERVICE_WAKE_HOST`.
   - `SERVICE_FIELD_CONFIRM: Final = "confirm"` — new destructive-confirmation boolean field key (established high-quality pattern for destructive actions).
   - `TRANS_KEY_EXCEPTION_DELETE_HOST_FAILED: Final = "delete_host_failed"` in the exception key block.
   - `TRANS_KEY_EXCEPTION_DELETE_HOST_CONFIRM_REQUIRED: Final = "delete_host_confirm_required"` — validation error when the destructive confirmation toggle is not set.
-- [x] **Schema** in `custom_components/firewalla_local/services.py`:
+- [x] **Schema** in `custom_components/local_firewalla/services.py`:
   - `DELETE_HOST_SCHEMA` uses a `host_mac` list (`cv.ensure_list_csv`) for one or many MACs **plus a required `confirm` boolean**. The handler rejects the call unless `confirm is True`.
 - [x] **Handler** `_async_handle_delete_host(call: ServiceCall) -> JsonObjectType` modeled on `_async_handle_wake_host` but **multi-host**:
   - `_get_loaded_entry(...)`.
@@ -114,11 +114,11 @@
 - [x] **Register** the service in `SERVICE_HANDLERS` (or the equivalent registry tuple) near `WAKE_HOST`, with `DELETE_HOST_SCHEMA` and `_async_handle_delete_host`.
 - [x] **`services.yaml`** entry `delete_host:` modeled on `wake_host:`:
   - name + description (explicit destructive wording: "Permanently delete one or more host devices"), fields `host_mac` (multi), `host_name`, `host_id`, `refresh`, `config_entry_id`, `config_entry_name`, and `confirm` (boolean, required, phrased as "I understand this permanently deletes the host").
-- [x] **Translations** in `custom_components/firewalla_local/translations/en.json`:
+- [x] **Translations** in `custom_components/local_firewalla/translations/en.json`:
   - Add service name/description keys under `services.delete_host` (if the integration localizes service names — follow the existing `services` translation block).
   - Add `delete_host_failed` ("The integration could not delete a host. Check the Firewalla connection and try again.") and `delete_host_confirm_required` ("Deleting a host is destructive. Set `confirm: true` to proceed.") as siblings of `set_host_name_failed` / `wake_host_failed` in the `exceptions` block.
-  - Regenerate English translations before testing: `.venv/bin/python3 -m script.translations develop --integration firewalla_local` (per core AGENTS.md; run relative to the workspace that hosts the script).
-- [x] **Service tests** in `tests/components/firewalla_local/test_services.py`, modeled on the `wake_host` suite:
+  - Regenerate English translations before testing: `.venv/bin/python3 -m script.translations develop --integration local_firewalla` (per core AGENTS.md; run relative to the workspace that hosts the script).
+- [x] **Service tests** in `tests/components/local_firewalla/test_services.py`, modeled on the `wake_host` suite:
   - **confirm gate:** calling without `confirm: true` raises `ServiceValidationError` with `delete_host_confirm_required` and does NOT call the manager.
   - **single-host success:** `host_mac` + `confirm: true`; asserts resolution + manager `async_delete_host` called with the MAC + per-host `success` result in the envelope.
   - **multi-host success:** multiple host MACs resolve and each is deleted; every target reports `success`.
@@ -131,19 +131,19 @@
 
 - [x] **Docs** in `docs/USER_GUIDE.md`:
   - Add a `### Delete host` subsection under the host operator services (near "Wake host"), documenting: service name, **required `confirm: true` destructive gate**, support for one or many hosts, **skip-on-unmatched** behavior, and the **per-host result response**.
-  - Add `firewalla_local.delete_host` to the "Services added after 1.0.0" list and the host-and-network operator actions list.
+  - Add `local_firewalla.delete_host` to the "Services added after 1.0.0" list and the host-and-network operator actions list.
 - [x] **Reverse-engineering doc:** Finding 22 is already complete (`docs/REVERSE_ENGINEERING_WORKFLOW.md` § Finding 22). No further changes needed (implementation matched the captured contract exactly).
 - [x] **quality_scale.yaml:** the service ships with full test coverage; quality_scale.yaml tracks services via prose comments and does not enumerate per-service counts, so no change is required to stay honest.
 - [ ] **Release notes:** optionally add a line to the next release notes doc (outside scope unless requested).
 
 ## 6. Validation strategy
 
-Run all in the Firewalla repo root (`/workspaces/firewalla-local-ha`):
+Run all in the Firewalla repo root (`/workspaces/local-firewalla-ha`):
 
 - `python -m ruff check .`
 - `python -m ruff format .`
-- `python -m mypy custom_components/firewalla_local`
-- `python -m pytest tests/ -v` (focused scopes allowed during iteration — `tests/components/firewalla_local/test_client.py`, `test_integration_manager.py`, `test_services.py`; the final report states what was and was not run).
+- `python -m mypy custom_components/local_firewalla`
+- `python -m pytest tests/ -v` (focused scopes allowed during iteration — `tests/components/local_firewalla/test_client.py`, `test_integration_manager.py`, `test_services.py`; the final report states what was and was not run).
 
 Additional checks:
 - Regenerate English translations before running the service tests (service name/description + exception string) so the translated keys load from `translations/en.json`.
@@ -160,7 +160,7 @@ Additional checks:
 - `const.py` — `SERVICE_*`, `SERVICE_FIELD_*`, `TRANS_KEY_*` conventions.
 - `services.yaml` — `wake_host:` block as template.
 - `translations/en.json` — `set_host_name_failed`/`wake_host_failed` blocks as templates.
-- Tests — `tests/components/firewalla_local/test_client.py`, `test_integration_manager.py`, `test_services.py` (wake_host patterns).
+- Tests — `tests/components/local_firewalla/test_client.py`, `test_integration_manager.py`, `test_services.py` (wake_host patterns).
 - `docs/USER_GUIDE.md` — host service sections + service catalog.
 
 ## 8. Follow-up / open assumptions (flagged)

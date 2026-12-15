@@ -479,7 +479,7 @@ rule absolute.
 | **4** | Full suite green **with no allowlist**; an injected violation fails; a deliberately introduced non-canonical value in each of the four surfaces fails. Live read-only verification that a renamed response field is still populated and that the WAN event fix returns real events. |
 
 Commands: `python -m ruff check .` · `python -m ruff format .` ·
-`python -m mypy custom_components/firewalla_local` · `python -m pytest tests/ -v`
+`python -m mypy custom_components/local_firewalla` · `python -m pytest tests/ -v`
 
 Baseline at planning time: **728 tests pass**, ruff check and format clean, mypy
 clean across 46 files. The audit found **99 test assertions** and **6 documents**
@@ -502,33 +502,33 @@ changes are small and wide rather than deep.
   user-facing identity rule.
 
 **The surfaces audited:**
-- `custom_components/firewalla_local/services.py` — all 34 schemas, every
+- `custom_components/local_firewalla/services.py` — all 34 schemas, every
   `FirewallaReportTarget`, `scope_kind` and `target_type` enum, the report
   serializers.
-- `custom_components/firewalla_local/services.yaml` — 115 `host` against 59
+- `custom_components/local_firewalla/services.yaml` — 115 `host` against 59
   `device`; the field-name and description split that defines the register boundary.
-- `custom_components/firewalla_local/translations/en.json` — 137 against 71; the
+- `custom_components/local_firewalla/translations/en.json` — 137 against 71; the
   service and field descriptions a user reads in the UI.
-- `custom_components/firewalla_local/const.py` — `SERVICE_FIELD_*`, `ATTR_*`,
+- `custom_components/local_firewalla/const.py` — `SERVICE_FIELD_*`, `ATTR_*`,
   `RULE_TARGET_TYPE_*`; the candidate home for the canonical vocabulary.
-- `custom_components/firewalla_local/llm_tools_read.py` and `llm_tools_control.py` —
+- `custom_components/local_firewalla/llm_tools_read.py` and `llm_tools_control.py` —
   tool parameters and descriptions; `llm_tools_common.py` — the shared `PROMPT`.
-- `custom_components/firewalla_local/binary_sensor.py`, `sensor.py`,
+- `custom_components/local_firewalla/binary_sensor.py`, `sensor.py`,
   `device_tracker.py` — the entity attribute keys.
-- `custom_components/firewalla_local/managers/integration_manager.py` — the WAN
+- `custom_components/local_firewalla/managers/integration_manager.py` — the WAN
   event filters and their supported sets, and the `_build_network_segment_view`
   network-kind pass-through.
-- `custom_components/firewalla_local/api/` — the protocol boundary, which the plan
+- `custom_components/local_firewalla/api/` — the protocol boundary, which the plan
   explicitly does **not** re-vocabulary.
 
 **Precedent used by this plan:**
-- `tests/components/firewalla_local/test_llm_contract.py` — `_INTENTIONAL_OMISSIONS`,
+- `tests/components/local_firewalla/test_llm_contract.py` — `_INTENTIONAL_OMISSIONS`,
   the allowlist-with-reasons pattern the guard test copies, and the AST import that
   shows static analysis is already used in tests.
-- `tests/components/firewalla_local/test_llm_contract.py` —
+- `tests/components/local_firewalla/test_llm_contract.py` —
   `test_reference_documents_every_registered_tool`, an example of a test that keeps a
   document and the code in step.
-- `tests/components/firewalla_local/test_init.py` — pins the registered service set
+- `tests/components/local_firewalla/test_init.py` — pins the registered service set
   in two places; any service or field change must satisfy both.
 
 **Prior initiative this finishes:**
@@ -560,7 +560,7 @@ work builds on the flow-reporting commits and the suite baseline is 728 tests th
 Prerequisite reading, in order: `docs/ARCHITECTURE.md` → *Lexicon standards* (the
 rule, including the critical rule), then → *Scoped identity* (the section being
 corrected), then `docs/DEVELOPMENT_STANDARDS.md` → *Lexicon standards*, then
-`tests/components/firewalla_local/test_llm_contract.py` → `_INTENTIONAL_OMISSIONS`
+`tests/components/local_firewalla/test_llm_contract.py` → `_INTENTIONAL_OMISSIONS`
 (the allowlist pattern the guard test copies).
 
 **The one thing to get right:** the guard test's allowlist. It is the phase work list

@@ -1,8 +1,8 @@
-# Firewalla Local user guide
+# Local Firewalla user guide
 
 ## Overview
 
-Firewalla Local is a Home Assistant custom integration for connecting to one
+Local Firewalla is a Home Assistant custom integration for connecting to one
 Firewalla box over the verified local protocol.
 
 This guide is organized around the main jobs you can do with the integration:
@@ -47,7 +47,7 @@ the table above. They name a platform and a feature rather than the host itself.
 
 ## What the integration provides
 
-Firewalla Local can expose these main surface areas:
+Local Firewalla can expose these main surface areas:
 
 - Firewalla appliance monitoring on the main router device
 - a diagnostic `Sync runtime` button on the main router device
@@ -116,7 +116,7 @@ same host counts the entity reports:
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $HA_TOKEN" -H "Content-Type: application/json" \
-  -d '{}' "http://homeassistant.local:8123/api/services/firewalla_local/get_runtime_inventory?return_response" \
+  -d '{}' "http://homeassistant.local:8123/api/services/local_firewalla/get_runtime_inventory?return_response" \
   | jq '.service_response.inventory.summary | {hosts_online, hosts_offline}'
 ```
 
@@ -138,7 +138,7 @@ detail in a model's context, that is what the report services are for.
 
 ### AI assistants and MCP
 
-Firewalla Local can also expose its data — and, if you choose, its controls — to
+Local Firewalla can also expose its data — and, if you choose, its controls — to
 an AI assistant that speaks the Model Context Protocol (Claude, ChatGPT, and
 others). This uses Home Assistant's own **Model Context Protocol Server**
 integration, so there is no extra app or subscription: the assistant connects to
@@ -171,14 +171,14 @@ separately with its own URL. That identifier is the integration domain followed 
 the config entry's own id:
 
 ```
-.../api/mcp/firewalla_local-01KY0E6H9YV3EYEPEZWHDSNCTT
-.../api/mcp/firewalla_local-8470685048AD4948B7401C01CC
+.../api/mcp/local_firewalla-01KY0E6H9YV3EYEPEZWHDSNCTT
+.../api/mcp/local_firewalla-8470685048AD4948B7401C01CC
 ```
 
 Home Assistant shows the entry's name beside each URL in that list, so you can
 tell which box is which without reading the id.
 
-**Tool names stay the same in every case** (`firewalla_local__get_system_overview`)
+**Tool names stay the same in every case** (`local_firewalla__get_system_overview`)
 — the entry selects the box, not the tool name — so point your client at the URL
 for the box you want to work with, and the tools you already use keep working.
 
@@ -191,17 +191,17 @@ was. A client connected to a box's URL keeps working through a rename.
 
 **Renaming a box does change its name in a merged tool list.** The prefix in the
 section below follows the entry's title, not the URL, so renaming "Firewalla Test
-Only" to "Basement" turns `firewalla-test-only__firewalla_local__get_hosts` into
-`basement__firewalla_local__get_hosts`. The URL is untouched and no client needs
+Only" to "Basement" turns `firewalla-test-only__local_firewalla__get_hosts` into
+`basement__local_firewalla__get_hosts`. The URL is untouched and no client needs
 re-pointing, but a merged client will see the new names after the entry reloads.
 
 **Serving several boxes at once prefixes their tool names with the entry name.**
 When you select more than one API (or "All LLM APIs"), Home Assistant merges
-them and each tool is named `<entry name>__firewalla_local__<tool>`:
+them and each tool is named `<entry name>__local_firewalla__<tool>`:
 
 ```
-firewalla-upstairs__firewalla_local__get_system_overview
-firewalla-basement__firewalla_local__get_system_overview
+firewalla-upstairs__local_firewalla__get_system_overview
+firewalla-basement__local_firewalla__get_system_overview
 ```
 
 That is how the assistant tells the two boxes apart, and it is also the only case
@@ -334,66 +334,70 @@ destructive.
 answers from your actual network and one that produces a confident, well-formatted
 guess. If you want to read the model yourself, it is the `system_model` field on
 `get_system_overview`, and the per-tool contracts are
-[`docs/MCP_TOOL_REFERENCE.md`](https://github.com/ccpk1/firewalla-local-ha/blob/main/docs/MCP_TOOL_REFERENCE.md).
+[`docs/MCP_TOOL_REFERENCE.md`](https://github.com/mousawm/local-firewalla-ha/blob/main/docs/MCP_TOOL_REFERENCE.md).
 
 The full tool list, with what each one does and how it should be used, is in the
-[MCP tool reference](https://github.com/ccpk1/firewalla-local-ha/blob/main/docs/MCP_TOOL_REFERENCE.md).
+[MCP tool reference](https://github.com/mousawm/local-firewalla-ha/blob/main/docs/MCP_TOOL_REFERENCE.md).
 
 ## Service catalog at a glance
 
 Services that already existed in 1.0.0:
 
-- `firewalla_local.pause_rule`
-- `firewalla_local.resume_rule`
-- `firewalla_local.get_runtime_inventory`
+- `local_firewalla.pause_rule`
+- `local_firewalla.resume_rule`
+- `local_firewalla.get_runtime_inventory`
 
 Services added after 1.0.0:
 
-- `firewalla_local.get_hosts`
-- `firewalla_local.get_rules`
-- `firewalla_local.create_rule`
-- `firewalla_local.get_network_config`
-- `firewalla_local.get_network_usage`
-- `firewalla_local.run_internet_speed_test`
-- `firewalla_local.wake_host`
-- `firewalla_local.delete_host`
-- `firewalla_local.set_host_name`
-- `firewalla_local.set_host_dns_hostname`
-- `firewalla_local.set_host_device_type`
-- `firewalla_local.set_host_notify_when_next_online`
-- `firewalla_local.set_host_notify_when_next_offline`
-- `firewalla_local.set_host_dhcp_reservation`
-- `firewalla_local.set_host_membership`
-- `firewalla_local.get_speed_tests`
-- `firewalla_local.get_internet_quality`
-- `firewalla_local.get_live_throughput`
-- `firewalla_local.get_time_usage`
-- `firewalla_local.get_wan_usage`
-- `firewalla_local.get_wan_events`
-- `firewalla_local.get_wireless_status`
-- `firewalla_local.get_alarms`
-- `firewalla_local.set_ssid_paused`
-- `firewalla_local.archive_alarms`
-- `firewalla_local.delete_alarms`
-- `firewalla_local.mute_alarm`
-- `firewalla_local.unmute_alarm`
-- `firewalla_local.delete_rule`
-- `firewalla_local.sync_runtime`
-- `firewalla_local.get_system_overview`
-- `firewalla_local.get_flow_report`
+- `local_firewalla.get_hosts`
+- `local_firewalla.get_rules`
+- `local_firewalla.create_rule`
+- `local_firewalla.get_network_config`
+- `local_firewalla.get_network_usage`
+- `local_firewalla.run_internet_speed_test`
+- `local_firewalla.wake_host`
+- `local_firewalla.delete_host`
+- `local_firewalla.set_host_name`
+- `local_firewalla.set_host_dns_hostname`
+- `local_firewalla.set_host_device_type`
+- `local_firewalla.set_host_notify_when_next_online`
+- `local_firewalla.set_host_notify_when_next_offline`
+- `local_firewalla.set_host_dhcp_reservation`
+- `local_firewalla.set_host_membership`
+- `local_firewalla.get_speed_tests`
+- `local_firewalla.get_internet_quality`
+- `local_firewalla.get_live_throughput`
+- `local_firewalla.get_time_usage`
+- `local_firewalla.get_wan_usage`
+- `local_firewalla.get_wan_events`
+- `local_firewalla.get_wireless_status`
+- `local_firewalla.get_alarms`
+- `local_firewalla.set_ssid_paused`
+- `local_firewalla.archive_alarms`
+- `local_firewalla.delete_alarms`
+- `local_firewalla.mute_alarm`
+- `local_firewalla.unmute_alarm`
+- `local_firewalla.delete_rule`
+- `local_firewalla.sync_runtime`
+- `local_firewalla.get_system_overview`
+- `local_firewalla.get_flow_report`
+- `local_firewalla.block`
+- `local_firewalla.unblock`
+- `local_firewalla.set_toggle`
+- `local_firewalla.list_control_targets`
 
 ## Installation
 
 ### One-click HACS install
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ccpk1&repository=firewalla-local-ha&category=integration)
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mousawm&repository=local-firewalla-ha&category=integration)
 
 ### Manual HACS setup
 
 1. Ensure HACS is installed.
 2. In Home Assistant, open **HACS -> Integrations -> Custom repositories**.
-3. Add `https://github.com/ccpk1/firewalla-local-ha` as an **Integration** repository.
-4. Search for **Firewalla Local**, install it, and restart Home Assistant.
+3. Add `https://github.com/mousawm/local-firewalla-ha` as an **Integration** repository.
+4. Search for **Local Firewalla**, install it, and restart Home Assistant.
 
 ### Add the integration and pair your device
 
@@ -429,7 +433,7 @@ pairing process as adding a secondary phone to your Firewalla.
 **Step 1: Start the Home Assistant setup**
 
 1. Open **Settings -> Devices & Services -> Add Integration**.
-2. Search for and select **Firewalla Local**.
+2. Search for and select **Local Firewalla**.
 3. **Local hostname or IP address:** Leave this as the default `fire.walla`
    for most setups. If you have custom DNS routing, replace it with the
    Firewalla's local IP address such as `192.168.1.1`.
@@ -462,7 +466,7 @@ pairing process as adding a secondary phone to your Firewalla.
 ### Remove the Home Assistant integration entry
 
 1. Open **Settings -> Devices & Services**.
-2. Open the **Firewalla Local** integration.
+2. Open the **Local Firewalla** integration.
 3. Choose **Delete** to remove the config entry.
 
 This removes the integration-managed entities for that entry from Home
@@ -472,7 +476,7 @@ Assistant.
 
 If you installed through HACS and no longer want the integration available:
 
-1. Remove the Firewalla Local integration entry from Home Assistant.
+1. Remove the Local Firewalla integration entry from Home Assistant.
 2. Remove the repository from HACS custom repositories if you added it
    manually.
 3. Remove the installed integration from HACS.
@@ -480,7 +484,7 @@ If you installed through HACS and no longer want the integration available:
 
 ## Data updates and refresh behavior
 
-Firewalla Local uses local polling.
+Local Firewalla uses local polling.
 
 - the integration refreshes the runtime snapshot every 3 minutes by default
 - you can change the polling interval in the options flow between 1 and 10
@@ -526,7 +530,7 @@ Home Assistant.
 
 ## Rich data lives in entity attributes
 
-**Read this before assuming a sensor is "just a number."** Most Firewalla Local
+**Read this before assuming a sensor is "just a number."** Most Local Firewalla
 entities expose far more than their state value. The state is the headline
 metric; the full detail sits in the entity's **attributes**, which Home
 Assistant surfaces alongside the state.
@@ -686,7 +690,7 @@ value_template: >
 Example: check which WAN is primary before running a speed test.
 
 ```yaml
-action: firewalla_local.run_internet_speed_test
+action: local_firewalla.run_internet_speed_test
 data:
   wan_name: >
     {{ state_attr('binary_sensor.firewalla_system_status', 'wan_routing')['primary'] }}
@@ -972,7 +976,7 @@ from. An absent attribute is not the same as a rule that never fired.
 ### Rule hit data (`hit_count` and `last_hit`)
 
 Every rule-backed switch exposes two extra attributes, and the same values are
-returned by the `firewalla_local.get_rules` service and the AI assistant's
+returned by the `local_firewalla.get_rules` service and the AI assistant's
 `get_rules` tool:
 
 - **`hit_count`** — how many times the rule has matched since it was created.
@@ -1055,7 +1059,7 @@ access the exposed entity.
 
 #### Get system overview
 
-Use `firewalla_local.get_system_overview` for one concise, high-level summary of
+Use `local_firewalla.get_system_overview` for one concise, high-level summary of
 the box in a single call: appliance health, the networks with their host
 counts, counts for hosts, VPN peers, groups, users, rules, and alarms, and
 per-WAN speed-test and quality metrics.
@@ -1073,7 +1077,7 @@ per-WAN speed-test and quality metrics.
 
 #### Get rule and runtime inventory
 
-Use `firewalla_local.get_runtime_inventory` to inspect the current runtime data.
+Use `local_firewalla.get_runtime_inventory` to inspect the current runtime data.
 
 **Requires an administrator.** This action is registered as an admin-only
 service. Automations and scripts are unaffected — Home Assistant only enforces
@@ -1091,7 +1095,7 @@ it directly.
 
 #### Sync runtime
 
-Use `firewalla_local.sync_runtime` to poll the box now and report when the
+Use `local_firewalla.sync_runtime` to poll the box now and report when the
 snapshot was taken.
 
 - returns `synced`, `synced_at` (ISO 8601), `synced_at_timestamp` (epoch), and
@@ -1102,7 +1106,7 @@ snapshot was taken.
 
 #### Get hosts
 
-Use `firewalla_local.get_hosts` to read the Firewalla host (host)
+Use `local_firewalla.get_hosts` to read the Firewalla host (host)
 records: identity, IP, device type, kind, group membership, and connectivity.
 
 - **Filters run on the box**, so narrow the result instead of listing every
@@ -1126,7 +1130,7 @@ Non-admin. For the full runtime inventory (admin-gated, much larger) use
 
 #### Get network config
 
-Use `firewalla_local.get_network_config` to read one configuration-
+Use `local_firewalla.get_network_config` to read one configuration-
 oriented payload for a single network segment.
 
 - use `network_uuid` for deterministic automations or `network_name` for
@@ -1137,11 +1141,11 @@ oriented payload for a single network segment.
 - uses the shared report envelope with `target`, `query`, `time_basis`,
   `summary`, `sections`, and `metadata`
 - for a deep per-host/app/series drill-down use
-  `firewalla_local.get_network_usage` instead
+  `local_firewalla.get_network_usage` instead
 
 #### Get network segment usage
 
-Use `firewalla_local.get_network_usage` to read one usage-oriented
+Use `local_firewalla.get_network_usage` to read one usage-oriented
 report for a single network segment.
 
 - choose one required `window`
@@ -1152,7 +1156,7 @@ report for a single network segment.
 
 #### Get speed test results
 
-Use `firewalla_local.get_speed_tests` to read normalized speed test
+Use `local_firewalla.get_speed_tests` to read normalized speed test
 results.
 
 - returns only the most recent result by default
@@ -1161,7 +1165,7 @@ results.
 
 #### Get internet quality report
 
-Use `firewalla_local.get_internet_quality` to read normalized
+Use `local_firewalla.get_internet_quality` to read normalized
 internet-quality samples (ping latency and packet loss) for one or all WANs.
 
 - returns only the most recent sample by default
@@ -1174,7 +1178,7 @@ internet-quality samples (ping latency and packet loss) for one or all WANs.
 
 #### Get live throughput
 
-Use `firewalla_local.get_live_throughput` to answer *"what is using the bandwidth
+Use `local_firewalla.get_live_throughput` to answer *"what is using the bandwidth
 right now?"*. It reads the box's live sampler at the moment you call it. Three
 selectors decide which question it answers, and the response reports it as
 `scope`:
@@ -1228,7 +1232,7 @@ The three cannot be combined: naming a host and a network together is an error.
 
 #### Get time usage report
 
-Use `firewalla_local.get_time_usage` to read scoped historical usage for
+Use `local_firewalla.get_time_usage` to read scoped historical usage for
 one host, group, or user.
 
 - select the scope with **exactly one** field: `host_mac` or `host_name`,
@@ -1240,7 +1244,7 @@ one host, group, or user.
 
 #### Get flow report
 
-Use `firewalla_local.get_flow_report` to answer *"what did this host or group
+Use `local_firewalla.get_flow_report` to answer *"what did this host or group
 actually do, and what was blocked?"* — a question neither of the other report
 services can answer, because one is scoped to a network and the other measures
 time rather than traffic.
@@ -1327,7 +1331,7 @@ behind an explicit ask:
 
 #### Get WAN data usage
 
-Use `firewalla_local.get_wan_usage` to read one normalized WAN data-usage
+Use `local_firewalla.get_wan_usage` to read one normalized WAN data-usage
 report for each WAN.
 
 - by default it returns one current-month report row for every discovered WAN
@@ -1338,7 +1342,7 @@ report for each WAN.
 
 #### Get WAN events
 
-Use `firewalla_local.get_wan_events` to read normalized WAN health timeline
+Use `local_firewalla.get_wan_events` to read normalized WAN health timeline
 events.
 
 - by default it returns the most recent events across all WANs
@@ -1347,7 +1351,7 @@ events.
 
 #### Get alarms
 
-Use `firewalla_local.get_alarms` to retrieve the newest active alarms and,
+Use `local_firewalla.get_alarms` to retrieve the newest active alarms and,
 optionally, archived alarms.
 
 - `limit` defaults to 10 and is capped at 500; it returns the newest matching
@@ -1375,7 +1379,7 @@ optionally, archived alarms.
 
 #### Run internet speed test
 
-Use `firewalla_local.run_internet_speed_test` to start a speed test on one WAN.
+Use `local_firewalla.run_internet_speed_test` to start a speed test on one WAN.
 
 **Requires an administrator.** This action is registered as an admin-only
 service. Automations and scripts are unaffected — Home Assistant only enforces
@@ -1388,12 +1392,12 @@ it directly.
   error lists the WANs you can choose from
 - the service returns an acknowledgement and does not wait for the completed
   measurement
-- if you want completed results, use `firewalla_local.get_speed_tests`
+- if you want completed results, use `local_firewalla.get_speed_tests`
   or the WAN-scoped speed-test sensors
 
 #### Wake host
 
-Use `firewalla_local.wake_host` to send a Wake-on-LAN command to one host.
+Use `local_firewalla.wake_host` to send a Wake-on-LAN command to one host.
 
 **Requires an administrator.** This action is registered as an admin-only
 service. Automations and scripts are unaffected — Home Assistant only enforces
@@ -1408,7 +1412,7 @@ it directly.
 
 #### Set host name
 
-Use `firewalla_local.set_host_name` to send one host-scoped rename command.
+Use `local_firewalla.set_host_name` to send one host-scoped rename command.
 
 **Requires an administrator.** This action is registered as an admin-only
 service. Automations and scripts are unaffected — Home Assistant only enforces
@@ -1422,7 +1426,7 @@ it directly.
 
 #### Set host DNS hostname
 
-Use `firewalla_local.set_host_dns_hostname` to send one host-scoped DNS
+Use `local_firewalla.set_host_dns_hostname` to send one host-scoped DNS
 hostname override through the captured `hostDomain` path.
 
 **Requires an administrator.** This action is registered as an admin-only
@@ -1438,7 +1442,7 @@ it directly.
 
 #### Set host device type
 
-Use `firewalla_local.set_host_device_type` to set one Firewalla host host
+Use `local_firewalla.set_host_device_type` to set one Firewalla host host
 type through the captured `feedback.device.detect` path.
 
 **Requires an administrator.** This action is registered as an admin-only
@@ -1458,8 +1462,8 @@ it directly.
 
 #### Set host notification toggles
 
-Use `firewalla_local.set_host_notify_when_next_online` and
-`firewalla_local.set_host_notify_when_next_offline` to control host-scoped
+Use `local_firewalla.set_host_notify_when_next_online` and
+`local_firewalla.set_host_notify_when_next_offline` to control host-scoped
 notification toggles.
 
 **Requires an administrator.** This action is registered as an admin-only
@@ -1473,7 +1477,7 @@ it directly.
 
 #### Set host DHCP reservation
 
-Use `firewalla_local.set_host_dhcp_reservation` to set or clear one
+Use `local_firewalla.set_host_dhcp_reservation` to set or clear one
 host-scoped DHCP reservation on one Firewalla network.
 
 **Requires an administrator.** This action is registered as an admin-only
@@ -1491,7 +1495,7 @@ it directly.
 
 #### Set host membership
 
-Use `firewalla_local.set_host_membership` to move a host into a Firewalla
+Use `local_firewalla.set_host_membership` to move a host into a Firewalla
 group or assign it to a Firewalla user, or to clear that assignment.
 
 **Requires an administrator.** This action is registered as an admin-only
@@ -1537,7 +1541,7 @@ it directly.
 
 #### Delete host
 
-Use `firewalla_local.delete_host` to permanently remove one or more host
+Use `local_firewalla.delete_host` to permanently remove one or more host
 hosts from the Firewalla box. It is a destructive action and requires
 explicit acknowledgement.
 **Requires an administrator.** This action is registered as an admin-only
@@ -1564,7 +1568,7 @@ it directly.
 
 #### Get wireless status
 
-Use `firewalla_local.get_wireless_status` to read the current Firewalla
+Use `local_firewalla.get_wireless_status` to read the current Firewalla
 wireless configuration as structured data.
 
 - returns the SSID profiles (SSID, band, encryption, WPA3, paused state, VLAN,
@@ -1575,7 +1579,7 @@ wireless configuration as structured data.
 
 #### Set SSID paused
 
-Use `firewalla_local.set_ssid_paused` to pause or resume one wireless network.
+Use `local_firewalla.set_ssid_paused` to pause or resume one wireless network.
 
 **Requires an administrator.** This action is registered as an admin-only
 service. Automations and scripts are unaffected — Home Assistant only enforces
@@ -1595,7 +1599,7 @@ it directly.
 
 #### Mute alarm
 
-Use `firewalla_local.mute_alarm` to create an alarm silence. An explicit scope
+Use `local_firewalla.mute_alarm` to create an alarm silence. An explicit scope
 prevents an omitted selector from silently becoming a box-wide mute.
 
 **Requires an administrator.** This action is registered as an admin-only
@@ -1617,7 +1621,7 @@ it directly.
 
 #### Unmute alarm
 
-Use `firewalla_local.unmute_alarm` to remove a silence by `exception_id`, or an
+Use `local_firewalla.unmute_alarm` to remove a silence by `exception_id`, or an
 alarm-linked silence by `alarm_id`. Provide exactly one identifier. Use
 `get_alarms` to discover silence exception IDs.
 
@@ -1628,7 +1632,7 @@ it directly.
 
 #### Archive alarms
 
-Use `firewalla_local.archive_alarms` to move one active alarm or all active
+Use `local_firewalla.archive_alarms` to move one active alarm or all active
 alarms into the archive. Archiving is recoverable; the records remain visible
 through `get_alarms` with `include_archived: true` and `refresh: true`, because
 the archived set is read from the box rather than the cached snapshot.
@@ -1643,7 +1647,7 @@ it directly.
 
 #### Delete alarms
 
-Use `firewalla_local.delete_alarms` to permanently delete one alarm or a selected
+Use `local_firewalla.delete_alarms` to permanently delete one alarm or a selected
 active/archive set. Deletion cannot be undone.
 
 **Requires an administrator.** This action is registered as an admin-only
@@ -1673,7 +1677,7 @@ only for rules you do not intend to reference again.
 
 #### Get rules
 
-Use `firewalla_local.get_rules` to read the live policy rules as a flat,
+Use `local_firewalla.get_rules` to read the live policy rules as a flat,
 selectable list: rule id, name, action, enabled and paused state, target, scope,
 and any originating alarm.
 
@@ -1692,7 +1696,7 @@ Non-admin.
 
 #### Create rule
 
-Use `firewalla_local.create_rule` to create a persistent block rule, optionally
+Use `local_firewalla.create_rule` to create a persistent block rule, optionally
 scoped to an alarm's target.
 
 **Requires an administrator.** This action is registered as an admin-only
@@ -1718,7 +1722,7 @@ reports the resulting `tag_refs` so the two round-trip.
 
 #### Pause rule
 
-Use `firewalla_local.pause_rule` to pause a managed rule.
+Use `local_firewalla.pause_rule` to pause a managed rule.
 
 **Requires an administrator.** This action is registered as an admin-only
 service. Automations and scripts are unaffected — Home Assistant only enforces
@@ -1732,7 +1736,7 @@ it directly.
 
 #### Resume rule
 
-Use `firewalla_local.resume_rule` to resume a paused managed rule immediately.
+Use `local_firewalla.resume_rule` to resume a paused managed rule immediately.
 
 **Requires an administrator.** This action is registered as an admin-only
 service. Automations and scripts are unaffected — Home Assistant only enforces
@@ -1744,7 +1748,7 @@ creating a new rule for you.
 
 #### Delete rule
 
-Use `firewalla_local.delete_rule` to permanently remove one live policy rule by
+Use `local_firewalla.delete_rule` to permanently remove one live policy rule by
 its `rule_id`. This also removes a rule created by an alarm block action because
 that action is represented as an ordinary policy rule.
 
@@ -1801,7 +1805,7 @@ permanently remove a rule from Home Assistant.
 
 If pairing fails, start with the simplest checks first.
 
-Before collecting any packet capture, update to the latest Firewalla Local
+Before collecting any packet capture, update to the latest Local Firewalla
 build and try pairing again. The pairing process was reworked to match the
 native Firewalla app flow more closely, so the first retry after updating may
 already succeed without any additional troubleshooting.
@@ -1831,7 +1835,7 @@ Add this to your Home Assistant configuration:
 logger:
   default: warning
   logs:
-    custom_components.firewalla_local: debug
+    custom_components.local_firewalla: debug
 ```
 
 Then restart Home Assistant and retry pairing.
@@ -1842,7 +1846,7 @@ available.
 
 ### If an entry already exists
 
-If Firewalla Local already appears in **Settings -> Devices & Services**, you
+If Local Firewalla already appears in **Settings -> Devices & Services**, you
 can usually enable debug logging from the Home Assistant UI for the integration
 and then retry the failing action.
 

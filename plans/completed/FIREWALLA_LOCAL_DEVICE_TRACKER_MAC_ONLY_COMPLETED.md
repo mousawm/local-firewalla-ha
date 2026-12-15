@@ -1,8 +1,8 @@
-# Firewalla Local MAC-only device tracker
+# Local Firewalla MAC-only device tracker
 
 ## Initiative snapshot
 
-- Initiative: Firewalla Local MAC-only device tracker
+- Initiative: Local Firewalla MAC-only device tracker
 - Status: Completed
 - Objective: Add an opt-in `device_tracker` platform for selected MAC-backed LAN
   hosts so Home Assistant users can use Firewalla presence as a router-based
@@ -11,7 +11,7 @@
   work is limited to release-surface and user-facing documentation alignment.
 - Validation status:
   - `python -m ruff check .` passed
-  - `python -m mypy custom_components/firewalla_local` passed
+  - `python -m mypy custom_components/local_firewalla` passed
   - `python -m pytest tests/ -v` passed with `185 passed`
 
 ## Scope and non-goals
@@ -76,7 +76,7 @@ Non-goals:
 ### Phase 1: Establish device-tracker contracts
 
 - [x] Add `CONF_DEVICE_TRACKERS` to
-  `custom_components/firewalla_local/const.py` as a config-entry options list
+  `custom_components/local_firewalla/const.py` as a config-entry options list
   storing selected MAC-backed device trackers.
 - [x] Extend the architecture and standards references so the repository clearly
   states that `device_tracker` is MAC-only and intentionally excludes VPN or
@@ -89,14 +89,14 @@ Non-goals:
 ### Phase 2: Add runtime and platform surfaces
 
 - [x] Add a new `device_tracker.py` platform under
-  `custom_components/firewalla_local/` using `DeviceTrackerEntity` with
+  `custom_components/local_firewalla/` using `DeviceTrackerEntity` with
   `source_type=router`.
 - [x] Reuse `HostManager` in
-  `custom_components/firewalla_local/managers/host_manager.py` for device-tracker
+  `custom_components/local_firewalla/managers/host_manager.py` for device-tracker
   lookups instead of duplicating inventory or online-state logic in the
   platform.
 - [x] Extend the options flow in
-  `custom_components/firewalla_local/config_flow.py` with a separate device-
+  `custom_components/local_firewalla/config_flow.py` with a separate device-
   tracker menu and selection step that mirrors watched-device selection
   behavior.
 - [x] Ensure selected device trackers use entry-scoped unique IDs and attach to
@@ -117,10 +117,10 @@ Non-goals:
 ### Phase 3: Validate lifecycle and multi-instance behavior
 
 - [x] Add config-flow tests in
-  `tests/components/firewalla_local/test_config_flow.py` covering device-tracker
+  `tests/components/local_firewalla/test_config_flow.py` covering device-tracker
   choice generation, stale device-tracker preservation, and options updates.
 - [x] Add platform tests in a new
-  `tests/components/firewalla_local/test_device_tracker.py` or equivalent
+  `tests/components/local_firewalla/test_device_tracker.py` or equivalent
   focused module covering entity creation, `home` and `not_home` state, and
   unavailability when a selected host disappears.
 - [x] Add device-registry tests proving selected trackers create one client
@@ -164,10 +164,10 @@ Phase 3 implementation notes:
 
 - validate with the repository-standard commands:
   - `python -m ruff check .`
-  - `python -m mypy custom_components/firewalla_local`
+  - `python -m mypy custom_components/local_firewalla`
   - `python -m pytest tests/ -v`
 - during iteration, focused coverage should include at minimum:
-  - `tests/components/firewalla_local/test_config_flow.py`
+  - `tests/components/local_firewalla/test_config_flow.py`
   - device-tracker platform tests
   - setup and reload behavior tests
 - no live protocol experimentation should be hidden inside this feature pass;
@@ -211,22 +211,22 @@ Phase 3 implementation notes:
 
 ## Expected file touch list
 
-- `custom_components/firewalla_local/const.py`
-- `custom_components/firewalla_local/config_flow.py`
-- `custom_components/firewalla_local/coordinator.py`
-- `custom_components/firewalla_local/entity.py` if shared tracker helpers are
+- `custom_components/local_firewalla/const.py`
+- `custom_components/local_firewalla/config_flow.py`
+- `custom_components/local_firewalla/coordinator.py`
+- `custom_components/local_firewalla/entity.py` if shared tracker helpers are
   justified
-- `custom_components/firewalla_local/device_tracker.py`
-- `custom_components/firewalla_local/helpers/` if shared device-registry helper
+- `custom_components/local_firewalla/device_tracker.py`
+- `custom_components/local_firewalla/helpers/` if shared device-registry helper
   logic is introduced for tracked clients
-- `custom_components/firewalla_local/managers/integration_manager.py`
-- `custom_components/firewalla_local/managers/host_manager.py`
-- `custom_components/firewalla_local/translations/en.json`
+- `custom_components/local_firewalla/managers/integration_manager.py`
+- `custom_components/local_firewalla/managers/host_manager.py`
+- `custom_components/local_firewalla/translations/en.json`
 - `docs/USER_GUIDE.md`
 - `README.md` only if the feature lands in the same implementation pass
-- `tests/components/firewalla_local/test_config_flow.py`
-- `tests/components/firewalla_local/test_init.py`
-- `tests/components/firewalla_local/test_device_tracker.py`
+- `tests/components/local_firewalla/test_config_flow.py`
+- `tests/components/local_firewalla/test_init.py`
+- `tests/components/local_firewalla/test_device_tracker.py`
 
 ## Definition of done
 
@@ -259,7 +259,7 @@ Phase 3 implementation notes:
   passing
 - repository-standard validation passes:
   - `python -m ruff check .`
-  - `python -m mypy custom_components/firewalla_local`
+  - `python -m mypy custom_components/local_firewalla`
   - `python -m pytest tests/ -v`
 
 ## Handoff package
@@ -269,18 +269,18 @@ Builder implementation should begin with these authoritative inputs:
 - `docs/ARCHITECTURE.md`
 - `docs/DEVELOPMENT_STANDARDS.md`
 - this plan file
-- `custom_components/firewalla_local/binary_sensor.py` as the closest existing
+- `custom_components/local_firewalla/binary_sensor.py` as the closest existing
   opt-in host-surface pattern
-- `custom_components/firewalla_local/config_flow.py` as the existing selection
+- `custom_components/local_firewalla/config_flow.py` as the existing selection
   UX pattern
-- `custom_components/firewalla_local/managers/host_manager.py` as the owning
+- `custom_components/local_firewalla/managers/host_manager.py` as the owning
   runtime boundary for host inventory and online-state behavior
 
 ## References
 
 - `docs/ARCHITECTURE.md`
 - `docs/DEVELOPMENT_STANDARDS.md`
-- `custom_components/firewalla_local/binary_sensor.py`
+- `custom_components/local_firewalla/binary_sensor.py`
 
 ## Current remainder
 
@@ -288,8 +288,8 @@ Builder implementation should begin with these authoritative inputs:
   shipped MAC-only device-tracker initiative
 - any future work should be treated as follow-on enhancement scope rather than
   completion work for this plan
-- `custom_components/firewalla_local/config_flow.py`
-- `custom_components/firewalla_local/coordinator.py`
-- `custom_components/firewalla_local/entity.py`
-- `custom_components/firewalla_local/managers/host_manager.py`
+- `custom_components/local_firewalla/config_flow.py`
+- `custom_components/local_firewalla/coordinator.py`
+- `custom_components/local_firewalla/entity.py`
+- `custom_components/local_firewalla/managers/host_manager.py`
 - `plans/completed/FIREWALLA_LOCAL_RUNTIME_BUILDOUT_COMPLETED.md`

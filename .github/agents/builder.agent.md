@@ -21,8 +21,8 @@ Read what is needed for the task, starting with:
 
 - `AGENTS.md`
 - the active plan in `plans/in-process/` when the task is plan-driven
-- relevant files in `custom_components/firewalla_local/`
-- relevant tests in `tests/components/firewalla_local/`
+- relevant files in `custom_components/local_firewalla/`
+- relevant tests in `tests/components/local_firewalla/`
 
 Use web research when protocol, auth, or API details are not already confirmed in the repository.
 
@@ -50,7 +50,7 @@ Default validation commands for code changes:
 
 ```bash
 python -m ruff check .
-python -m mypy custom_components/firewalla_local
+python -m mypy custom_components/local_firewalla
 python -m pytest tests/ -v
 ```
 

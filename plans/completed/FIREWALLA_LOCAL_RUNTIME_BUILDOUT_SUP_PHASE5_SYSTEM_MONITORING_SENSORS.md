@@ -2,7 +2,7 @@
 
 ## Initiative snapshot
 
-- Initiative: Firewalla Local runtime buildout, Phase 5
+- Initiative: Local Firewalla runtime buildout, Phase 5
 - Focus: Add the first system-monitoring sensor surfaces from proven local payload data only
 - Status: Complete
 - Source of truth for payload evidence: `.artifacts/poc/20260323-174620/local_response_decrypted.json`
@@ -46,16 +46,16 @@
 
 ### Phase 5A: Typed model expansion
 
-- [x] Add a typed model for the main system-status sensor state in `custom_components/firewalla_local/models.py`.
-- [x] Add a typed model for the latest speed-test result in `custom_components/firewalla_local/models.py`.
+- [x] Add a typed model for the main system-status sensor state in `custom_components/local_firewalla/models.py`.
+- [x] Add a typed model for the latest speed-test result in `custom_components/local_firewalla/models.py`.
 - [x] Extend `FirewallaRuntimeSnapshot` to carry both typed structures.
 - [x] Keep `FirewallaSystemInfo` focused on durable identity and software metadata rather than live sensor state.
-- [x] Add any new sensor-specific attribute keys, translation keys, entity suffixes, and purpose-state constants to `custom_components/firewalla_local/const.py` before platform work begins.
+- [x] Add any new sensor-specific attribute keys, translation keys, entity suffixes, and purpose-state constants to `custom_components/local_firewalla/const.py` before platform work begins.
 - [x] Avoid placeholder fields for metrics that are not yet proven in the decrypted payload.
 
 ### Phase 5B: API normalization
 
-- [x] Update `custom_components/firewalla_local/api/client.py` to normalize the main system-status payload from proven top-level fields, using snapshot-backed availability semantics for the entity state and `bootingComplete` as an explicit attribute.
+- [x] Update `custom_components/local_firewalla/api/client.py` to normalize the main system-status payload from proven top-level fields, using snapshot-backed availability semantics for the entity state and `bootingComplete` as an explicit attribute.
 - [x] Exclude `ddnsToken` and any similarly sensitive values from all normalized monitoring models.
 - [x] Normalize the latest successful entry from `internetSpeedtestResults` by timestamp.
 - [x] Keep speed-test selection deterministic and document the rule in code and tests.
@@ -63,8 +63,8 @@
 
 ### Phase 5C: Sensor platform
 
-- [x] Add `custom_components/firewalla_local/sensor.py`.
-- [x] Update `custom_components/firewalla_local/__init__.py` to forward the sensor platform.
+- [x] Add `custom_components/local_firewalla/sensor.py`.
+- [x] Update `custom_components/local_firewalla/__init__.py` to forward the sensor platform.
 - [x] Implement one main Firewalla system-status sensor tied to the existing device entry, with snapshot-backed availability as its state and `bootingComplete` exposed as an attribute.
 - [x] Implement one latest-speed-test sensor with download throughput as the entity state.
 - [x] Convert timestamps to Home Assistant-friendly datetime attributes and keep the attribute contract stable.
@@ -75,20 +75,20 @@
 
 ### Phase 5D: Validation and quality evidence
 
-- [x] Add focused normalization tests, likely in `tests/components/firewalla_local/test_client.py` and `tests/components/firewalla_local/test_models.py`.
-- [x] Add focused sensor-entity tests in a new `tests/components/firewalla_local/test_sensor.py`.
+- [x] Add focused normalization tests, likely in `tests/components/local_firewalla/test_client.py` and `tests/components/local_firewalla/test_models.py`.
+- [x] Add focused sensor-entity tests in a new `tests/components/local_firewalla/test_sensor.py`.
 - [x] Verify empty-state behavior when no speed-test history is present.
 - [x] Verify the latest successful speed-test selection rule against more than one payload item.
 - [x] Verify the main sensor exposes the expected constants-backed purpose attribute and that translation-backed metadata resolves through `en.json`.
-- [x] Update `custom_components/firewalla_local/quality_scale.yaml` and any affected plan or doc notes to reflect the new sensor platform honestly.
+- [x] Update `custom_components/local_firewalla/quality_scale.yaml` and any affected plan or doc notes to reflect the new sensor platform honestly.
 
 ## Validation strategy
 
 - Plan-only updates do not require lint, type, or test runs.
 - Implementation validation for this phase should include at minimum:
   - `python -m ruff check .`
-  - `python -m mypy custom_components/firewalla_local`
-  - focused pytest for the touched Firewalla Local modules
+  - `python -m mypy custom_components/local_firewalla`
+  - focused pytest for the touched Local Firewalla modules
 - All tests for this phase must remain internal-only and fixture-driven.
 - The captured decrypted payload should be treated as the reference fixture for proven field presence, but test fixtures should be minimized to the fields each test actually needs.
 
@@ -105,14 +105,14 @@ Implementation outcome:
 
 - `plans/completed/FIREWALLA_LOCAL_RUNTIME_BUILDOUT_COMPLETE.md`
 - `docs/ARCHITECTURE.md`
-- `custom_components/firewalla_local/models.py`
-- `custom_components/firewalla_local/api/client.py`
-- `custom_components/firewalla_local/coordinator.py`
-- `custom_components/firewalla_local/managers/integration_manager.py`
-- `custom_components/firewalla_local/__init__.py`
-- `custom_components/firewalla_local/quality_scale.yaml`
-- `tests/components/firewalla_local/test_client.py`
-- `tests/components/firewalla_local/test_models.py`
+- `custom_components/local_firewalla/models.py`
+- `custom_components/local_firewalla/api/client.py`
+- `custom_components/local_firewalla/coordinator.py`
+- `custom_components/local_firewalla/managers/integration_manager.py`
+- `custom_components/local_firewalla/__init__.py`
+- `custom_components/local_firewalla/quality_scale.yaml`
+- `tests/components/local_firewalla/test_client.py`
+- `tests/components/local_firewalla/test_models.py`
 - `.artifacts/poc/20260323-174620/local_response_decrypted.json`
 
 ## Proven payload-backed field inventory
@@ -149,9 +149,9 @@ Recommended initial main-system-sensor contract:
 
 Required presentation pattern for the initial main-system sensor:
 
-- define the sensor attribute keys in `custom_components/firewalla_local/const.py`
-- define the sensor translation keys and any purpose-state values in `custom_components/firewalla_local/const.py`
-- add the sensor name and state-attribute translations to `custom_components/firewalla_local/translations/en.json`
+- define the sensor attribute keys in `custom_components/local_firewalla/const.py`
+- define the sensor translation keys and any purpose-state values in `custom_components/local_firewalla/const.py`
+- add the sensor name and state-attribute translations to `custom_components/local_firewalla/translations/en.json`
 - use the same translation-backed `purpose` pattern already used by the switch platform so the sensor explains what its boolean state means
 
 Proven but intentionally excluded from the initial main-system-sensor surface because they are low-value, duplicative, or not user-helpful:

@@ -1,8 +1,8 @@
-# Initiative Plan: Firewalla Local release prep
+# Initiative Plan: Local Firewalla release prep
 
 ## Initiative snapshot
 
-- Initiative: Firewalla Local release prep
+- Initiative: Local Firewalla release prep
 - Status: In process
 - Owner: Firewalla Strategist
 - Primary outcome: Convert the current runtime-complete repository into a release-ready custom integration with consistent public metadata, clear operator guidance, durable distribution mechanics, and an explicit launch checklist.
@@ -48,7 +48,7 @@ Support note: See `plans/in-process/FIREWALLA_LOCAL_RELEASE_PREP_SUP_GITHUB_OPER
 Goal: Establish one authoritative release contract and inventory the concrete gaps between the current repo state and a publishable release.
 
 - [x] Audit release-facing metadata across:
-  - `custom_components/firewalla_local/manifest.json`
+  - `custom_components/local_firewalla/manifest.json`
   - `pyproject.toml`
   - `hacs.json`
   - GitHub release expectations documented in `README.md`
@@ -60,12 +60,12 @@ Goal: Establish one authoritative release contract and inventory the concrete ga
   - `SUPPORT.md`
   - `SECURITY.md`
   and classify each item as release-blocking, release-recommended, or post-release cleanup.
-- [x] Record whether the first release requires any remaining quality-scale evidence updates in `custom_components/firewalla_local/quality_scale.yaml` or whether the current file is already sufficient for release.
+- [x] Record whether the first release requires any remaining quality-scale evidence updates in `custom_components/local_firewalla/quality_scale.yaml` or whether the current file is already sufficient for release.
 
 Phase 1 execution note: Phase 1 is complete.
 
 - Release contract locked for the 1.0.0 line.
-- Authoritative integration release version: `custom_components/firewalla_local/manifest.json`.
+- Authoritative integration release version: `custom_components/local_firewalla/manifest.json`.
 - GitHub release tags should match the manifest version exactly using plain SemVer for release publication: `1.0.0`, `1.0.1`, and so on.
 - `pyproject.toml` is not the runtime authority for Home Assistant, but it must remain aligned with the manifest release version so repository metadata, packaging metadata, and public release communication do not drift.
 - `hacs.json` remains compatibility metadata, not the release-version source of truth.
@@ -100,16 +100,16 @@ Goal: Make the repository readable and trustworthy for external users, maintaine
   - `SECURITY.md`
   - GitHub Issues and Discussions expectations
 - [x] Review whether the current README claims around Platinum quality, supported hardware, and release availability match the actual shipped state and identify any wording that must soften before release.
-- [x] Confirm that brand assets under `custom_components/firewalla_local/brand/` are sufficient for release and identify any remaining branding tasks outside the integration package, such as repository social preview or release artwork, only if they materially affect launch quality.
-- [x] Normalize GitHub-facing contributor and governance files so Firewalla Local naming, contributor instructions, and support routing all match the real repository rather than inherited ChoreOps wording.
+- [x] Confirm that brand assets under `custom_components/local_firewalla/brand/` are sufficient for release and identify any remaining branding tasks outside the integration package, such as repository social preview or release artwork, only if they materially affect launch quality.
+- [x] Normalize GitHub-facing contributor and governance files so Local Firewalla naming, contributor instructions, and support routing all match the real repository rather than inherited ChoreOps wording.
 
 Phase 2 execution note: Phase 2 is complete.
 
 - `README.md` and `docs/USER_GUIDE.md` now have an explicit, acceptable split for a 1.0.0 release posture: README owns the public quick-start, scope, support routing, and release-facing framing, while the user guide owns operational setup, pairing, removal, refresh behavior, and runtime-surface details.
 - The README was reviewed as mostly release-ready. The only concrete automation mismatch was the existing workflow badge, so this phase kept the badge and aligned the repository to it instead of softening public release language.
-- Contributor and governance drift has been normalized in `CONTRIBUTING.md` and `CODEOWNERS` so Firewalla Local naming and contributor guidance now match the real repository.
+- Contributor and governance drift has been normalized in `CONTRIBUTING.md` and `CODEOWNERS` so Local Firewalla naming and contributor guidance now match the real repository.
 - `SUPPORT.md` now reflects the actual current support posture instead of assuming issue templates that do not yet exist.
-- Existing brand assets under `custom_components/firewalla_local/brand/` are sufficient for release-package purposes in this phase.
+- Existing brand assets under `custom_components/local_firewalla/brand/` are sufficient for release-package purposes in this phase.
 - The repository now includes a first GitHub validation workflow at `.github/workflows/lint-validation.yaml` plus a checked-in `utils/quick_lint.sh` entrypoint so the public README badge is backed by a real repository surface.
 
 Phase 2 outcome summary:
@@ -134,7 +134,7 @@ Goal: Define how releases are produced, validated, and published in a way that c
 - [x] Define the pre-release validation command set for release candidates, using the repository-standard commands and identifying which commands are mandatory versus situational:
   - `python -m ruff check .`
   - `python -m ruff format .`
-  - `python -m mypy custom_components/firewalla_local`
+  - `python -m mypy custom_components/local_firewalla`
   - `python -m pytest tests/ -v`
 
 Phase 3 execution note: Phase 3 is complete.
@@ -199,6 +199,6 @@ Phase 4 outcome summary:
 - `CODEOWNERS`
 - `hacs.json`
 - `pyproject.toml`
-- `custom_components/firewalla_local/manifest.json`
-- `custom_components/firewalla_local/quality_scale.yaml`
+- `custom_components/local_firewalla/manifest.json`
+- `custom_components/local_firewalla/quality_scale.yaml`
 - `plans/completed/FIREWALLA_LOCAL_RUNTIME_BUILDOUT_COMPLETE.md`

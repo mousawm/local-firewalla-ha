@@ -23,7 +23,7 @@ So it is a parallel implementation of the same idea, not an overlap. **Steal the
 | 4 | **`idempotent=False` on non-idempotent writes + never retry them** (a timeout must not double-apply) | 4.3 |
 | 5 | **Scope/target resolution helpers** (`list_users` → person→device-group `affiliatedTag`; `list_apps` → valid app target ids) | 4.2 `list_rules` |
 | 6 | **Writes return a confirmation** (validates our action-result envelope; their plain string is the acceptable floor) | 4.3 (already) |
-| 7 | **Naming**: `<verb>_<noun>` CRUD; `pause_rule`/`resume_rule`/`delete_rule`/`mute_alarm`/`archive_alarm` are byte-identical to our service names → tool names can be `firewalla_local__<service_name>` | 4.4 authoring standard |
+| 7 | **Naming**: `<verb>_<noun>` CRUD; `pause_rule`/`resume_rule`/`delete_rule`/`mute_alarm`/`archive_alarm` are byte-identical to our service names → tool names can be `local_firewalla__<service_name>` | 4.4 authoring standard |
 | 8 | **`RULE_CREATE_FIELDS` field whitelist** idea → mirror **`FirewallaRuleCreatePayload`** for `from_alarm` + `create_rule` docs | 4.4 authoring standard |
 
 ## Do NOT adopt (our approach is better)

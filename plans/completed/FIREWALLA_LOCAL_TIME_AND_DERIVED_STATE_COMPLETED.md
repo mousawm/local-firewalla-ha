@@ -443,7 +443,7 @@ recorded in the supporting note §9.
       so without the guard a malformed payload would crash an entity update instead of
       reporting a missing value. That was found by testing, not by reasoning.
 - [x] **1.4 Write the pairing guard** in a new
-      `tests/components/firewalla_local/test_time_contract.py`. **Deviation from the plan:**
+      `tests/components/local_firewalla/test_time_contract.py`. **Deviation from the plan:**
       the plan said to extend `test_vocabulary.py`; a separate module was used instead,
       because that guard checks *names* and this one checks *facts about values*, and
       merging them would put two different rules behind one filename. It imports the
@@ -827,7 +827,7 @@ Run after each phase, from the repository root:
 ```bash
 python -m ruff check .
 python -m ruff format --check .
-python -m mypy custom_components/firewalla_local
+python -m mypy custom_components/local_firewalla
 python -m pytest tests/ -q
 ```
 
@@ -864,14 +864,14 @@ inspect one entity of each affected family through the developer tools template 
   published names*.
 - `docs/ARCHITECTURE.md` — *Vocabulary: `host`, with one exception*; the network
   `kind` / `network_kind` precedent for publishing a coarse and a specific value together.
-- `tests/components/firewalla_local/test_vocabulary.py` — the scan-the-package pattern,
+- `tests/components/local_firewalla/test_vocabulary.py` — the scan-the-package pattern,
   `_published_key_literals()`, and the convention that every guard is proven to fail.
 - `plans/completed/FIREWALLA_LOCAL_VOCABULARY_ALIGNMENT_COMPLETED.md` and its
   `_SUP_INVENTORY.md` — the immediate predecessor; §15 and §16 are the record of the
   measurement-over-assumption discipline this plan inherits.
-- `custom_components/firewalla_local/utils/host_activity.py` — `reference_last_active`,
+- `custom_components/local_firewalla/utils/host_activity.py` — `reference_last_active`,
   `is_host_online`, `count_online_hosts`; the three inputs of every windowed value.
-- `custom_components/firewalla_local/managers/host_manager.py` —
+- `custom_components/local_firewalla/managers/host_manager.py` —
   `inventory_reference_activity`, `watched_device_online_window_seconds`,
   `device_tracker_away_window_seconds`.
 - `docs/RULE_MODEL.md` — pause/resume state semantics, referenced because `is_paused` and

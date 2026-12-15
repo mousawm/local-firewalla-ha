@@ -5,7 +5,7 @@ enough and the exact encrypted request or response sequence matters.
 
 It reads a `.pcap` capture containing local Firewalla traffic on port `8833`,
 reassembles TCP segments into HTTP messages, loads the active
-`firewalla_local` symmetric key from the Home Assistant development config, and
+`local_firewalla` symmetric key from the Home Assistant development config, and
 prints decrypted request and response previews.
 """
 
@@ -23,11 +23,11 @@ from pathlib import Path
 from scapy.layers.inet import IP, TCP
 from scapy.utils import rdpcap
 
-sys.path.insert(0, "/workspaces/firewalla-local-ha")
+sys.path.insert(0, "/workspaces/local-firewalla-ha")
 
 
 DEFAULT_PCAP_PATH = Path(
-    "/workspaces/firewalla-local-ha/.tmp/firewalla_mutation_capture.pcap"
+    "/workspaces/local-firewalla-ha/.tmp/firewalla_mutation_capture.pcap"
 )
 CONFIG_PATH = Path("/workspaces/core/config/.storage/core.config_entries")
 SERVER_PORT = 8833
@@ -56,12 +56,12 @@ def load_symmetric_key() -> str:
     """Return the active Firewalla symmetric key from Home Assistant storage."""
     config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     for entry in config["data"]["entries"]:
-        if entry.get("domain") != "firewalla_local":
+        if entry.get("domain") != "local_firewalla":
             continue
         data = entry.get("data")
         if isinstance(data, dict) and isinstance(data.get("symmetric_key"), str):
             return data["symmetric_key"]
-    raise RuntimeError("No firewalla_local symmetric key found")
+    raise RuntimeError("No local_firewalla symmetric key found")
 
 
 def reassemble(segments: list[Segment]) -> tuple[bytes, list[tuple[int, float]]]:
@@ -244,7 +244,7 @@ def decode_body(body: bytes, key: str) -> dict[str, object] | None:
     if not isinstance(message, str):
         return None
     crypto_module = importlib.import_module(
-        "custom_components.firewalla_local.api.crypto"
+        "custom_components.local_firewalla.api.crypto"
     )
     plaintext = crypto_module.aes256_cbc_decrypt_from_base64(message, key)
     decoded = json.loads(plaintext)

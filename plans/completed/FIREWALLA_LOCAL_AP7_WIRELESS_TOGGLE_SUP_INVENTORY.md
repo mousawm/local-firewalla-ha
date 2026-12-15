@@ -1,6 +1,6 @@
 # Support note: AP7 wireless inventory evidence (Phase 1)
 
-Source: `ccpk1/firewalla-local-ha` issue #21 — *"[Feature]: Wireless Network Toggle for AP7"*.
+Source: `mousawm/local-firewalla-ha` issue #21 — *"[Feature]: Wireless Network Toggle for AP7"*.
 Artifacts: `.artifacts/ap7-wireless-discovery/` — `base_line_guest_wifi_off.json`,
 `guest_wifi_on.json` (initial, normalized-only), and `ap7_wifi_on.json`,
 `ap7_wifi_off.json` (comprehensive, with raw `networkConfig.apc`).

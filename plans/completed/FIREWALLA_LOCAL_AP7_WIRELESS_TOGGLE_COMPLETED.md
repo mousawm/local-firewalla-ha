@@ -2,7 +2,7 @@
 
 ## 1. Initiative snapshot
 
-- **Source:** `ccpk1/firewalla-local-ha` issue #21 — *"[Feature]: Wireless Network Toggle for AP7"* (label: `enhancement`).
+- **Source:** `mousawm/local-firewalla-ha` issue #21 — *"[Feature]: Wireless Network Toggle for AP7"* (label: `enhancement`).
 - **Requested capability:** A Home Assistant frontend switch to enable/disable a wireless network (e.g. guest SSID) on a Firewalla AP7D / AP7C, plus optional wireless status/diagnostics sensors.
 - **Current state (2026-09-14):** Initiative **complete**. Delivered across the `1.3.0-beta.x` line: per-SSID status binary sensors and pause/resume toggle switches, per-AP device monitoring with system-status entities, wired/wireless link-type detection, optimistic SSID pause state, and WiFi attributes on watched devices. The write contract was confirmed via packet capture (see `FIREWALLA_LOCAL_AP7_WIRELESS_WRITE_COMPLETED.md`).
 - **Branch context:** `release-1.2.0`; manifest version `1.2.0-alpha.6`.
@@ -76,7 +76,7 @@
 - [ ] Add parsing in `api/client.py` (and/or the owning manager) so the coordinator carries normalized wireless state.
 - [ ] Extend `helpers/runtime_inventory.py` to report wireless state in `get_runtime_inventory` (structured + markdown).
 - [ ] Add read-only sensors (e.g. SSID broadcast status, connected-client counts) **only** where the inventory proves the fields.
-- [ ] Add tests in `tests/components/firewalla_local/` covering normalization and inventory reporting.
+- [ ] Add tests in `tests/components/local_firewalla/` covering normalization and inventory reporting.
 - [ ] Update `translations/en.json` for any new entity names/attributes.
 - [ ] Update `quality_scale.yaml` only for behavior that actually exists.
 
@@ -92,19 +92,19 @@
 ## 6. Validation strategy
 
 - Run `python -m ruff check .` and `python -m ruff format .`.
-- Run `python -m mypy custom_components/firewalla_local`.
+- Run `python -m mypy custom_components/local_firewalla`.
 - Run `python -m pytest tests/ -v` (focused scopes allowed during iteration; final report states what was/wasn't run).
 - Confirm no root-level module drift (wireless logic must live in an owned manager/helper, per `FIREWALLA_LOCAL_RUNTIME_BUILDOUT_SUP_PHASE3B_BUILDER_HANDOFF.md`).
 - Confirm translations are regenerated and quality-scale is honest (`todo`/`exempt` until behavior exists).
 
 ## 7. References
 
-- Issue: `ccpk1/firewalla-local-ha#21` — Wireless Network Toggle for AP7.
+- Issue: `mousawm/local-firewalla-ha#21` — Wireless Network Toggle for AP7.
 - **alpha.7 implementation plan:** `plans/in-process/FIREWALLA_LOCAL_AP7_WIRELESS_TOGGLE_ALPHA7_IN-PROCESS.md`.
 - Submitted diagnostics: `base_line_guest_wifi_off.json`, `guest_wifi_on.json`, `ap7_wifi_on.json`, `ap7_wifi_off.json` (attached to issue #21).
 - `docs/REVERSE_ENGINEERING_WORKFLOW.md` — field-mapping table and capture workflow.
-- `custom_components/firewalla_local/api/client.py` — `networkProfiles` / `networkConfig` parsing and runtime init payload.
-- `custom_components/firewalla_local/models.py` — `FirewallaRuntimeSnapshot`.
-- `custom_components/firewalla_local/helpers/runtime_inventory.py` — inventory report builder.
-- `custom_components/firewalla_local/managers/integration_manager.py` — network lookup/segment view.
-- `custom_components/firewalla_local/quality_scale.yaml` — quality tracking.
+- `custom_components/local_firewalla/api/client.py` — `networkProfiles` / `networkConfig` parsing and runtime init payload.
+- `custom_components/local_firewalla/models.py` — `FirewallaRuntimeSnapshot`.
+- `custom_components/local_firewalla/helpers/runtime_inventory.py` — inventory report builder.
+- `custom_components/local_firewalla/managers/integration_manager.py` — network lookup/segment view.
+- `custom_components/local_firewalla/quality_scale.yaml` — quality tracking.

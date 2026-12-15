@@ -1,4 +1,4 @@
-# Firewalla Local reverse engineering workflow
+# Local Firewalla reverse engineering workflow
 
 ## Purpose
 
@@ -451,7 +451,7 @@ traffic.
 
 Before using this workflow, confirm all of the following:
 
-- the repository has a working `firewalla_local` config entry in
+- the repository has a working `local_firewalla` config entry in
   Home Assistant Core at `core/config/.storage/core.config_entries`
 - the stored config entry contains a valid local runtime credential set:
   `aid`, `eid`, `gid`, `host`, `license`, and `symmetric_key`
@@ -477,7 +477,7 @@ runtime.
 
 This helper:
 
-- loads the first working `firewalla_local` config entry from Home Assistant storage
+- loads the first working `local_firewalla` config entry from Home Assistant storage
 - constructs `FirewallaApiClient` with the stored local runtime credentials
 - pulls the current raw init payload from the box without re-pairing
 - writes a timestamped comparison artifact set under `.artifacts/runtime-pull/`
@@ -498,7 +498,7 @@ Applicability interpretation note:
 
 This script:
 
-- loads the first `firewalla_local` config entry from Home Assistant storage
+- loads the first `local_firewalla` config entry from Home Assistant storage
 - constructs `FirewallaApiClient`
 - requests the raw init payload from the local runtime
 - normalizes that payload into the repository's current inventory report shape
@@ -646,7 +646,7 @@ and do not need packet-level mutation evidence.
 
 ### 1. Reuse the working Home Assistant credentials
 
-Use the existing `firewalla_local` config entry in
+Use the existing `local_firewalla` config entry in
 `core/config/.storage/core.config_entries`.
 
 Reason:

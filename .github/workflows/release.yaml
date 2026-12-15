@@ -30,7 +30,7 @@ jobs:
       # users after they upgrade. Fail before anything is published instead.
       - name: Check the tag matches the manifest version
         run: |
-          manifest_version="$(python -c "import json; print(json.load(open('custom_components/firewalla_local/manifest.json'))['version'])")"
+          manifest_version="$(python -c "import json; print(json.load(open('custom_components/local_firewalla/manifest.json'))['version'])")"
           tag="${{ github.event.release.tag_name }}"
           echo "manifest=$manifest_version tag=$tag"
           if [ "$manifest_version" != "$tag" ]; then
@@ -43,19 +43,19 @@ jobs:
       # from inside the integration directory is what produces that layout.
       - name: Build the integration zip
         run: |
-          cd custom_components/firewalla_local
+          cd custom_components/local_firewalla
           rm -rf __pycache__
-          zip -r "${GITHUB_WORKSPACE}/firewalla_local.zip" . -x '*/__pycache__/*' '*.pyc'
+          zip -r "${GITHUB_WORKSPACE}/local_firewalla.zip" . -x '*/__pycache__/*' '*.pyc'
           cd "${GITHUB_WORKSPACE}"
           echo "=== archive contents (first 20) ==="
-          unzip -l firewalla_local.zip | head -25
+          unzip -l local_firewalla.zip | head -25
 
       # The failure this guards against is silent: a zip with a wrapping
       # directory still uploads and still attaches, and only breaks on a user's
       # install. Assert the two files HACS and Home Assistant require.
       - name: Verify the archive layout
         run: |
-          contents="$(unzip -Z1 firewalla_local.zip)"
+          contents="$(unzip -Z1 local_firewalla.zip)"
           for required in manifest.json __init__.py translations/en.json; do
             if ! printf '%s\n' "$contents" | grep -qx "$required"; then
               echo "::error::$required is not at the archive root; check the zip step."
@@ -71,5 +71,5 @@ jobs:
       - name: Attach the zip to the release
         uses: softprops/action-gh-release@v3
         with:
-          files: firewalla_local.zip
+          files: local_firewalla.zip
           tag_name: ${{ github.event.release.tag_name }}

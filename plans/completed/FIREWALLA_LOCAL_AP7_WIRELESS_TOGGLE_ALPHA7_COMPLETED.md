@@ -4,7 +4,7 @@
 
 ## 1. Initiative snapshot
 
-- **Source:** `ccpk1/firewalla-local-ha` issue #21 — *"[Feature]: Wireless Network Toggle for AP7"*.
+- **Source:** `mousawm/local-firewalla-ha` issue #21 — *"[Feature]: Wireless Network Toggle for AP7"*.
 - **Goal for alpha.7:** Deliver a working, testable wireless control surface for the AP7 access points, accepting PoC-level risk on the unconfirmed write contract.
 - **Confirmed evidence (2026-08-07):** Wireless config lives in `networkConfig.apc`; the toggle is the `paused` field on an SSID profile. Read path confirmed; write path assumed.
 - **Branch context:** `release-1.2.0`; current version `1.2.0-alpha.6` → target `1.2.0-alpha.7`.
@@ -71,7 +71,7 @@ To let the user test multiple patterns without code changes, we'll make the writ
 - [ ] Add parsing in `api/client.py` (or a new `managers/wireless_manager.py`) so the coordinator carries normalized wireless state.
 - [ ] Extend `helpers/runtime_inventory.py` to report wireless state in `get_runtime_inventory` (structured + markdown).
 - [ ] Add read-only sensors: per-SSID status (paused/enabled), per-AP status (name, model, channel, meshMode).
-- [ ] Add tests in `tests/components/firewalla_local/` covering normalization and inventory reporting.
+- [ ] Add tests in `tests/components/local_firewalla/` covering normalization and inventory reporting.
 - [ ] Update `translations/en.json` for new entity names/attributes.
 - [ ] Update `quality_scale.yaml` only for behavior that actually exists.
 
@@ -107,7 +107,7 @@ To let the user test multiple patterns without code changes, we'll make the writ
 ## 6. Validation strategy
 
 - Run `python -m ruff check .` and `python -m ruff format .`.
-- Run `python -m mypy custom_components/firewalla_local`.
+- Run `python -m mypy custom_components/local_firewalla`.
 - Run `python -m pytest tests/ -v` (focused scopes allowed during iteration; final report states what was/wasn't run).
 - Confirm no root-level module drift (wireless logic must live in an owned manager/helper).
 - Confirm translations are regenerated and quality-scale is honest (`todo`/`exempt` until behavior exists).
@@ -122,11 +122,11 @@ To let the user test multiple patterns without code changes, we'll make the writ
 
 ## 8. References
 
-- Issue: `ccpk1/firewalla-local-ha#21`.
+- Issue: `mousawm/local-firewalla-ha#21`.
 - Artifacts: `.artifacts/ap7-wireless-discovery/ap7_wifi_on.json`, `ap7_wifi_off.json`.
-- `custom_components/firewalla_local/api/client.py` — mutation patterns (`async_set_host_policy`, `async_update_rule_control_only`).
-- `custom_components/firewalla_local/managers/rule_manager.py` — optimistic-update pattern.
-- `custom_components/firewalla_local/switch.py` — existing switch platform.
+- `custom_components/local_firewalla/api/client.py` — mutation patterns (`async_set_host_policy`, `async_update_rule_control_only`).
+- `custom_components/local_firewalla/managers/rule_manager.py` — optimistic-update pattern.
+- `custom_components/local_firewalla/switch.py` — existing switch platform.
 - `plans/in-process/FIREWALLA_LOCAL_AP7_WIRELESS_TOGGLE_SUP_INVENTORY.md` — evidence.
 
 ## 9. Expanded proposal: what is "leveraged" vs. what is AP7-unique

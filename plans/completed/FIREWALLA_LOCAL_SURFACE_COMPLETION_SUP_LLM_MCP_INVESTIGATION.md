@@ -18,7 +18,7 @@ Every possible channel, confirmed against the installed Core tree and the develo
 
 | # | Channel | Carries | Notes |
 |---|---|---|---|
-| 1 | **Tool `name`** | identity, routing | **Must be `firewalla_local__*`.** `llm/__init__.py::_async_report_unprefixed_tools` reports unprefixed names today and **breaks in 2027.3** |
+| 1 | **Tool `name`** | identity, routing | **Must be `local_firewalla__*`.** `llm/__init__.py::_async_report_unprefixed_tools` reports unprefixed names today and **breaks in 2027.3** |
 | 2 | **Tool `title`** | short human-readable label | **Core 2026.10+.** New in [the Sept 26, 2026 post](https://developers.home-assistant.io/blog/2026/09/26/llm-tool-result) |
 | 3 | **Tool `description`** | free prose | Primary usage guidance. The only per-tool field with no schema constraints |
 | 4 | **Tool `annotations`** | machine-readable risk flags | **Core 2026.10+.** `llm.ToolAnnotations(read_only, destructive, idempotent, open_world)` — **"the MCP Server integration serves the title and the annotations to MCP clients"** |
@@ -149,16 +149,16 @@ Recommend an audit of existing response fields against this, and correcting outl
 
 | Proposed tool | Backs onto |
 |---|---|
-| `firewalla_local__get_network_usage` | `get_network_segment_usage` (top talkers, apps, categories, activity) |
-| `firewalla_local__get_network_config` | `get_network_segment_report` |
-| `firewalla_local__get_runtime_inventory` | `get_runtime_inventory` |
-| `firewalla_local__get_host_inventory` | `get_host_name_mapping` |
-| `firewalla_local__get_wan_usage` | `get_wan_data_usage` |
-| `firewalla_local__get_wan_events` | `get_wan_events` |
-| `firewalla_local__get_speed_tests` | `get_speed_test_results` |
-| `firewalla_local__get_internet_quality` | `get_internet_quality_report` |
-| `firewalla_local__get_user_usage` | `get_time_usage_report` |
-| `firewalla_local__get_wireless_status` | `get_wireless_status` |
+| `local_firewalla__get_network_usage` | `get_network_segment_usage` (top talkers, apps, categories, activity) |
+| `local_firewalla__get_network_config` | `get_network_segment_report` |
+| `local_firewalla__get_runtime_inventory` | `get_runtime_inventory` |
+| `local_firewalla__get_host_inventory` | `get_host_name_mapping` |
+| `local_firewalla__get_wan_usage` | `get_wan_data_usage` |
+| `local_firewalla__get_wan_events` | `get_wan_events` |
+| `local_firewalla__get_speed_tests` | `get_speed_test_results` |
+| `local_firewalla__get_internet_quality` | `get_internet_quality_report` |
+| `local_firewalla__get_user_usage` | `get_time_usage_report` |
+| `local_firewalla__get_wireless_status` | `get_wireless_status` |
 
 **Availability model (decided):** the read tools above are **enabled by default** — they carry no write risk and are where most of the value sits — with an option to turn them off for users who want the integration to expose nothing to an LLM. Control tools default to **off**. See §5.2.
 
@@ -249,8 +249,8 @@ The id is only used in the MCP URL — the UI label comes from `name`, so users 
 
 **Decision: bare id for the sole instance, suffixed ids beyond it.** ~95% of users run one box, so:
 
-- **One Firewalla entry present at setup** → `firewalla_local` → clean URL `/api/mcp/firewalla_local`
-- **More than one** → `firewalla_local-<slugified entry title>`
+- **One Firewalla entry present at setup** → `local_firewalla` → clean URL `/api/mcp/local_firewalla`
+- **More than one** → `local_firewalla-<slugified entry title>`
 - **Slug collision** (two entries with the same or similar titles) → append `-<entry_id[:8]>`
 - **`name`** always stays the friendly entry title
 
@@ -315,7 +315,7 @@ Practical shape — extend `docs/SURFACE_INVENTORY.md` (Phase 3) with an **MCP s
 
 | Column | Content |
 |---|---|
-| Tool name | `firewalla_local__<verb>_<noun>` |
+| Tool name | `local_firewalla__<verb>_<noun>` |
 | Backs onto | the service it delegates to |
 | Availability | default-on (read) or behind the control toggle |
 | Risk tier | A / B (C excluded) |
@@ -354,13 +354,13 @@ Benefits of sharing the format: one reading experience for entities → services
 2. **Delegate, don't re-implement.** Each tool calls the existing service via `hass.services.async_call(..., return_response=True)` and wraps the result — this is what keeps the build small.
 3. **Return `llm.ToolResult`**, the standard contract on Core 2026.10+, with the `meta` block inside `data`. Clarity is added at the tool layer without touching service payloads, so services stay backwards compatible.
 4. **Every tool declares `name`, `title`, `description`, `integration = DOMAIN`, and `annotations`.** Explicit annotations are required — the defaults are the least safe reading. Parameter schemas use `vol.Schema`, never `probatio` (§10.2).
-5. **Consolidate to ~9 read tools**, all prefixed `firewalla_local__`.
+5. **Consolidate to ~9 read tools**, all prefixed `local_firewalla__`.
 6. **Encode units in field names** and test the convention.
 7. **Define the contract in one document**, derive the prompt from it, and enforce it with contract tests.
 8. **Include control tools**, tiered by blast radius: Tier A reversible actions (including `pause_rule`/`resume_rule` and `set_ssid_paused`), Tier B with caveats, Tier C (irreversible) excluded (§5.1). **Phase 1 admin gating is a hard prerequisite** (§5.2).
 9. **Read tools on by default with an option to disable; one select for control tools** (§5.2).
 10. **Choose Option B** for opt-in and a dedicated admin-protected MCP endpoint.
-11. **Use the bare `firewalla_local` id for the sole entry**, suffixed ids beyond it (§6.1).
+11. **Use the bare `local_firewalla` id for the sole entry**, suffixed ids beyond it (§6.1).
 12. **Require Core 2026.10 for this feature, and handle older Core gracefully** — gate registration, keep imports version-safe (`vol.Schema`, no `probatio`), hide the option, document the requirement, and test the unsupported path (§10.2).
 13. **Document MCP tools in the surface-inventory format** (§7.4).
 
@@ -476,7 +476,7 @@ Phase 2 confirmed the complete alarm read and write API (see `docs/REVERSE_ENGIN
 
 | Proposed tool | Backs onto |
 |---|---|
-| `firewalla_local__get_alarms` | the Phase 2 alarm service — most recent 10 by default, `count` to widen |
+| `local_firewalla__get_alarms` | the Phase 2 alarm service — most recent 10 by default, `count` to widen |
 
 The **default page size of 10 matters more here than for the websocket service.** A tool response is not just a payload, it is context: 243 alarms with ~50 keys each would be an enormous token load and would likely crowd out the user's actual question. Default 10 is the right number for an LLM, and the tool description should say the cap can be raised rather than leaving the model to assume it has everything.
 

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from custom_components.firewalla_local.helpers.llm_support import (
+from custom_components.local_firewalla.helpers.llm_support import (
     llm_tools_supported,
 )
 
@@ -28,7 +28,7 @@ _LLM_TEST_MODULES = (
 )
 
 collect_ignore = [
-    f"components/firewalla_local/{module}"
+    f"components/local_firewalla/{module}"
     for module in _LLM_TEST_MODULES
     if not llm_tools_supported()
 ]

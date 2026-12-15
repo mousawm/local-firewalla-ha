@@ -1,8 +1,8 @@
-# Firewalla Local ownership
+# Local Firewalla ownership
 
-- @ccpk1
+- @mousawm
 
-/.github/ @ccpk1
-/custom_components/firewalla_local/ @ccpk1
-/tests/ @ccpk1
-/docs/ @ccpk1
+/.github/ @mousawm
+/custom_components/local_firewalla/ @mousawm
+/tests/ @mousawm
+/docs/ @mousawm

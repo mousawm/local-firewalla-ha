@@ -158,7 +158,7 @@ If this handoff conflicts with these, they win:
 ```bash
 python -m ruff check .
 python -m ruff format --check .
-python -m mypy custom_components/firewalla_local
+python -m mypy custom_components/local_firewalla
 python -m pytest tests/ -v
 ```
 

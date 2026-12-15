@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible problem in Firewalla Local.
+description: Report a reproducible problem in Local Firewalla.
 title: "[Bug]: "
 labels:
   - bug
@@ -31,7 +31,7 @@ body:
   - type: input
     id: integration_version
     attributes:
-      label: Firewalla Local version
+      label: Local Firewalla version
       description: Version from the integration manifest or installed release.
       placeholder: 1.0.0
     validations:

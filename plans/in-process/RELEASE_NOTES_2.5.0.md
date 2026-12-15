@@ -1,8 +1,8 @@
-# Firewalla Local 2.5.0
+# Local Firewalla 2.5.0
 
 ## Summary
 
-Firewalla Local **2.5.0** turns the integration into an operator surface. Your data is now
+Local Firewalla **2.5.0** turns the integration into an operator surface. Your data is now
 readable by AI assistants through Home Assistant's Model Context Protocol server, and the
 local data plane answers questions it could not before: *what did this device or group
 actually do, and what was blocked?*
@@ -47,7 +47,7 @@ subscription.
 - **Credentials never leave.** Pairing keys, symmetric keys, and the account token cannot
   appear in tool output at all.
 - A full **MCP tool reference** is published as the spec the surface is built and tested
-  against: [`docs/MCP_TOOL_REFERENCE.md`](https://github.com/ccpk1/firewalla-local-ha/blob/main/docs/MCP_TOOL_REFERENCE.md).
+  against: [`docs/MCP_TOOL_REFERENCE.md`](https://github.com/mousawm/local-firewalla-ha/blob/main/docs/MCP_TOOL_REFERENCE.md).
 
 > **Requires Home Assistant Core 2026.10 or newer.** On older Core the integration works
 > exactly as before and the AI settings are hidden rather than shown and broken.
@@ -103,7 +103,7 @@ declare `read_only=True` is advertised as potentially destructive.
 
 The full model is readable as the `system_model` field on `get_system_overview`, and the
 per-tool contracts are in
-[`docs/MCP_TOOL_REFERENCE.md`](https://github.com/ccpk1/firewalla-local-ha/blob/main/docs/MCP_TOOL_REFERENCE.md).
+[`docs/MCP_TOOL_REFERENCE.md`](https://github.com/mousawm/local-firewalla-ha/blob/main/docs/MCP_TOOL_REFERENCE.md).
 
 ## Trace what a device or group actually did
 
@@ -342,7 +342,7 @@ not. Read it instead of assuming a write is visible.
 
 ## Upgrading
 
-Go to HACS → Integrations → Firewalla Local and install version **2.5.0**, then restart Home
+Go to HACS → Integrations → Local Firewalla and install version **2.5.0**, then restart Home
 Assistant. No config entry changes are needed — an existing setup continues to work, and no
 re-pairing is required.
 

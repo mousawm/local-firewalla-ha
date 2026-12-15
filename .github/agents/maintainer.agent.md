@@ -1,6 +1,6 @@
 ---
 name: Firewalla Maintainer
-description: Ad-hoc assistant for debugging, analysis, cleanup, and small fixes in the Firewalla Local repository.
+description: Ad-hoc assistant for debugging, analysis, cleanup, and small fixes in the Local Firewalla repository.
 tools: ["search", "edit", "read", "execute", "web", "agent", "todo"]
 handoffs:
   - label: Escalate to Strategist
@@ -85,11 +85,11 @@ Run checks based on task scope:
 
 | Request         | Command set                                                                                                                              |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Full validation | `python -m ruff check .` + `python -m ruff format .` + `python -m mypy custom_components/firewalla_local` + `python -m pytest tests/ -v` |
+| Full validation | `python -m ruff check .` + `python -m ruff format .` + `python -m mypy custom_components/local_firewalla` + `python -m pytest tests/ -v` |
 | Lint check      | `python -m ruff check .` + `python -m ruff format .`                                                                                     |
 | Full test suite | `python -m pytest tests/ -v`                                                                                                             |
-| Type check      | `python -m mypy custom_components/firewalla_local`                                                                                       |
-| Test area       | `python -m pytest tests/components/firewalla_local -k "[AREA]" -v`                                                                       |
+| Type check      | `python -m mypy custom_components/local_firewalla`                                                                                       |
+| Test area       | `python -m pytest tests/components/local_firewalla -k "[AREA]" -v`                                                                       |
 
 ### 5. Report
 

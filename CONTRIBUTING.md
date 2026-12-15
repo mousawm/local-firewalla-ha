@@ -1,6 +1,6 @@
-# Contributing to Firewalla Local
+# Contributing to Local Firewalla
 
-Thanks for contributing to Firewalla Local.
+Thanks for contributing to Local Firewalla.
 
 ## Quick start
 
@@ -29,7 +29,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 Run these before opening a PR:
 
 - `bash ./utils/quick_lint.sh --fix`
-- `.venv/bin/python -m mypy custom_components/firewalla_local`
+- `.venv/bin/python -m mypy custom_components/local_firewalla`
 - `.venv/bin/python -m pytest tests/ -v`
 
 The VS Code tasks (`Pytest`, `Ruff`, `MyPy`) already use `.venv/bin/python`, and

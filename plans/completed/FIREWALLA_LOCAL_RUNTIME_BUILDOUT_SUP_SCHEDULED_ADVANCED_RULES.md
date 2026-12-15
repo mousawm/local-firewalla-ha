@@ -2,7 +2,7 @@
 
 ## Initiative snapshot
 
-- Initiative: Firewalla Local runtime buildout
+- Initiative: Local Firewalla runtime buildout
 - Focus: Capture the current understanding of persistent scheduled advanced rules, especially internet `disturb` and quota-backed internet rules
 - Status: In progress
 - Why this note exists: The active initiative plan now has enough live evidence that scheduled advanced rules need their own durable record instead of staying embedded in chat-only analysis
@@ -588,7 +588,7 @@ Current conclusion from this snapshot:
 ## References
 
 - `plans/completed/FIREWALLA_LOCAL_RUNTIME_BUILDOUT_COMPLETE.md`
-- `custom_components/firewalla_local/models.py`
-- `custom_components/firewalla_local/switch.py`
-- `custom_components/firewalla_local/helpers/runtime_inventory.py`
+- `custom_components/local_firewalla/models.py`
+- `custom_components/local_firewalla/switch.py`
+- `custom_components/local_firewalla/helpers/runtime_inventory.py`
 - `.tmp/20260425_inventory.txt`

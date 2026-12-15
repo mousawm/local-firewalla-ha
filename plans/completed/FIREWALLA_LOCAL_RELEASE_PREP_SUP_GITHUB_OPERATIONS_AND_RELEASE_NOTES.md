@@ -2,9 +2,9 @@
 
 ## Purpose
 
-Capture the GitHub management, release-note, workflow, and lint-validation practices used in `ccpk1/ChoreOps`, then translate them into a concrete Firewalla Local release-prep inventory.
+Capture the GitHub management, release-note, workflow, and lint-validation practices used in `ccpk1/ChoreOps`, then translate them into a concrete Local Firewalla release-prep inventory.
 
-This note is intentionally repository-specific. It does not assume Firewalla Local should copy ChoreOps wholesale. It separates portable best practices from ChoreOps-only complexity.
+This note is intentionally repository-specific. It does not assume Local Firewalla should copy ChoreOps wholesale. It separates portable best practices from ChoreOps-only complexity.
 
 ## External source surfaces reviewed
 
@@ -23,7 +23,7 @@ ChoreOps evidence was reviewed from these repository surfaces:
   - `.github/release.yml`
   - `.github/ISSUE_TEMPLATE/*`
 
-Current Firewalla Local comparison surfaces reviewed:
+Current Local Firewalla comparison surfaces reviewed:
 
 - `.github/`
 - `README.md`
@@ -32,8 +32,8 @@ Current Firewalla Local comparison surfaces reviewed:
 - `SECURITY.md`
 - `hacs.json`
 - `pyproject.toml`
-- `custom_components/firewalla_local/manifest.json`
-- `custom_components/firewalla_local/quality_scale.yaml`
+- `custom_components/local_firewalla/manifest.json`
+- `custom_components/local_firewalla/quality_scale.yaml`
 
 ## Portable best-practice inventory from ChoreOps
 
@@ -49,7 +49,7 @@ Portable practices:
 - require release-note-friendly PR titles because generated notes surface titles directly
 - require validation evidence to be recorded in the PR
 
-Why it matters for Firewalla Local:
+Why it matters for Local Firewalla:
 
 - it keeps release notes classifiable without hand reconstruction
 - it ties issue closure to shipped work instead of informal branch state
@@ -66,7 +66,7 @@ Portable practices:
 - use `release: shipped` only after release publication
 - keep release-note category labels separate from issue delivery labels
 
-Why it matters for Firewalla Local:
+Why it matters for Local Firewalla:
 
 - it prevents label overload and ambiguous issue state
 - it makes post-release cleanup and support easier to reason about
@@ -83,7 +83,7 @@ Portable practices:
 - include post-release verification and rollback readiness
 - include release-notes wording expectations for user-visible changes
 
-Why it matters for Firewalla Local:
+Why it matters for Local Firewalla:
 
 - it gives maintainers a repeatable release gate
 - it makes first release and patch release behavior consistent
@@ -99,7 +99,7 @@ Portable practices:
 - keep lint commands centralized in a reusable script or at least a well-known command set
 - use CI for regression checks that are easy to forget locally, such as repo-brand or path-contract guardrails
 
-Why it matters for Firewalla Local:
+Why it matters for Local Firewalla:
 
 - this repo currently has no `.github/workflows/` directory
 - release confidence is still dependent on local, manually reported command runs
@@ -116,7 +116,7 @@ Portable practices:
 - document support routing and pre-bug expectations
 - align agent or maintainer guidance with the same merge and release-note rules
 
-Why it matters for Firewalla Local:
+Why it matters for Local Firewalla:
 
 - `CONTRIBUTING.md` is still ChoreOps-branded
 - contributor guidance references release-note labels, but this repo does not yet expose the matching GitHub management files
@@ -131,7 +131,7 @@ Portable practices:
 - keep user-visible wording in plain language
 - require migration or upgrade notes when applicable
 
-Why it matters for Firewalla Local:
+Why it matters for Local Firewalla:
 
 - the current repo presents release badges and a public version story, but it does not yet define how release notes are categorized or generated
 
@@ -146,12 +146,12 @@ Portable practices:
 - maintain release configuration such as `.github/release.yml`
 - maintain CI guards for naming or brand regressions when repository drift is a real risk
 
-Why it matters for Firewalla Local:
+Why it matters for Local Firewalla:
 
 - `.github/` currently contains only `FUNDING.yml` and `agents/`
 - there are no issue templates, no release config, and no workflows
 
-## Firewalla Local current coverage snapshot
+## Local Firewalla current coverage snapshot
 
 ### Already covered reasonably well
 
@@ -172,13 +172,13 @@ Why it matters for Firewalla Local:
 - contributor docs still contain ChoreOps branding drift
 - no explicit CI-backed repo guardrails for naming or documentation drift
 
-## Recommended adoption order for Firewalla Local
+## Recommended adoption order for Local Firewalla
 
 ### Tier 1: High-value, low-controversy adoption
 
 Adopt these first because they directly improve release readiness without requiring complex multi-repo governance.
 
-1. Add a Firewalla Local release checklist document
+1. Add a Local Firewalla release checklist document
 2. Add at least one GitHub validation workflow covering Ruff, MyPy, and pytest
 3. Define PR merge and release-note rules in contributor docs and align them with actual GitHub files
 4. Fix branding and repo-name drift in `CONTRIBUTING.md` and `CODEOWNERS`
@@ -199,13 +199,13 @@ These are useful, but they should not block a first release unless the owner exp
 2. automation for label transitions such as `release: pending` to `release: shipped`
 3. more advanced release automation beyond tag-and-validate basics
 
-## Firewalla Local gap list to carry into release prep
+## Local Firewalla gap list to carry into release prep
 
 - define one source of truth for release-note categorization
 - define whether release notes are generated or maintained manually
 - add workflow-backed lint and validation gates
 - add a release checklist document
-- align `CONTRIBUTING.md` with Firewalla Local branding and actual commands
+- align `CONTRIBUTING.md` with Local Firewalla branding and actual commands
 - decide whether label taxonomy and issue templates are required before first release
 
 ## Suggested integration into the release-prep initiative
@@ -219,5 +219,5 @@ Use this support note as the source material for these release-prep tasks:
 
 The main recommendation from this inventory is simple:
 
-- Firewalla Local does not need all of ChoreOps governance complexity
-- Firewalla Local does need the minimum durable GitHub operations layer: workflows, release-note policy, checklist discipline, and contributor-doc consistency
+- Local Firewalla does not need all of ChoreOps governance complexity
+- Local Firewalla does need the minimum durable GitHub operations layer: workflows, release-note policy, checklist discipline, and contributor-doc consistency

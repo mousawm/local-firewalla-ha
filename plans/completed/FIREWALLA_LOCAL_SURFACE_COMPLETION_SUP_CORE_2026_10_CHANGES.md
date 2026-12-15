@@ -1,4 +1,4 @@
-# Supporting note: Core 2026.10 platform changes affecting Firewalla Local
+# Supporting note: Core 2026.10 platform changes affecting Local Firewalla
 
 ## Purpose
 
@@ -98,7 +98,7 @@ Checked because the integration depends on them:
 |---|---|---|
 | Lint | `python -m ruff check .` | ✅ pass |
 | Format | `python -m ruff format .` | ✅ pass |
-| Types | `python -m mypy custom_components/firewalla_local` | ✅ pass |
+| Types | `python -m mypy custom_components/local_firewalla` | ✅ pass |
 | Tests | `python -m pytest tests/ -v` | ✅ **290 passed** |
 
 ### What this establishes

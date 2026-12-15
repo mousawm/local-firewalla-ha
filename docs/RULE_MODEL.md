@@ -1,4 +1,4 @@
-# Firewalla Local rule model
+# Local Firewalla rule model
 
 ## Purpose
 

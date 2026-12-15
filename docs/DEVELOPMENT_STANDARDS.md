@@ -1,17 +1,17 @@
-# Firewalla Local development standards
+# Local Firewalla development standards
 
 ## Purpose
 
-This document defines the prescriptive coding standards for the Firewalla Local integration.
+This document defines the prescriptive coding standards for the Local Firewalla integration.
 
 It explains how code should be written, reviewed, and extended so the repository stays aligned with the architecture contract.
 
 ## Naming baseline
 
-- Product name: `Firewalla Local`
-- Integration domain: `firewalla_local`
-- Package path: `custom_components/firewalla_local/`
-- Pure protocol boundary: `custom_components/firewalla_local/api/`
+- Product name: `Local Firewalla`
+- Integration domain: `local_firewalla`
+- Package path: `custom_components/local_firewalla/`
+- Pure protocol boundary: `custom_components/local_firewalla/api/`
 
 ## General rules
 
@@ -25,7 +25,7 @@ It explains how code should be written, reviewed, and extended so the repository
 
 Use repository terminology consistently.
 
-- use `domain` only for the Home Assistant integration domain `firewalla_local`
+- use `domain` only for the Home Assistant integration domain `local_firewalla`
 - use `rule`, `rule template`, `runtime snapshot`, and `registry` for Firewalla data concepts
 - use `item type` or `record type` for Firewalla-specific categories such as `rule`
 - use `host` for Firewalla endpoint or client inventory records
@@ -146,7 +146,7 @@ Type selection rule:
 
 ### `api/`
 
-Files in `custom_components/firewalla_local/api/` own:
+Files in `custom_components/local_firewalla/api/` own:
 
 - cryptography
 - signing
@@ -179,7 +179,7 @@ Rules:
 
 ### Manager layer
 
-Manager modules under `custom_components/firewalla_local/managers/` own:
+Manager modules under `custom_components/local_firewalla/managers/` own:
 
 - rule-template matching
 - rule resolution
@@ -207,7 +207,7 @@ Rules:
 
 ### Helpers
 
-Helper modules under `custom_components/firewalla_local/helpers/` own shared Home Assistant-aware support code.
+Helper modules under `custom_components/local_firewalla/helpers/` own shared Home Assistant-aware support code.
 
 Rules:
 
@@ -218,7 +218,7 @@ Rules:
 
 ### Utils
 
-Utility modules under `custom_components/firewalla_local/utils/` own pure reusable functions.
+Utility modules under `custom_components/local_firewalla/utils/` own pure reusable functions.
 
 Rules:
 
@@ -249,7 +249,7 @@ Rules:
 
 ## Async and event loop rules
 
-- all network requests in `custom_components/firewalla_local/api/` must use `aiohttp`
+- all network requests in `custom_components/local_firewalla/api/` must use `aiohttp`
 - the `requests` library is forbidden
 - do not perform blocking I/O in the Home Assistant event loop
 - CPU-bound cryptographic work must be offloaded with `hass.async_add_executor_job()` when called from async Home Assistant code
@@ -378,7 +378,7 @@ wrong.
 
 ### Shared entity base
 
-- `custom_components/firewalla_local/entity.py` is part of the expected core runtime layout for the first multi-platform buildout
+- `custom_components/local_firewalla/entity.py` is part of the expected core runtime layout for the first multi-platform buildout
 - use `entity.py` as the shared base for common availability, typed coordinator access, typed manager access, `DeviceInfo`, identity behavior, and shared metadata patterns
 - the shared base entity should centralize coordinator-availability handling and any common typed accessors instead of repeating those patterns across platform files
 - entity base helpers must stay focused on shared entity behavior and must not become a business-logic layer
@@ -511,7 +511,7 @@ Run these commands for relevant changes:
 
 - `python -m ruff check .`
 - `python -m ruff format .`
-- `python -m mypy custom_components/firewalla_local`
+- `python -m mypy custom_components/local_firewalla`
 - `python -m pytest tests/ -v`
 
 Documentation and translations must be updated when behavior changes require them.

@@ -15,20 +15,20 @@ This repository is a standalone Home Assistant custom integration for Firewalla.
 - `docs/ARCHITECTURE.md`
 - `docs/DEVELOPMENT_STANDARDS.md`
 - `pyproject.toml`
-- `custom_components/firewalla_local/manifest.json`
-- `custom_components/firewalla_local/config_flow.py`
-- `custom_components/firewalla_local/coordinator.py`
-- `custom_components/firewalla_local/api/`
-- `custom_components/firewalla_local/quality_scale.yaml`
+- `custom_components/local_firewalla/manifest.json`
+- `custom_components/local_firewalla/config_flow.py`
+- `custom_components/local_firewalla/coordinator.py`
+- `custom_components/local_firewalla/api/`
+- `custom_components/local_firewalla/quality_scale.yaml`
 - `tests/conftest.py`
 
 ## Source map
 
-- Integration code: `custom_components/firewalla_local/`
-- Tests: `tests/components/firewalla_local/`
+- Integration code: `custom_components/local_firewalla/`
+- Tests: `tests/components/local_firewalla/`
 - Shared pytest setup: `tests/conftest.py`
-- Translations: `custom_components/firewalla_local/translations/en.json`
-- Quality tracking: `custom_components/firewalla_local/quality_scale.yaml`
+- Translations: `custom_components/local_firewalla/translations/en.json`
+- Quality tracking: `custom_components/local_firewalla/quality_scale.yaml`
 - Plans: `plans/in-process/`
 
 ## Implementation rules
@@ -47,7 +47,7 @@ Run these in this repository unless the task clearly does not affect code:
 ```bash
 python -m ruff check .
 python -m ruff format .
-python -m mypy custom_components/firewalla_local
+python -m mypy custom_components/local_firewalla
 python -m pytest tests/ -v
 ```
 

@@ -562,7 +562,7 @@ restored.
   (`diagnostics.py`, the `api/auth.py` cloud groups) are recorded so they are not
   re-investigated. A phase is not complete while any row's step is unfinished.
 - **Per phase:** `python -m ruff check .`, `python -m ruff format .`,
-  `python -m mypy custom_components/firewalla_local`, `python -m pytest tests/ -v`.
+  `python -m mypy custom_components/local_firewalla`, `python -m pytest tests/ -v`.
 - **Phase 1 is complete and was the highest-risk phase.** It changed a published
   shape that entities and services read. The full suite was green before Phase 2
   started, and no test outside the predicted set failed — which is the evidence that

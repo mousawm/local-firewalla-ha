@@ -20,7 +20,7 @@ Usage::
 
     python -m utils.analyze_capture_wide <pcap> [--client-ip <ip>] [--sni-only]
 
-The box key is read from the working ``firewalla_local`` config entry, so no
+The box key is read from the working ``local_firewalla`` config entry, so no
 re-pairing is needed. See ``docs/REVERSE_ENGINEERING_WORKFLOW.md``.
 """
 
@@ -85,7 +85,7 @@ def decode_sse(blob: bytes, key: str) -> list[tuple[str, dict[str, object] | Non
     ``{"compressed": 1, "payload": "<base64 zlib>"}``, so a second base64 and
     zlib pass is required to reach the real payload.
     """
-    from custom_components.firewalla_local.api import crypto
+    from custom_components.local_firewalla.api import crypto
 
     events: list[tuple[str, dict[str, object] | None]] = []
     for block in dechunk(blob).split(b"\n\n"):

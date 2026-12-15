@@ -8,9 +8,9 @@
 - Primary outcome: Create durable `docs/ARCHITECTURE.md` and `docs/DEVELOPMENT_STANDARDS.md` documents that define a minimal, typed, constants-first, localization-ready foundation for this repository.
 - Why now: The scaffold is intentionally small, but implementation work should not proceed without a documented architecture boundary and coding standards baseline.
 - Strategic context confirmed during research:
-  - the GitHub repository name is `firewalla-local-ha`
-  - the Home Assistant UI name is `Firewalla Local`
-  - the target internal domain is `firewalla_local`
+  - the GitHub repository name is `local-firewalla-ha`
+  - the Home Assistant UI name is `Local Firewalla`
+  - the target internal domain is `local_firewalla`
   - first-time pairing uses QR data to negotiate a local-only ETP token exchange over LAN
   - local box communication uses standard signed HTTP REST requests on port `8833`
   - local rule polling endpoints are verified enough to plan coordinator-backed rule synchronization
@@ -65,10 +65,10 @@ Goal: Define what the first architecture and standards docs must cover, what the
   - `docs/DEVELOPMENT_STANDARDS.md`
 - [x] Document a terminology contract for this repo so future docs clearly distinguish Home Assistant entities from integration data, runtime objects, and configuration data.
 - [x] Resolve the naming decision that affects future documentation and architecture language:
-  - GitHub repo: `firewalla-local-ha`
-  - Home Assistant UI name: `Firewalla Local`
-  - target internal domain and package path: `firewalla_local`
-  - pure internal API boundary lives under `custom_components/firewalla_local/api/`
+  - GitHub repo: `local-firewalla-ha`
+  - Home Assistant UI name: `Local Firewalla`
+  - target internal domain and package path: `local_firewalla`
+  - pure internal API boundary lives under `custom_components/local_firewalla/api/`
 - [x] Decide the initial architecture posture in `docs/ARCHITECTURE.md`: coordinator-centered Home Assistant wiring, backed by a mandatory pure `api/` submodule inside the integration package for crypto, signing, and HTTP session logic.
 - [x] Capture the verified protocol baseline in the architecture notes:
   - first-time pairing uses QR data to negotiate a local-only ETP token exchange
@@ -158,12 +158,12 @@ Goal: Make the new docs part of the repo’s working contract and leave a clean 
 
 ## Runtime buildout handoff
 
-The next strategist initiative should create the runtime architecture buildout plan for the Firewalla Local integration.
+The next strategist initiative should create the runtime architecture buildout plan for the Local Firewalla integration.
 
 That plan should cover:
 
-- migration from `firewalla` scaffold paths to the target `firewalla_local` package layout
-- design of the pure `custom_components/firewalla_local/api/` submodule
+- migration from `firewalla` scaffold paths to the target `local_firewalla` package layout
+- design of the pure `custom_components/local_firewalla/api/` submodule
 - config flow, options flow, and reauthentication flow behavior
 - local pairing and key-generation execution boundaries
 - coordinator data model and entity exposure rules for rule-backed entities
@@ -190,7 +190,7 @@ That plan should cover:
 - If any code-adjacent guidance files are updated, confirm the referenced repo validation commands remain accurate:
   - `python -m ruff check .`
   - `python -m ruff format .`
-  - `python -m mypy custom_components/firewalla_local`
+  - `python -m mypy custom_components/local_firewalla`
   - `python -m pytest tests/ -v`
 
 ## References

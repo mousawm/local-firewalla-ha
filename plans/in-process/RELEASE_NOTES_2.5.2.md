@@ -1,12 +1,12 @@
-# Firewalla Local 2.5.2
+# Local Firewalla 2.5.2
 
 ## Summary
 
 2.5.2 adds one service and its assistant tool, and closes the review findings on
 the HACS submission. Upgrading needs no config entry change and no repairing.
 
-- **New `firewalla_local.get_live_throughput`** and the
-  `firewalla_local__get_live_throughput` assistant tool: per-host and
+- **New `local_firewalla.get_live_throughput`** and the
+  `local_firewalla__get_live_throughput` assistant tool: per-host and
   per-interface bandwidth as it is right now, which no existing report could
   answer.
 - **Diagnostics are redacted by shape**, so a report can be pasted into a public

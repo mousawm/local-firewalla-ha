@@ -1,0 +1,1004 @@
+/*
+ * Local Firewalla HA - sidebar panel.
+ *
+ * A Home Assistant panel laid out like the Firewalla app: a left menu, device /
+ * group / user lists, and target pages with the app's round block tiles, the
+ * "Block For ..." sheet and the protection toggles. It talks to Home Assistant
+ * only through the integration's websocket commands.
+ *
+ * No build step: plain custom elements, so the file is served as is.
+ */
+
+const DOMAIN = "local_firewalla";
+const POLL_MS = 15000;
+
+const KIND_LABEL = {
+  box: "Box",
+  network: "Network",
+  group: "Group",
+  user: "User",
+  device: "Device",
+};
+
+const APP_ICONS = {
+  amazon_prime: "mdi:filmstrip-box",
+  discord: "mdi:forum",
+  disney: "mdi:movie-star-outline",
+  facebook: "mdi:facebook",
+  fortnite: "mdi:gamepad-variant",
+  instagram: "mdi:instagram",
+  minecraft: "mdi:minecraft",
+  netflix: "mdi:netflix",
+  pinterest: "mdi:pinterest",
+  reddit: "mdi:reddit",
+  roblox: "mdi:gamepad-square",
+  snapchat: "mdi:snapchat",
+  spotify: "mdi:spotify",
+  steam: "mdi:steam",
+  telegram: "mdi:send",
+  tiktok: "mdi:music-note",
+  twitch: "mdi:twitch",
+  twitter: "mdi:twitter",
+  whatsapp: "mdi:whatsapp",
+  youtube: "mdi:youtube",
+};
+
+const DEVICE_ICONS = {
+  phone: "mdi:cellphone",
+  tablet: "mdi:tablet",
+  computer: "mdi:laptop",
+  desktop: "mdi:desktop-tower-monitor",
+  tv: "mdi:television",
+  camera: "mdi:cctv",
+  printer: "mdi:printer",
+  speaker: "mdi:speaker",
+  server: "mdi:server",
+  nas: "mdi:nas",
+  router: "mdi:router-wireless",
+  game: "mdi:controller",
+  watch: "mdi:watch",
+};
+
+const STYLE = `
+  :host {
+    --fw-bg: #000;
+    --fw-panel: #0c0c0e;
+    --fw-card: #1c1c1e;
+    --fw-card-2: #26262a;
+    --fw-line: #2c2c30;
+    --fw-text: #f5f5f7;
+    --fw-dim: #9a9aa0;
+    --fw-blue: #1f7cf6;
+    --fw-blue-soft: rgba(31, 124, 246, 0.16);
+    --fw-red: #e5484d;
+    --fw-green: #30c463;
+    --fw-orange: #ff9f0a;
+    --fw-circle: #3a3a3e;
+    --fw-radius: 16px;
+    display: block;
+    height: 100%;
+    background: var(--fw-bg);
+    color: var(--fw-text);
+    font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; }
+  .shell { display: flex; height: 100%; }
+
+  /* ---- left menu (the app's drawer) ---- */
+  nav {
+    width: 260px; flex: none; background: var(--fw-bg);
+    padding: 12px 8px 24px; overflow-y: auto;
+  }
+  .brand { display: flex; align-items: center; gap: 14px; padding: 10px 16px 18px; }
+  .brand ha-icon { color: var(--fw-text); --mdc-icon-size: 28px; }
+  .brand .name { font-weight: 600; font-size: 18px; }
+  .nav-section { color: var(--fw-dim); font-size: 14px; padding: 18px 26px 8px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 22px; width: 100%;
+    border: 0; background: none; padding: 13px 22px; border-radius: 26px;
+    cursor: pointer; text-align: left; font-size: 16px;
+  }
+  .nav-item ha-icon { --mdc-icon-size: 24px; color: var(--fw-text); }
+  .nav-item:hover { background: #121216; }
+  .nav-item.active { background: #0e1a30; color: var(--fw-blue); font-weight: 600; }
+  .nav-item.active ha-icon { color: var(--fw-blue); }
+
+  /* ---- main column ---- */
+  main { flex: 1; min-width: 0; overflow-y: auto; background: var(--fw-bg); }
+  .topbar {
+    position: sticky; top: 0; z-index: 3; display: grid;
+    grid-template-columns: 56px 1fr 56px; align-items: center;
+    height: 64px; padding: 0 8px; background: rgba(0,0,0,0.92);
+    backdrop-filter: blur(8px);
+  }
+  .topbar h1 { margin: 0; text-align: center; font-size: 20px; font-weight: 600; }
+  .topbar .badge {
+    display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 8px;
+    background: var(--fw-red); font-size: 12px; font-weight: 600; vertical-align: 3px;
+  }
+  .icon-btn {
+    width: 44px; height: 44px; border-radius: 22px; border: 0; background: none;
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .icon-btn:hover { background: #17171b; }
+  .content { max-width: 720px; margin: 0 auto; padding: 4px 16px 48px; }
+
+  .card {
+    background: var(--fw-card); border-radius: var(--fw-radius);
+    margin: 0 0 16px; overflow: hidden;
+  }
+  .card-title {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 18px 20px 6px; color: var(--fw-dim); font-size: 15px;
+  }
+  .stats { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 18px 8px; }
+  .stat { padding: 0 16px; border-left: 1px solid var(--fw-line); }
+  .stat:first-child { border-left: 0; }
+  .stat .label { color: var(--fw-dim); font-size: 15px; }
+  .stat .value { font-size: 26px; font-weight: 500; margin-top: 6px; }
+  .stat .value.green { color: var(--fw-green); }
+  .stat .value.red { color: var(--fw-red); }
+
+  /* ---- segmented tabs (Networks | Groups | Users | All) ---- */
+  .segments {
+    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+    background: var(--fw-card); border-radius: 12px; padding: 4px; margin: 0 0 16px;
+  }
+  .segments button {
+    border: 0; background: none; padding: 9px 6px; border-radius: 9px; cursor: pointer;
+    color: var(--fw-dim); font-size: 15px;
+  }
+  .segments button.on { background: var(--fw-card-2); color: var(--fw-text); font-weight: 600; }
+
+  .search {
+    display: flex; align-items: center; gap: 10px; background: var(--fw-card);
+    border-radius: 12px; padding: 10px 14px; margin: 0 0 16px;
+  }
+  .search input {
+    flex: 1; background: none; border: 0; outline: 0; color: var(--fw-text); font-size: 16px;
+  }
+
+  /* ---- list rows ---- */
+  .row {
+    display: flex; align-items: center; gap: 16px; width: 100%; border: 0;
+    background: none; padding: 14px 20px; cursor: pointer; text-align: left;
+    border-top: 1px solid var(--fw-line);
+  }
+  .card > .row:first-child, .card > .card-title + .row { border-top: 0; }
+  .row:hover { background: #222226; }
+  .row .ico {
+    width: 40px; height: 40px; border-radius: 20px; background: var(--fw-card-2);
+    display: grid; place-items: center; flex: none;
+  }
+  .row .ico ha-icon { --mdc-icon-size: 22px; }
+  .row .main { flex: 1; min-width: 0; }
+  .row .title { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .sub { color: var(--fw-dim); font-size: 14px; margin-top: 3px; }
+  .row .sub .on { color: var(--fw-green); }
+  .row .side { color: var(--fw-dim); font-size: 14px; text-align: right; }
+  .row .chev { color: var(--fw-dim); --mdc-icon-size: 22px; }
+  .pill {
+    display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px;
+    background: var(--fw-blue-soft); color: var(--fw-blue); margin-left: 6px;
+  }
+  .pill.red { background: rgba(229,72,77,0.16); color: var(--fw-red); }
+
+  /* ---- the round tiles ---- */
+  .tiles {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 6px;
+    padding: 20px 8px 22px;
+  }
+  .tile {
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    border: 0; background: none; cursor: pointer; padding: 0; position: relative;
+  }
+  .circle {
+    width: 64px; height: 64px; border-radius: 50%; background: var(--fw-circle);
+    display: grid; place-items: center; transition: background 0.15s, transform 0.1s;
+  }
+  .circle ha-icon { --mdc-icon-size: 30px; color: #fff; }
+  .tile:active .circle { transform: scale(0.94); }
+  .tile.on .circle { background: var(--fw-blue); }
+  .tile.timed .circle { background: var(--fw-orange); }
+  .tile.inherited .circle { background: #23407a; }
+  .tile .t-label { font-size: 14px; font-weight: 600; text-align: center; line-height: 1.15; }
+  .tile .t-state { font-size: 13px; color: #d6d6da; margin-top: -4px; }
+  .tile .beta {
+    position: absolute; top: -6px; left: 50%; margin-left: 6px; background: var(--fw-red);
+    color: #fff; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 8px;
+  }
+  .more-btn {
+    width: 100%; border: 0; background: none; padding: 12px; color: var(--fw-blue);
+    cursor: pointer; border-top: 1px solid var(--fw-line); font-size: 15px;
+  }
+
+  /* ---- switch rows ---- */
+  .switch-row {
+    display: flex; align-items: center; gap: 14px; padding: 14px 20px;
+    border-top: 1px solid var(--fw-line);
+  }
+  .switch-row:first-child { border-top: 0; }
+  .switch-row ha-icon { color: var(--fw-blue); --mdc-icon-size: 26px; }
+  .switch-row .main { flex: 1; }
+  .switch-row .title { font-size: 17px; }
+  .switch-row .sub { color: var(--fw-dim); font-size: 13px; margin-top: 3px; line-height: 1.35; }
+  .toggle {
+    width: 52px; height: 32px; border-radius: 16px; background: #3a3a3e; border: 0;
+    position: relative; cursor: pointer; flex: none; transition: background 0.15s;
+  }
+  .toggle::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px;
+    border-radius: 50%; background: #e9e9ec; transition: left 0.15s;
+  }
+  .toggle.on { background: var(--fw-blue); }
+  .toggle.on::after { left: 23px; }
+  .kv { display: flex; justify-content: space-between; gap: 12px; padding: 14px 20px;
+        border-top: 1px solid var(--fw-line); font-size: 16px; }
+  .kv:first-child { border-top: 0; }
+  .kv .k { color: var(--fw-text); }
+  .kv .v { color: var(--fw-dim); text-align: right; word-break: break-all; }
+
+  .note { color: var(--fw-dim); font-size: 13px; padding: 0 6px 16px; line-height: 1.4; }
+  .empty { color: var(--fw-dim); text-align: center; padding: 28px 16px; }
+
+  /* ---- events ---- */
+  .event { display: flex; gap: 14px; padding: 14px 20px; border-top: 1px solid var(--fw-line); }
+  .event:first-child { border-top: 0; }
+  .event ha-icon { color: var(--fw-orange); --mdc-icon-size: 22px; margin-top: 2px; }
+  .event .title { font-size: 16px; font-weight: 600; }
+  .event .sub { color: var(--fw-dim); font-size: 14px; margin-top: 3px; }
+
+  /* ---- bottom sheet (the "Block For ..." dialog) ---- */
+  .scrim {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 10;
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  .sheet {
+    width: min(560px, 100%); background: var(--fw-card); border-radius: 18px;
+    overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,0.6);
+  }
+  .sheet-head {
+    display: flex; align-items: flex-start; gap: 16px; padding: 22px 22px 20px;
+    background: var(--fw-card-2);
+  }
+  .sheet-head ha-icon.lead { color: var(--fw-blue); --mdc-icon-size: 30px; }
+  .sheet-head .main { flex: 1; }
+  .sheet-head .title { font-size: 19px; font-weight: 600; }
+  .sheet-head .sub { margin-top: 6px; font-size: 15px; color: #d6d6da; }
+  .sheet-body { padding: 18px 14px 22px; display: flex; flex-direction: column; gap: 14px; }
+  .group-btns { background: var(--fw-card-2); border-radius: 12px; overflow: hidden; }
+  .sheet-btn {
+    display: block; width: 100%; border: 0; background: none; cursor: pointer;
+    padding: 17px; color: var(--fw-blue); font-size: 18px; font-weight: 600;
+    border-top: 1px solid var(--fw-line);
+  }
+  .group-btns .sheet-btn:first-child { border-top: 0; }
+  .sheet-btn.solo { background: var(--fw-card-2); border-radius: 12px; border-top: 0; }
+  .sheet-btn.red { color: var(--fw-red); }
+  .sheet-btn:hover { background: #303036; }
+  .picker { display: flex; flex-direction: column; gap: 12px; padding: 4px 6px; }
+  .picker label { color: var(--fw-dim); font-size: 14px; }
+  .picker input, .picker select {
+    background: var(--fw-card-2); color: var(--fw-text); border: 1px solid var(--fw-line);
+    border-radius: 10px; padding: 12px; font-size: 16px; color-scheme: dark;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    border: 1px solid var(--fw-line); background: var(--fw-card-2); border-radius: 18px;
+    padding: 8px 14px; cursor: pointer; font-size: 14px;
+  }
+  .chip.on { border-color: var(--fw-blue); color: var(--fw-blue); }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    background: #2c2c30; color: var(--fw-text); padding: 12px 18px; border-radius: 12px;
+    z-index: 20; box-shadow: 0 6px 20px rgba(0,0,0,0.5); font-size: 15px;
+    max-width: calc(100% - 32px);
+  }
+  .toast.err { background: #4a1416; }
+  .busy { opacity: 0.55; pointer-events: none; }
+
+  @media (max-width: 860px) {
+    nav { display: none; }
+    .tiles { gap: 16px 2px; }
+    .circle { width: 58px; height: 58px; }
+  }
+`;
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[c]);
+}
+
+function timeLeft(ts) {
+  if (!ts) return "";
+  const secs = Math.max(0, Math.round(ts - Date.now() / 1000));
+  if (secs < 60) return "<1m";
+  const m = Math.floor(secs / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ${m % 60}m`;
+  return `${Math.floor(h / 24)}d`;
+}
+
+function clock(ts) {
+  if (!ts) return "";
+  const d = new Date(ts * 1000);
+  const today = new Date();
+  const sameDay = d.toDateString() === today.toDateString();
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return sameDay ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${t}`;
+}
+
+function ago(ts) {
+  if (!ts) return "";
+  const secs = Math.round(Date.now() / 1000 - ts);
+  if (secs < 90) return "just now";
+  const m = Math.round(secs / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h}h ago`;
+  return `${Math.round(h / 24)}d ago`;
+}
+
+function deviceIcon(type) {
+  const t = String(type || "").toLowerCase();
+  for (const [key, icon] of Object.entries(DEVICE_ICONS)) {
+    if (t.includes(key)) return icon;
+  }
+  return "mdi:devices";
+}
+
+class LocalFirewallaPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._state = null;
+    this._boxIndex = 0;
+    this._view = { page: "home" };
+    this._history = [];
+    this._segment = "groups";
+    this._query = "";
+    this._sheet = null;
+    this._toast = null;
+    this._busy = false;
+    this._showMore = false;
+    this._timer = null;
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (first) this._load();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  set narrow(value) {
+    this._narrow = value;
+    if (this._state) this._render();
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => {
+      if (!document.hidden && !this._sheet && !this.shadowRoot.activeElement) this._load(true);
+    }, POLL_MS);
+    if (this._hass) this._load();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+  }
+
+  // ---- data -------------------------------------------------------------
+
+  async _load(quiet = false) {
+    if (!this._hass) return;
+    try {
+      this._state = await this._hass.callWS({ type: `${DOMAIN}/controls/state` });
+      this._error = null;
+    } catch (err) {
+      this._error = err?.message || String(err);
+    }
+    if (!quiet || !this._sheet) this._render();
+  }
+
+  get _box() {
+    const boxes = this._state?.boxes || [];
+    return boxes[Math.min(this._boxIndex, boxes.length - 1)] || null;
+  }
+
+  _target(key) {
+    return this._box?.targets.find((t) => t.key === key) || null;
+  }
+
+  async _call(payload, okText) {
+    this._busy = true;
+    this._render();
+    try {
+      await this._hass.callWS({ entry_id: this._box.entry_id, ...payload });
+      this._flash(okText);
+      await this._load(true);
+    } catch (err) {
+      this._flash(err?.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _flash(text, isError = false) {
+    this._toast = { text, isError };
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => {
+      this._toast = null;
+      this._render();
+    }, 3200);
+  }
+
+  // ---- navigation ---------------------------------------------------------
+
+  _go(view) {
+    this._history.push(this._view);
+    this._view = view;
+    this._showMore = false;
+    this._render();
+    this.shadowRoot.querySelector("main")?.scrollTo(0, 0);
+  }
+
+  _back() {
+    this._view = this._history.pop() || { page: "home" };
+    this._render();
+  }
+
+  _home(page) {
+    this._history = [];
+    this._view = { page };
+    this._render();
+  }
+
+  // ---- rendering ----------------------------------------------------------
+
+  _render() {
+    const root = this.shadowRoot;
+    const box = this._box;
+    let body;
+    let title = "Firewalla";
+    let back = false;
+
+    if (this._error && !box) {
+      body = `<div class="card"><div class="empty">Could not load Firewalla data: ${esc(this._error)}</div></div>`;
+    } else if (!this._state) {
+      body = `<div class="empty">Loading…</div>`;
+    } else if (!box) {
+      body = `<div class="card"><div class="empty">No Firewalla box is set up. Add the Local Firewalla HA integration first.</div></div>`;
+    } else {
+      const v = this._view;
+      if (v.page === "target") {
+        const t = this._target(v.key);
+        title = t ? t.name : "Not found";
+        back = true;
+        body = t ? this._targetPage(t) : `<div class="empty">This item is not on the box any more.</div>`;
+      } else if (v.page === "devices") {
+        title = "Devices";
+        body = this._devicesPage();
+      } else if (v.page === "alarms") {
+        title = "Alarms";
+        body = this._alarmsPage();
+      } else if (v.page === "box") {
+        title = "Protect";
+        body = this._targetPage(box.targets.find((t) => t.kind === "box"));
+      } else {
+        body = this._homePage();
+      }
+    }
+
+    const nav = (page, icon, label) => `
+      <button class="nav-item ${this._view.page === page || (page === "devices" && this._view.page === "target") ? "active" : ""}" data-nav="${page}">
+        <ha-icon icon="${icon}"></ha-icon><span>${label}</span>
+      </button>`;
+
+    root.innerHTML = `
+      <style>${STYLE}</style>
+      <div class="shell">
+        <nav>
+          <div class="brand"><ha-icon icon="mdi:wall-fire"></ha-icon><span class="name">${esc(box?.title || "Firewalla")}</span></div>
+          ${nav("home", "mdi:home", "Home")}
+          ${nav("devices", "mdi:devices", "Devices")}
+          ${nav("alarms", "mdi:bell", "Alarms")}
+          <div class="nav-section">Features</div>
+          ${nav("box", "mdi:shield-half-full", "Protect")}
+        </nav>
+        <main class="${this._busy ? "busy" : ""}">
+          <div class="topbar">
+            ${back
+              ? `<button class="icon-btn" data-act="back" title="Back"><ha-icon icon="mdi:chevron-left"></ha-icon></button>`
+              : `<button class="icon-btn" data-act="menu" title="Menu"><ha-icon icon="mdi:menu"></ha-icon></button>`}
+            <h1>${esc(title)}${this._view.page === "home" ? '<span class="badge">Local</span>' : ""}</h1>
+            <button class="icon-btn" data-act="refresh" title="Refresh"><ha-icon icon="mdi:refresh"></ha-icon></button>
+          </div>
+          ${this._narrow ? this._mobileTabs() : ""}
+          <div class="content">${body}</div>
+        </main>
+      </div>
+      ${this._sheet ? this._sheetHtml() : ""}
+      ${this._toast ? `<div class="toast ${this._toast.isError ? "err" : ""}">${esc(this._toast.text)}</div>` : ""}
+    `;
+    this._bind();
+  }
+
+  _mobileTabs() {
+    const tab = (page, label) =>
+      `<button class="${this._view.page === page ? "on" : ""}" data-nav="${page}">${label}</button>`;
+    return `<div class="content" style="padding-bottom:0"><div class="segments">
+      ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("box", "Protect")}
+    </div></div>`;
+  }
+
+  _homePage() {
+    const box = this._box;
+    const s = box.summary;
+    const boxTarget = box.targets.find((t) => t.kind === "box");
+    const blockedNow = box.targets.filter(
+      (t) => t.kind !== "box" && (Object.values(t.tiles).some((x) => x.blocked && !x.inherited) ||
+        Object.values(t.apps).some((x) => x.blocked && !x.inherited)),
+    );
+    const alarms = (box.alarms || []).slice(0, 4);
+    return `
+      <div class="card">
+        <div class="stats">
+          <div class="stat"><div class="label">Devices</div><div class="value">${s.devices}</div></div>
+          <div class="stat"><div class="label">Online</div><div class="value green">${s.online}</div></div>
+          <div class="stat"><div class="label">Alarms</div><div class="value ${s.active_alarms ? "red" : ""}">${s.active_alarms}</div></div>
+          <div class="stat"><div class="label">Rules</div><div class="value">${s.rules}</div></div>
+        </div>
+      </div>
+
+      ${boxTarget ? `
+      <div class="card">
+        <div class="card-title"><span>Network-wide protection</span></div>
+        ${this._toggleCircles(boxTarget)}
+      </div>` : ""}
+
+      <div class="card">
+        <div class="card-title"><span>Blocked right now</span></div>
+        ${blockedNow.length ? blockedNow.map((t) => this._blockedRow(t)).join("") :
+          `<div class="empty">Nothing is blocked. Open a device, group or user to block something.</div>`}
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Latest alarms</span>
+          <button class="icon-btn" data-nav="alarms" title="All alarms"><ha-icon icon="mdi:chevron-right"></ha-icon></button>
+        </div>
+        ${alarms.length ? alarms.map((a) => this._alarmRow(a)).join("") : `<div class="empty">No alarms.</div>`}
+      </div>
+      <div class="note">Updated ${esc(ago(box.updated_at))}. Changes go straight to your box over the local network.</div>
+    `;
+  }
+
+  _blockedRow(t) {
+    const cat = this._state.catalog;
+    const tileLabel = Object.fromEntries(cat.tiles.map((x) => [x.key, x.label]));
+    const parts = [];
+    for (const [k, st] of Object.entries(t.tiles)) {
+      if (st.blocked && !st.inherited) parts.push(`${tileLabel[k] || k}${st.ends_at ? ` (${timeLeft(st.ends_at)})` : ""}`);
+    }
+    for (const [k, st] of Object.entries(t.apps)) {
+      if (st.blocked && !st.inherited) parts.push(`${this._box.apps[k] || k}${st.ends_at ? ` (${timeLeft(st.ends_at)})` : ""}`);
+    }
+    return `
+      <button class="row" data-open="${esc(t.key)}">
+        <div class="ico"><ha-icon icon="${this._kindIcon(t)}"></ha-icon></div>
+        <div class="main"><div class="title">${esc(t.name)}</div>
+          <div class="sub">${esc(parts.join(" · "))}</div></div>
+        <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon>
+      </button>`;
+  }
+
+  _kindIcon(t) {
+    if (t.kind === "device") return deviceIcon(t.device_type);
+    if (t.kind === "group") return "mdi:folder-account-outline";
+    if (t.kind === "user") return "mdi:account";
+    if (t.kind === "network") return "mdi:lan";
+    return "mdi:wall-fire";
+  }
+
+  _devicesPage() {
+    const box = this._box;
+    const s = box.summary;
+    const seg = (key, label) =>
+      `<button class="${this._segment === key ? "on" : ""}" data-seg="${key}">${label}</button>`;
+    const kindMap = { networks: "network", groups: "group", users: "user", all: "device" };
+    const q = this._query.trim().toLowerCase();
+    const list = box.targets
+      .filter((t) => t.kind === kindMap[this._segment])
+      .filter((t) => !q || t.name.toLowerCase().includes(q) || (t.ip || "").includes(q) || (t.mac || "").toLowerCase().includes(q))
+      .sort((a, b) => (this._segment === "all" ? (b.online - a.online) : 0) || a.name.localeCompare(b.name));
+    return `
+      <div class="card"><div class="stats">
+        <div class="stat"><div class="label">Local Devices</div><div class="value">${s.devices}</div></div>
+        <div class="stat"><div class="label">Online</div><div class="value">${s.online}</div></div>
+        <div class="stat"><div class="label">Offline</div><div class="value">${s.offline}</div></div>
+      </div></div>
+      <div class="segments">${seg("networks", "Networks")}${seg("groups", "Groups")}${seg("users", "Users")}${seg("all", "All")}</div>
+      <div class="search"><ha-icon icon="mdi:magnify"></ha-icon>
+        <input id="q" placeholder="Search name, IP or MAC" value="${esc(this._query)}"></div>
+      <div class="card">
+        ${list.length ? list.map((t) => this._listRow(t)).join("") : `<div class="empty">Nothing here.</div>`}
+      </div>`;
+  }
+
+  _listRow(t) {
+    const blocked = Object.values(t.tiles).filter((x) => x.blocked).length +
+      Object.values(t.apps).filter((x) => x.blocked).length;
+    let sub;
+    if (t.kind === "device") {
+      const status = t.online ? `<span class="on">Online</span>` : `Offline${t.last_active_at ? ` · ${esc(ago(t.last_active_at))}` : ""}`;
+      sub = `${esc(t.ip || t.mac || "")} · ${status}`;
+    } else {
+      const n = t.member_count || 0;
+      sub = `${n} Device${n === 1 ? "" : "s"}`;
+    }
+    const side = t.kind === "device" && t.groups.length ? esc(t.groups[0]) : "";
+    return `
+      <button class="row" data-open="${esc(t.key)}">
+        <div class="ico"><ha-icon icon="${this._kindIcon(t)}"></ha-icon></div>
+        <div class="main"><div class="title">${esc(t.name)}${blocked ? `<span class="pill red">${blocked} blocked</span>` : ""}${t.toggles.emergency_access ? '<span class="pill">Emergency</span>' : ""}</div>
+          <div class="sub">${sub}</div></div>
+        <div class="side">${side}</div>
+        <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon>
+      </button>`;
+  }
+
+  _targetPage(t) {
+    if (!t) return `<div class="empty">Not available.</div>`;
+    const cat = this._state.catalog;
+    const tiles = cat.tiles.filter((x) => x.key in t.tiles);
+    const primary = tiles.filter((x) => x.primary);
+    const extra = tiles.filter((x) => !x.primary);
+    const shown = this._showMore ? tiles : primary;
+    const appIds = Object.keys(t.apps);
+    const blockedApps = appIds.filter((a) => t.apps[a].blocked);
+    const appOrder = [...blockedApps, ...appIds.filter((a) => !t.apps[a].blocked)];
+    const appsShown = this._showMore ? appOrder : appOrder.slice(0, 8);
+
+    const header = t.kind === "box" ? "" : `
+      <div class="card"><div class="stats">
+        ${t.kind === "device"
+          ? `<div class="stat"><div class="label">Status</div><div class="value ${t.online ? "green" : ""}">${t.online ? "Online" : "Offline"}</div></div>
+             <div class="stat"><div class="label">Last seen</div><div class="value" style="font-size:20px">${esc(t.online ? "Now" : ago(t.last_active_at) || "—")}</div></div>`
+          : `<div class="stat"><div class="label">${KIND_LABEL[t.kind]}</div><div class="value">${t.member_count || 0}</div><div class="label">Devices</div></div>`}
+        <div class="stat"><div class="label">Blocked</div><div class="value ${blockedApps.length || Object.values(t.tiles).some((x) => x.blocked) ? "red" : ""}">${Object.values(t.tiles).filter((x) => x.blocked).length + blockedApps.length}</div></div>
+      </div></div>`;
+
+    const timerKey = t.timer || "always";
+    const timerLabel = (cat.timers.find((x) => x.key === timerKey) || {}).label || "Always";
+
+    return `
+      ${header}
+      <div class="card">
+        <div class="card-title"><span>Apps</span></div>
+        <div class="tiles">${appsShown.map((id) => this._appTile(t, id)).join("")}</div>
+        ${appOrder.length > 8 ? `<button class="more-btn" data-act="more">${this._showMore ? "Show less" : `More apps (${appOrder.length - 8})`}</button>` : ""}
+      </div>
+
+      <div class="card">
+        <div class="tiles">${shown.map((x) => this._blockTile(t, x)).join("")}</div>
+        ${extra.length ? `<button class="more-btn" data-act="more">${this._showMore ? "Show less" : "More"}</button>` : ""}
+      </div>
+
+      <div class="card">
+        ${this._toggleCircles(t)}
+        ${this._switchRows(t)}
+      </div>
+
+      ${t.kind === "device" ? `
+      <div class="card">
+        <div class="kv"><span class="k">IP Address</span><span class="v">${esc(t.ip || "—")}</span></div>
+        <div class="kv"><span class="k">MAC Address</span><span class="v">${esc(t.mac || "—")}</span></div>
+        <div class="kv"><span class="k">Device Type</span><span class="v">${esc(t.device_type || "—")}</span></div>
+        <div class="kv"><span class="k">Groups</span><span class="v">${esc(t.groups.join(", ") || "—")}</span></div>
+      </div>` : ""}
+      <div class="note">Home Assistant's "Block timer" for ${esc(t.name)} is <b>${esc(timerLabel)}</b>; it decides how long a block switched on from an automation lasts. Tiles on this page ask each time.</div>
+    `;
+  }
+
+  _appTile(t, id) {
+    const st = t.apps[id];
+    const label = this._box.apps[id] || id;
+    return this._tileHtml({
+      cls: this._tileClass(st),
+      icon: APP_ICONS[id] || "mdi:application-outline",
+      label,
+      state: this._stateText(st),
+      data: `data-block="app:${esc(id)}" data-target="${esc(t.key)}"`,
+    });
+  }
+
+  _blockTile(t, tile) {
+    const st = t.tiles[tile.key];
+    return this._tileHtml({
+      cls: this._tileClass(st),
+      icon: tile.icon,
+      label: tile.label,
+      state: this._stateText(st),
+      data: `data-block="${esc(tile.key)}" data-target="${esc(t.key)}"`,
+    });
+  }
+
+  _tileClass(st) {
+    if (!st?.blocked) return "";
+    if (st.inherited) return "on inherited";
+    return st.ends_at ? "on timed" : "on";
+  }
+
+  _stateText(st) {
+    if (!st?.blocked) return "Block Off";
+    if (st.inherited) return "Group On";
+    if (st.ends_at) return `${timeLeft(st.ends_at)} left`;
+    return "Block On";
+  }
+
+  _tileHtml({ cls, icon, label, state, data }) {
+    return `
+      <button class="tile ${cls}" ${data}>
+        <div class="circle"><ha-icon icon="${icon}"></ha-icon></div>
+        <div class="t-label">${esc(label)}</div>
+        <div class="t-state">${esc(state)}</div>
+      </button>`;
+  }
+
+  _toggleCircles(t) {
+    const circleKeys = ["ad_block", "safe_search", "family_protect", "dns_over_https", "unbound"];
+    const toggles = this._state.catalog.toggles.filter(
+      (x) => circleKeys.includes(x.key) && x.key in t.toggles,
+    );
+    if (!toggles.length) return "";
+    return `<div class="tiles">${toggles.map((x) => `
+      <button class="tile ${t.toggles[x.key] ? "on" : ""}" data-toggle="${x.key}" data-target="${esc(t.key)}" data-on="${t.toggles[x.key] ? 1 : 0}">
+        <div class="circle"><ha-icon icon="${x.icon}"></ha-icon></div>
+        <div class="t-label">${esc(x.label)}</div>
+        <div class="t-state">${t.toggles[x.key] ? "On" : "Off"}</div>
+      </button>`).join("")}</div>`;
+  }
+
+  _switchRows(t) {
+    const notes = {
+      emergency_access: "Suspends every rule and feature that blocks this device. You can pick how long.",
+      monitoring: "When off, Firewalla stops monitoring and protecting this device.",
+      vqlan: "Blocks all traffic from and to devices outside of this group.",
+      device_isolation: "Stops devices here from talking to each other.",
+      rules_active: "Turn off to pause every rule on the network for a while.",
+    };
+    const rowKeys = ["emergency_access", "monitoring", "vqlan", "device_isolation", "rules_active"];
+    return this._state.catalog.toggles
+      .filter((x) => rowKeys.includes(x.key) && x.key in t.toggles)
+      .map((x) => {
+        const on = t.toggles[x.key];
+        let sub = notes[x.key] || "";
+        if (x.key === "emergency_access" && on && t.emergency_until) sub = `On until ${clock(t.emergency_until)} (${timeLeft(t.emergency_until)} left)`;
+        return `
+        <div class="switch-row">
+          <ha-icon icon="${x.icon}"></ha-icon>
+          <div class="main"><div class="title">${esc(x.label)}</div><div class="sub">${esc(sub)}</div></div>
+          <button class="toggle ${on ? "on" : ""}" data-toggle="${x.key}" data-target="${esc(t.key)}" data-on="${on ? 1 : 0}" title="${esc(x.label)}"></button>
+        </div>`;
+      }).join("");
+  }
+
+  _alarmsPage() {
+    const alarms = this._box.alarms || [];
+    return `<div class="card">${alarms.length ? alarms.map((a) => this._alarmRow(a)).join("") : `<div class="empty">No alarms.</div>`}</div>`;
+  }
+
+  _alarmRow(a) {
+    const msg = a.message || `${a.type || "Alarm"}`;
+    const who = [a.device, a.remote].filter(Boolean).join(" → ");
+    return `
+      <div class="event">
+        <ha-icon icon="mdi:alert-circle-outline"></ha-icon>
+        <div class="main"><div class="title">${esc(msg)}</div>
+          <div class="sub">${esc(who)}${a.fired_at ? ` · ${esc(clock(a.fired_at))}` : ""}</div></div>
+      </div>`;
+  }
+
+  // ---- the block sheet -------------------------------------------------------
+
+  _openBlockSheet(targetKey, block) {
+    const t = this._target(targetKey);
+    if (!t) return;
+    const isApp = block.startsWith("app:");
+    const st = isApp ? t.apps[block.slice(4)] : t.tiles[block];
+    const tile = this._state.catalog.tiles.find((x) => x.key === block);
+    const label = isApp ? (this._box.apps[block.slice(4)] || block.slice(4)) : tile?.label;
+    const title = isApp ? label : block === "internet" ? "Internet" : `All ${label} Sites`;
+    this._sheet = { kind: "block", targetKey, block, st, title, icon: isApp ? (APP_ICONS[block.slice(4)] || "mdi:application-outline") : tile?.icon, mode: "menu" };
+    this._render();
+  }
+
+  _openToggleSheet(targetKey, toggle, on) {
+    const t = this._target(targetKey);
+    const x = this._state.catalog.toggles.find((y) => y.key === toggle);
+    const timed = (toggle === "emergency_access" && !on) || (toggle === "rules_active" && on);
+    if (!timed) {
+      this._call({ type: `${DOMAIN}/controls/toggle`, target: targetKey, toggle, on: !on }, `${x.label} ${on ? "off" : "on"}`);
+      return;
+    }
+    this._sheet = { kind: "toggle", targetKey, toggle, title: x.label, icon: x.icon, sub: t?.name, mode: "menu", turnOn: !on };
+    this._render();
+  }
+
+  _sheetHtml() {
+    const s = this._sheet;
+    let body;
+    if (s.kind === "toggle") {
+      const verb = s.toggle === "rules_active" ? "Pause rules" : "Turn on";
+      body = s.mode === "custom" ? this._customPicker(false) : `
+        <div class="group-btns">
+          <button class="sheet-btn" data-sheet-min="15">${verb} for 15 Minutes</button>
+          <button class="sheet-btn" data-sheet-min="60">${verb} for 1 Hour</button>
+          <button class="sheet-btn" data-sheet-mode="custom">${verb} for…</button>
+        </div>
+        <button class="sheet-btn solo red" data-sheet-min="0">${s.toggle === "rules_active" ? "Pause Until Turned Back On" : "Turn On Until Turned Off"}</button>`;
+    } else if (s.mode === "custom") {
+      body = this._customPicker(false);
+    } else if (s.mode === "until") {
+      body = this._customPicker(true);
+    } else if (s.st?.blocked && !s.st.inherited) {
+      body = `
+        <button class="sheet-btn solo" data-sheet-unblock="1">Unblock</button>
+        <div class="group-btns">
+          <button class="sheet-btn" data-sheet-min="30">Block For 30 Minutes Instead</button>
+          <button class="sheet-btn" data-sheet-min="60">Block For 1 Hour Instead</button>
+          <button class="sheet-btn" data-sheet-mode="custom">Block For…</button>
+        </div>
+        ${s.st.ends_at ? `<button class="sheet-btn solo red" data-sheet-min="0">Always Block</button>` : ""}`;
+    } else {
+      body = `
+        <div class="group-btns">
+          <button class="sheet-btn" data-sheet-min="30">Block For 30 Minutes</button>
+          <button class="sheet-btn" data-sheet-min="60">Block For 1 Hour</button>
+          <button class="sheet-btn" data-sheet-mode="custom">Block For…</button>
+        </div>
+        <button class="sheet-btn solo" data-sheet-mode="until">Block Until…</button>
+        <button class="sheet-btn solo red" data-sheet-min="0">Always Block</button>`;
+    }
+    const sub = s.kind === "toggle"
+      ? esc(s.sub || "")
+      : s.st?.blocked
+        ? (s.st.inherited ? "Blocked by a group" : s.st.ends_at ? `Blocked until ${esc(clock(s.st.ends_at))}` : "Block On")
+        : "Block Off";
+    return `
+      <div class="scrim" data-sheet-close="1">
+        <div class="sheet" data-sheet-stop="1">
+          <div class="sheet-head">
+            <ha-icon class="lead" icon="${s.icon || "mdi:shield"}"></ha-icon>
+            <div class="main"><div class="title">${esc(s.title)}</div><div class="sub">${sub}</div></div>
+            <button class="icon-btn" data-sheet-close="1" title="Close"><ha-icon icon="mdi:close"></ha-icon></button>
+          </div>
+          <div class="sheet-body">${body}</div>
+        </div>
+      </div>`;
+  }
+
+  _customPicker(until) {
+    if (until) {
+      const d = new Date(Date.now() + 3600 * 1000);
+      d.setSeconds(0, 0);
+      const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      return `
+        <div class="picker">
+          <label for="until">Block until</label>
+          <input id="until" type="datetime-local" value="${local}">
+          <button class="sheet-btn solo" data-sheet-until="1">Block</button>
+        </div>`;
+    }
+    const chips = [15, 45, 90, 120, 180, 240, 480, 720, 1440];
+    return `
+      <div class="picker">
+        <label>Pick a time</label>
+        <div class="chips">${chips.map((m) => `<button class="chip" data-chip="${m}">${m < 60 ? `${m} min` : `${m / 60} h`}</button>`).join("")}</div>
+        <label for="mins">Or minutes</label>
+        <input id="mins" type="number" min="1" max="43200" value="90">
+        <button class="sheet-btn solo" data-sheet-custom="1">Apply</button>
+      </div>`;
+  }
+
+  _applySheet(minutes, until) {
+    const s = this._sheet;
+    this._sheet = null;
+    if (s.kind === "toggle") {
+      const x = this._state.catalog.toggles.find((y) => y.key === s.toggle);
+      const text = minutes ? `${x.label} ${s.turnOn ? "on" : "off"} for ${minutes} min` : `${x.label} ${s.turnOn ? "on" : "off"}`;
+      this._call({ type: `${DOMAIN}/controls/toggle`, target: s.targetKey, toggle: s.toggle, on: s.turnOn, minutes: minutes || null }, text);
+      return;
+    }
+    const what = s.title;
+    let text = `${what} blocked`;
+    if (minutes) text = `${what} blocked for ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 6) / 10} h`}`;
+    if (until) text = `${what} blocked until ${clock(until)}`;
+    this._call(
+      { type: `${DOMAIN}/controls/block`, target: s.targetKey, block: s.block, minutes: minutes || null, until: until || null },
+      text,
+    );
+  }
+
+  // ---- events ---------------------------------------------------------------
+
+  _bind() {
+    const root = this.shadowRoot;
+    root.querySelectorAll("[data-nav]").forEach((el) =>
+      el.addEventListener("click", () => this._home(el.dataset.nav)));
+    root.querySelectorAll("[data-open]").forEach((el) =>
+      el.addEventListener("click", () => this._go({ page: "target", key: el.dataset.open })));
+    root.querySelectorAll("[data-seg]").forEach((el) =>
+      el.addEventListener("click", () => { this._segment = el.dataset.seg; this._render(); }));
+    root.querySelectorAll("[data-block]").forEach((el) =>
+      el.addEventListener("click", () => this._openBlockSheet(el.dataset.target, el.dataset.block)));
+    root.querySelectorAll("[data-toggle]").forEach((el) =>
+      el.addEventListener("click", () => this._openToggleSheet(el.dataset.target, el.dataset.toggle, el.dataset.on === "1")));
+
+    const q = root.getElementById("q");
+    if (q) {
+      q.addEventListener("input", () => {
+        this._query = q.value;
+        const pos = q.selectionStart;
+        this._render();
+        const again = this.shadowRoot.getElementById("q");
+        again.focus();
+        again.setSelectionRange(pos, pos);
+      });
+    }
+
+    root.querySelector('[data-act="back"]')?.addEventListener("click", () => this._back());
+    root.querySelector('[data-act="refresh"]')?.addEventListener("click", async () => {
+      if (!this._box) return this._load();
+      await this._call({ type: `${DOMAIN}/controls/refresh` }, "Refreshed");
+    });
+    root.querySelector('[data-act="menu"]')?.addEventListener("click", () => {
+      this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
+    });
+    root.querySelectorAll('[data-act="more"]').forEach((el) =>
+      el.addEventListener("click", () => { this._showMore = !this._showMore; this._render(); }));
+
+    // sheet
+    root.querySelectorAll("[data-sheet-close]").forEach((el) =>
+      el.addEventListener("click", (ev) => {
+        if (ev.target.closest("[data-sheet-stop]") && !ev.currentTarget.classList.contains("icon-btn")) return;
+        this._sheet = null;
+        this._render();
+      }));
+    root.querySelectorAll("[data-sheet-min]").forEach((el) =>
+      el.addEventListener("click", () => this._applySheet(Number(el.dataset.sheetMin) || null, null)));
+    root.querySelectorAll("[data-sheet-mode]").forEach((el) =>
+      el.addEventListener("click", () => { this._sheet.mode = el.dataset.sheetMode; this._render(); }));
+    root.querySelectorAll("[data-chip]").forEach((el) =>
+      el.addEventListener("click", () => {
+        root.getElementById("mins").value = el.dataset.chip;
+        root.querySelectorAll("[data-chip]").forEach((c) => c.classList.toggle("on", c === el));
+      }));
+    root.querySelector("[data-sheet-custom]")?.addEventListener("click", () => {
+      const m = Number(root.getElementById("mins").value);
+      if (!m || m < 1) return this._flash("Enter a number of minutes", true);
+      this._applySheet(m, null);
+    });
+    root.querySelector("[data-sheet-until]")?.addEventListener("click", () => {
+      const v = root.getElementById("until").value;
+      const ts = v ? new Date(v).getTime() / 1000 : 0;
+      if (!ts || ts <= Date.now() / 1000 + 30) return this._flash("Pick a time in the future", true);
+      this._applySheet(null, ts);
+    });
+    root.querySelector("[data-sheet-unblock]")?.addEventListener("click", () => {
+      const s = this._sheet;
+      this._sheet = null;
+      this._call({ type: `${DOMAIN}/controls/unblock`, target: s.targetKey, block: s.block }, `${s.title} unblocked`);
+    });
+  }
+}
+
+customElements.define("local-firewalla-panel", LocalFirewallaPanel);

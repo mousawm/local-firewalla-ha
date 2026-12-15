@@ -997,7 +997,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def prompt_for_raw_qr_json() -> str:
     """Prompt for the raw QR JSON without shell-escaping issues."""
-    print("--- Firewalla Local ETP Pairing ---")
+    print("--- Local Firewalla ETP Pairing ---")
     print("Scan your Firewalla 'Additional Pairing' QR code with a generic reader")
     return input("Paste the raw JSON string here and press Enter: ")
 

@@ -3,7 +3,7 @@
 ## 1. Initiative snapshot
 
 - **Trigger:** Review of two external local-access projects — `brombomb/firewalla-bridge` (MSP-shaped read-only REST for Tronbyt/Tidbyt) and `amittell/firewalla-mcp-server` (MSP-only MCP server for AI agents). Both exist to work around Firewalla data *not* being in Home Assistant. Both are cloud- or sidecar-dependent.
-- **Conclusion that shaped this initiative:** `firewalla_local` is already the local replacement for MSP for a home user. Two things remain: (a) one real telemetry gap, and (b) the surface is not safe-by-default and not legible to users.
+- **Conclusion that shaped this initiative:** `local_firewalla` is already the local replacement for MSP for a home user. Two things remain: (a) one real telemetry gap, and (b) the surface is not safe-by-default and not legible to users.
 - **Through-line:** *Harden what exists → close the last telemetry gap → make the surface visible → implement MCP exposure.*
 - **Explicitly not in scope:** emulating MSP endpoints, shipping our own MCP server, or building trend/search APIs. Home Assistant already provides REST, WebSocket, history/statistics and MCP; the correct move is to expose data as entities and LLM tools and let HA serve them.
 - **Ordering rationale:** the security model is settled **before** new surface is added, documentation is written **after** the surface is final so it cannot drift, and MCP exposure comes **last** because it depends on both the admin gate (Phase 1) and the documented surface (Phase 3).
@@ -33,7 +33,7 @@
 
 ### Blocking (must resolve before the dependent phase)
 
-- **`newalarms` payload shape is NOT documented — verified by search.** Contrary to an earlier assumption, `docs/REVERSE_ENGINEERING_WORKFLOW.md` contains only two `alarm` matches, both about `profiles.alarm` / system alarm profiles inside `mspData` — **not** the runtime `newalarms` payload. `newAlarms` appears in only three places repo-wide: the redaction exclusion list, a completed-plan inventory note, and one test fixture. **Partial evidence only** (`tests/components/firewalla_local/test_init_payload_redaction.py:211`):
+- **`newalarms` payload shape is NOT documented — verified by search.** Contrary to an earlier assumption, `docs/REVERSE_ENGINEERING_WORKFLOW.md` contains only two `alarm` matches, both about `profiles.alarm` / system alarm profiles inside `mspData` — **not** the runtime `newalarms` payload. `newAlarms` appears in only three places repo-wide: the redaction exclusion list, a completed-plan inventory note, and one test fixture. **Partial evidence only** (`tests/components/local_firewalla/test_init_payload_redaction.py:211`):
 
   ```python
   "newAlarms": [{"device": "kadens-phone-wgvpn"}]
@@ -70,7 +70,7 @@
 - **`exceptionRules` is the mute store — confirmed live, and no client-side filtering is needed.** A top-level local array whose entries carry `aid`, `alarm_type`, `reason`, `if.target`, `if.type`, `matchCount`, `p.dest.name`, `p.tag.ids`, `target_ip`, `target_name`, and (for timed mutes) `expireTs`. Already parsed at `api/client.py:2386`. **Live-verified 2026-09-30: muting an alarm removes it from `newAlarms` entirely** — the count dropped and the exception entry appeared with a new `eid`. So the box excludes muted alarms on its own and the integration must implement **no** filtering. An earlier note here claimed the mute model drew on cloud data; that was wrong.
 - **`Tool.parameters` is typed `probatio.Schema` on Core 2026.10+, but the integration must not import `probatio`.** `probatio` does not exist before 2026.10, so a module-level import would raise `ImportError` and stop the integration loading for users on the 2025.10 floor. Build tool schemas with `vol.Schema` / `vol.Required` / `vol.Optional` / `vol.In`, which resolve on both sides of the migration (verified: the shim's top-level surface includes all of them).
 - **Two distinct MCP integrations exist.** `mcp_server` exposes HA *to* MCP clients; `mcp` consumes external MCP servers *into* HA as LLM APIs. Do not conflate them.
-- **Tool names must be `firewalla_local__`-prefixed.** `llm/__init__.py::_async_report_unprefixed_tools` reports unprefixed tool names today and breaks in 2027.3.
+- **Tool names must be `local_firewalla__`-prefixed.** `llm/__init__.py::_async_report_unprefixed_tools` reports unprefixed tool names today and breaks in 2027.3.
 - **MCP tool annotations require Core 2026.10 — confirmed present after the Core update.** `llm.ToolAnnotations(read_only, destructive, idempotent, open_world)` now exists in `helpers/llm.py`, and `mcp_server._format_tool` maps all four flags to MCP. **Annotation defaults are the least safe case**, so read tools must declare `read_only=True, destructive=False` explicitly. `required` is now preserved in the MCP schema, and `title` is served.
 - **The LLM tool contract changed in Core 2026.10.** Tools return `llm.ToolResult(data=..., error=...)` instead of plain JSON, must declare `integration = DOMAIN`, and build parameter schemas with **`vol.Schema`** (version-agnostic). Plain-JSON returns are deprecated (warning until **2027.11**); a missing `integration` warns until **2027.10** for custom integrations; unprefixed tool names break in **2027.3**.
 - **Version floor and gating for this feature: Core 2026.10.** LLM APIs date from 2024.6 and `mcp_server` from 2025.2, so registering a tool needs neither — but 2026.10 is what makes the safety design possible (annotations, `ToolResult`, `integration`, preserved `required`). **Do not raise the integration's overall floor.** Instead guard registration behind a version check, keep the `llm.py` imports lazy so older Core still loads, hide the MCP options where unsupported, and log once rather than raising a repair. Design in the investigation note §10.2.
@@ -106,13 +106,13 @@ Phases 1, 2, and 3 are complete and shipped in **2.1.0**. Phase 4 depends on the
 
 Reference: `FIREWALLA_LOCAL_SURFACE_COMPLETION_SUP_SERVICE_ACCESS_MATRIX.md`
 
-- [x] **Classify every registered service.** Confirm the current 22-service catalog against `_SERVICE_REGISTRATIONS` in `custom_components/firewalla_local/services.py` and the matrix in the access-matrix note. Output: 12 mutating, 10 read.
+- [x] **Classify every registered service.** Confirm the current 22-service catalog against `_SERVICE_REGISTRATIONS` in `custom_components/local_firewalla/services.py` and the matrix in the access-matrix note. Output: 12 mutating, 10 read.
 - [x] **Add an admin path to the registration helper.** Extend `_async_register_service` to accept an `admin: bool` and, when true, register through `homeassistant.helpers.service.async_register_admin_service` (passing `schema` and `supports_response` unchanged) instead of `hass.services.async_register`. Force re-registration so a stale non-admin handler cannot survive a reload, and keep `async_remove_services` symmetric — it iterates `_SERVICE_REGISTRATIONS` and does not care which path registered the service.
 - [x] **Carry the flag through the registry table.** Add the boolean to the `FirewallaServiceRegistration` tuple type alias and to all 22 entries, so the gate is declared in one place rather than implied.
 - [x] **Gate the 12 mutating services plus `get_runtime_inventory` = 13 admin-gated services:** `set_host_name`, `set_host_dns_hostname`, `set_host_device_type`, `set_host_notify_when_next_online`, `set_host_notify_when_next_offline`, `set_host_dhcp_reservation`, `delete_host`, `wake_host`, `pause_rule`, `resume_rule`, `set_ssid_paused`, `run_internet_speed_test`, `get_runtime_inventory`.
 - [x] **Leave the other 9 reads open — decision made.** **`get_runtime_inventory` IS gated** (it returns the full rule/group/user inventory). **`get_host_name_mapping` is NOT gated** — it stays open, because host identity records are already effectively public through the exposed entities and gating would break dashboards and LLM/display consumers for no real gain. Record the asymmetry and its rationale in the access-matrix note so it does not look accidental. **Consequence for Phase 4.2:** `get_runtime_inventory` will require admin at the service layer, so its tool can only succeed for an admin caller — that is consistent, not broken, and should be stated in the tool description.
-- [x] **Tests** in `tests/components/firewalla_local/`: admin user context is allowed; non-admin user context raises `Unauthorized`; **no user context (automation-style call) is allowed**. The third case is the one that protects existing automations — assert it explicitly.
-- [x] **Docs + quality scale.** Note the access model in `docs/USER_GUIDE.md`, add a release/breaking-change note if any user-facing call could newly be rejected, and update the `action-setup` / `action-exceptions` comments in `custom_components/firewalla_local/quality_scale.yaml`.
+- [x] **Tests** in `tests/components/local_firewalla/`: admin user context is allowed; non-admin user context raises `Unauthorized`; **no user context (automation-style call) is allowed**. The third case is the one that protects existing automations — assert it explicitly.
+- [x] **Docs + quality scale.** Note the access model in `docs/USER_GUIDE.md`, add a release/breaking-change note if any user-facing call could newly be rejected, and update the `action-setup` / `action-exceptions` comments in `custom_components/local_firewalla/quality_scale.yaml`.
 - [x] **Tag every admin-gated service in the usage guide (owner request).** `docs/USER_GUIDE.md` documents each service as its own `###` section under `## Services`. Add a short, consistent admin note to each gated service so a reader can tell at a glance which calls need an administrator. **This list is cumulative and spans phases:** Phase 1 gates 13, and Phase 2 adds four alarm write services plus `delete_rule` — **18 gated services in total**. `get_alarms` is read-only and stays open. Apply the note to each as it is gated rather than in one pass at the end, so no service is ever gated but undocumented. Recommended wording, applied verbatim to every gated entry:
 
   > **Requires an administrator.** This action is registered as an admin-only service. Automations and scripts are unaffected — Home Assistant only enforces the check for calls made by a signed-in user, so a non-admin user cannot invoke it directly.
@@ -482,7 +482,7 @@ Phase 4 is a distinct, self-contained body of work — a new version-gated LLM/M
 - **Option B (owned `llm.API`)** was chosen over contributing tools directly, on opt-in, admin-endpoint and old-Core-neutrality grounds.
 - **Version floor stays 2025.10.** MCP registration is guarded behind a Core 2026.10 check; the integration's overall floor is deliberately *not* raised, so older Core still loads cleanly.
 - **Gradual exposure.** Read tools register by default; control tools sit behind a single three-state option (Off / Read only / Read and control).
-- **API id strategy:** bare `firewalla_local` for the sole entry, slug-suffixed beyond, `-<entry_id[:8]>` on slug collision.
+- **API id strategy:** bare `local_firewalla` for the sole entry, slug-suffixed beyond, `-<entry_id[:8]>` on slug collision.
 - **`set_ssid_paused` is included** as a Tier A control.
 - **Tier C is excluded** — `delete_host`, `delete_alarm`, and both bulk alarm commands are never exposed, because MCP offers no confirmation channel and they are unrecoverable.
 
@@ -492,7 +492,7 @@ Phase 4 is a distinct, self-contained body of work — a new version-gated LLM/M
 
 ### Verified baseline (Core 2026.10.0.dev0)
 
-**Final state: 319 tests pass**, with `ruff check .`, `ruff format --check .`, and `mypy custom_components/firewalla_local` all clean. This is the validated baseline for the 2.1.0 release.
+**Final state: 319 tests pass**, with `ruff check .`, `ruff format --check .`, and `mypy custom_components/local_firewalla` all clean. This is the validated baseline for the 2.1.0 release.
 
 The suite has grown across the initiative: 290 at the start of the Core 2026.10 verification, 314 after Phase 2, and **319** after Phase 3 (top-talker ranking, the shared online-activity evaluator, and the inventory device counts). The Core update caused no regressions, and the voluptuous→probatio shim is sufficient at runtime, including for every service and config-flow schema. Details: `FIREWALLA_LOCAL_SURFACE_COMPLETION_SUP_CORE_2026_10_CHANGES.md` §6.
 
@@ -504,7 +504,7 @@ Run from the repository root:
 
 - `python -m ruff check .`
 - `python -m ruff format .`
-- `python -m mypy custom_components/firewalla_local`
+- `python -m mypy custom_components/local_firewalla`
 - `python -m pytest tests/ -v` (narrower scopes are acceptable while iterating; the final report must state what was and was not run)
 
 Per-phase additions:
@@ -526,12 +526,12 @@ Manual verification in the HA dev instance: confirm the admin gate is surfaced c
 - `docs/QUALITY_REFERENCE.md`, `docs/RULE_MODEL.md`
 - `docs/REVERSE_ENGINEERING_WORKFLOW.md` — pairing/protocol baseline; the target-list limitation section; record the confirmed alarm schema here
 - `docs/USER_GUIDE.md`
-- `custom_components/firewalla_local/services.py` — `_SERVICE_REGISTRATIONS`, `_async_register_service`
-- `custom_components/firewalla_local/helpers/init_payload_redaction.py` — current `newalarms` exclusion
-- `custom_components/firewalla_local/managers/integration_manager.py` — network segment view and flow rankings
-- `custom_components/firewalla_local/binary_sensor.py`, `sensor.py` — target platforms
-- `custom_components/firewalla_local/quality_scale.yaml`
-- `tests/components/firewalla_local/`
+- `custom_components/local_firewalla/services.py` — `_SERVICE_REGISTRATIONS`, `_async_register_service`
+- `custom_components/local_firewalla/helpers/init_payload_redaction.py` — current `newalarms` exclusion
+- `custom_components/local_firewalla/managers/integration_manager.py` — network segment view and flow rankings
+- `custom_components/local_firewalla/binary_sensor.py`, `sensor.py` — target platforms
+- `custom_components/local_firewalla/quality_scale.yaml`
+- `tests/components/local_firewalla/`
 
 **Supporting notes (this initiative — archived beside this file)**
 

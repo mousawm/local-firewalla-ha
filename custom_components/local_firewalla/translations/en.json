@@ -1,0 +1,2754 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This Firewalla box is already configured."
+    },
+    "error": {
+      "cannot_connect": "The Firewalla pairing or local connection test failed.",
+      "cloud_link_timeout": "The Firewalla QR code was accepted, but cloud pairing did not finish before timing out.",
+      "invalid_host": "The Firewalla local hostname or IP address is invalid.",
+      "invalid_qr": "The Firewalla QR JSON or local IP address is invalid.",
+      "local_pairing_timeout": "The Firewalla QR code was accepted, but the box did not finish activating the new local pairing before timing out.",
+      "wrong_account": "The new QR code belongs to a different Firewalla box."
+    },
+    "step": {
+      "reauth_confirm": {
+        "data": {
+          "host": "Local hostname or IP address",
+          "qr_json": "Raw QR JSON"
+        },
+        "description": "Paste a fresh Additional Pairing QR JSON payload to refresh this Firewalla connection. The local address defaults to fire.walla, but you can override it.",
+        "title": "Reconnect Local Firewalla"
+      },
+      "reconfigure": {
+        "data": {
+          "host": "Local hostname or IP address"
+        },
+        "description": "Update the local hostname or IP address used for this Firewalla box.",
+        "title": "Reconfigure Local Firewalla"
+      },
+      "user": {
+        "data": {
+          "host": "Local hostname or IP address",
+          "qr_json": "Raw QR JSON"
+        },
+        "description": "Enter the Firewalla local hostname or IP address and paste the raw Additional Pairing QR JSON. The recommended default is fire.walla.",
+        "title": "Connect Local Firewalla"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "description": "Choose which Firewalla options you want to manage.",
+        "menu_options": {
+          "edit_controls": "App controls (block tiles, apps, timers)",
+          "edit_device_trackers": "Manage device trackers",
+          "edit_watched_devices": "Manage watched devices",
+          "edit_watched_users": "Manage watched users",
+          "general_options": "General options",
+          "rule_selection": "Manage rule selection"
+        },
+        "title": "Local Firewalla options"
+      },
+      "general_options": {
+        "description": "Choose a general Firewalla runtime setting to manage.",
+        "menu_options": {
+          "init": "Back to main menu",
+          "system_settings": "System settings"
+        },
+        "title": "General options"
+      },
+      "rule_selection": {
+        "description": "Choose how you want to manage Firewalla rule exposure.",
+        "menu_options": {
+          "edit_rule_selection": "Edit exposed rules",
+          "init": "Back to main menu"
+        },
+        "title": "Rule selection"
+      },
+      "edit_rule_selection": {
+        "data": {
+          "return_to_main_menu": "Back to main menu without saving",
+          "selected_rule_ids": "Rules to expose as switches"
+        },
+        "description": "Select which discovered Firewalla category rules should be exposed as rule-backed switches.",
+        "title": "Edit rule selection"
+      },
+      "edit_device_trackers": {
+        "data": {
+          "device_trackers": "Devices to expose as device trackers",
+          "return_to_main_menu": "Back to main menu without saving"
+        },
+        "description": "Select which discovered Firewalla devices should be exposed as Home Assistant device trackers.",
+        "title": "Edit device trackers"
+      },
+      "edit_watched_devices": {
+        "data": {
+          "return_to_main_menu": "Back to main menu without saving",
+          "watched_devices": "Devices to monitor"
+        },
+        "description": "Select which discovered Firewalla devices should be exposed as watched-device connectivity sensors.",
+        "title": "Edit watched devices"
+      },
+      "edit_watched_users": {
+        "data": {
+          "return_to_main_menu": "Back to main menu without saving",
+          "watched_users": "Users to monitor"
+        },
+        "description": "Select which discovered Firewalla users should be exposed as watched-user usage sensors.",
+        "title": "Edit watched users"
+      },
+      "system_settings": {
+        "data": {
+          "device_tracker_away_window": "Device-tracker away window (minutes)",
+          "enable_network_entities": "Enable network status entities",
+          "enable_ssid_entities": "Enable SSID status entities",
+          "llm_tool_mode": "AI assistant (MCP) tool access",
+          "return_to_main_menu": "Back to main menu without saving",
+          "update_interval": "Update interval (minutes)",
+          "watched_device_online_window": "Watched-device online window (minutes)"
+        },
+        "data_description": {
+          "device_tracker_away_window": "How long a tracked device stays home after its last activity. Presence only: this does not affect the device counters or connectivity.",
+          "llm_tool_mode": "Controls which tools the assistant can use. Levels above Summary only send network detail to your LLM provider, so use the lowest you need and consider who operates it. Requires Core 2026.10 or newer.",
+          "update_interval": "How often to poll the Firewalla box. Shorter intervals update faster but load the local API more, so keep this shorter than the windows below.",
+          "watched_device_online_window": "How long a device can be idle and still count as connected. Applies to the device counters, the VPN peer counts, and the device list, not only to watched devices."
+        },
+        "description": "Configure Firewalla runtime settings.",
+        "title": "System settings"
+      },
+      "edit_controls": {
+        "title": "App controls",
+        "description": "Pick what you want to control from Home Assistant, the way the Firewalla app does. Each picked device, group, user or network gets its own Home Assistant device with block switches, app-block switches, toggles and a block timer. The box has {devices} devices, {groups} groups and {users} users.",
+        "data": {
+          "control_box": "Box-wide controls (Ad Block, Safe Search, pause all rules ...)",
+          "control_devices": "Devices",
+          "control_groups": "Groups",
+          "control_users": "Users",
+          "control_networks": "Networks",
+          "control_tiles": "Block tiles to create",
+          "control_apps": "App blocks to create",
+          "control_toggles": "Toggles to create",
+          "return_to_main_menu": "Back to main menu without saving"
+        },
+        "data_description": {
+          "control_tiles": "Internet, Gaming, Social, Video, Porn, Gambling, Violence, Drug & Alcohol, P2P, Shopping, VPN sites.",
+          "control_apps": "Each picked app becomes a 'Block <app>' switch on every picked target.",
+          "control_toggles": "Emergency Access and Rules Active follow the target's Block timer: they switch back by themselves when it runs out."
+        }
+      }
+    },
+    "abort": {
+      "controls_not_ready": "The box has not answered yet. Try again in a moment."
+    }
+  },
+  "selector": {
+    "llm_tool_mode": {
+      "options": {
+        "full": "Full (includes destructive actions)",
+        "off": "Off (expose no tools)",
+        "read_and_control": "Read and control (adds reversible control actions)",
+        "read_only": "Read only (adds device names and addresses)",
+        "summary_only": "Summary only (counts and network names, no device identity)"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "wan_failover": {
+        "name": "WAN failover",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_wan_failover": "Shows whether a failover-configured box is running on its standby WAN"
+            }
+          },
+          "mode": {
+            "name": "WAN mode"
+          },
+          "primary": {
+            "name": "Primary WAN"
+          },
+          "active_wan": {
+            "name": "Active WAN"
+          }
+        }
+      },
+      "alarm_active": {
+        "name": "Alarm active",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_alarm_activity": "Shows whether Firewalla reports active alarms and summarizes the latest alarm"
+            }
+          },
+          "active_count": {
+            "name": "Active alarms"
+          },
+          "archived_count": {
+            "name": "Archived alarms"
+          },
+          "pending_count": {
+            "name": "Pending alarms"
+          },
+          "active_by_category": {
+            "name": "Active alarms by category"
+          },
+          "active_by_category_complete": {
+            "name": "Category counts complete"
+          },
+          "alarm_type": {
+            "name": "Latest alarm type"
+          },
+          "message": {
+            "name": "Latest alarm message"
+          },
+          "fired_at": {
+            "name": "Latest alarm time"
+          },
+          "fired_at_timestamp": {
+            "name": "Fired at (epoch)"
+          },
+          "alarm_id": {
+            "name": "Latest alarm ID"
+          },
+          "host_name": {
+            "name": "Latest alarm host"
+          }
+        }
+      },
+      "system_status": {
+        "name": "System Status",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "boot_complete": {
+            "name": "Boot complete"
+          },
+          "box_image_version": {
+            "name": "Box image version"
+          },
+          "software_version": {
+            "name": "Box version"
+          },
+          "box_image_codename": {
+            "name": "Box image codename"
+          },
+          "cpu_usage_1m": {
+            "name": "CPU usage (%)"
+          },
+          "cloud_connected": {
+            "name": "Cloud connected"
+          },
+          "current_wan_usage": {
+            "name": "Current WAN usage"
+          },
+          "ddns": {
+            "name": "DDNS"
+          },
+          "disk_usage_percent_by_mount": {
+            "name": "Disk usage by mount"
+          },
+          "firmware_release_type": {
+            "name": "Firmware release type"
+          },
+          "memory_free_mb": {
+            "name": "Memory free (MB)"
+          },
+          "memory_usage_percent": {
+            "name": "Memory usage (%)"
+          },
+          "runtime_data_updated_at": {
+            "name": "Runtime data updated at"
+          },
+          "runtime_data_updated_at_timestamp": {
+            "name": "Runtime data updated at (epoch)"
+          },
+          "uptime": {
+            "name": "Uptime"
+          },
+          "uptime_seconds": {
+            "name": "Uptime seconds"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_system_boot_status": "Shows whether the Firewalla box is available and exposes system information"
+            }
+          },
+          "wan_ip": {
+            "name": "WAN IP"
+          },
+          "wan_ips": {
+            "name": "WAN IPs"
+          },
+          "wan_routing": {
+            "name": "WAN routing"
+          },
+          "ports": {
+            "name": "Ports"
+          },
+          "bluetooth_mac": {
+            "name": "Bluetooth MAC"
+          },
+          "timezone": {
+            "name": "Timezone"
+          },
+          "hosts_online": {
+            "name": "Hosts online"
+          },
+          "hosts_offline": {
+            "name": "Hosts offline"
+          },
+          "hosts_total": {
+            "name": "Hosts total"
+          },
+          "vpn_hosts_online": {
+            "name": "VPN hosts online"
+          },
+          "vpn_hosts_offline": {
+            "name": "VPN hosts offline"
+          },
+          "vpn_hosts_total": {
+            "name": "VPN hosts total"
+          },
+          "activity_reference_at": {
+            "name": "Activity reference"
+          },
+          "activity_reference_at_timestamp": {
+            "name": "Activity reference (epoch)"
+          },
+          "online_window_seconds": {
+            "name": "Online window (seconds)"
+          }
+        }
+      },
+      "ap_status": {
+        "name": "AP Status",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "ap_name": {
+            "name": "AP name"
+          },
+          "ap_model": {
+            "name": "AP model"
+          },
+          "channel_5g": {
+            "name": "Channel (5 GHz)"
+          },
+          "channel_2g": {
+            "name": "Channel (2.4 GHz)"
+          },
+          "led": {
+            "name": "LED"
+          },
+          "tx_power": {
+            "name": "TX power"
+          },
+          "country": {
+            "name": "Country"
+          },
+          "mesh_mode": {
+            "name": "Mesh mode"
+          },
+          "timezone": {
+            "name": "Timezone"
+          },
+          "pause_wifi": {
+            "name": "Pause WiFi"
+          },
+          "disable_acl": {
+            "name": "Disable ACL"
+          },
+          "client_count": {
+            "name": "Clients"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_ap_status": "Shows whether the Firewalla access point is available and exposes its status"
+            }
+          }
+        }
+      },
+      "network": {
+        "name": "{network_kind} {network_name} Status",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_network": "Shows whether the Firewalla network is configured and exposes its details"
+            }
+          },
+          "network_kind": {
+            "name": "Network kind"
+          },
+          "vlan_id": {
+            "name": "VLAN ID"
+          },
+          "ports": {
+            "name": "Ports"
+          },
+          "ipv4_addresses": {
+            "name": "IPv4 addresses"
+          },
+          "ipv4_subnets": {
+            "name": "IPv4 subnets"
+          },
+          "ipv6_addresses": {
+            "name": "IPv6 addresses"
+          },
+          "ipv6_subnets": {
+            "name": "IPv6 subnets"
+          },
+          "gateway": {
+            "name": "Gateway"
+          },
+          "dns_servers": {
+            "name": "DNS servers"
+          },
+          "dhcp": {
+            "name": "DHCP"
+          },
+          "network_usage": {
+            "name": "Network usage"
+          },
+          "top_talkers": {
+            "name": "Top talkers"
+          },
+          "enabled": {
+            "name": "Enabled"
+          },
+          "mdns_relay": {
+            "name": "mDNS relay"
+          },
+          "ssdp_relay": {
+            "name": "SSDP relay"
+          },
+          "block_icmp": {
+            "name": "Block ICMP"
+          },
+          "wan_role": {
+            "name": "WAN role"
+          },
+          "wan_in_use": {
+            "name": "WAN in use"
+          },
+          "wan_ready": {
+            "name": "WAN ready"
+          },
+          "wan_health": {
+            "name": "WAN health"
+          },
+          "host_count": {
+            "name": "Host count"
+          }
+        }
+      },
+      "ssid": {
+        "name": "{ssid_kind} {ssid_name} Status",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_ssid": "Shows whether the Firewalla wireless network is enabled and exposes its details"
+            }
+          },
+          "ssid_name": {
+            "name": "SSID name"
+          },
+          "band": {
+            "name": "Band"
+          },
+          "encryption": {
+            "name": "Encryption"
+          },
+          "wpa3": {
+            "name": "WPA3"
+          },
+          "vlan_id": {
+            "name": "VLAN ID"
+          },
+          "interface": {
+            "name": "Interface"
+          },
+          "paused": {
+            "name": "Paused"
+          }
+        }
+      },
+      "watched_device": {
+        "name": "{host_name}",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_watched_device_connectivity": "Shows whether the selected watched device is currently present and online"
+            }
+          },
+          "connection_type": {
+            "name": "Connection type"
+          },
+          "download_usage": {
+            "name": "Data downloaded"
+          },
+          "host_ip": {
+            "name": "IP address"
+          },
+          "last_active_at": {
+            "name": "Last active"
+          },
+          "last_active_at_timestamp": {
+            "name": "Last active (epoch)"
+          },
+          "network_name": {
+            "name": "Network name"
+          },
+          "topology_connection_type": {
+            "name": "Link type"
+          },
+          "upload_usage": {
+            "name": "Data uploaded"
+          },
+          "wifi_ap": {
+            "name": "WiFi access point"
+          },
+          "wifi_band": {
+            "name": "WiFi band"
+          },
+          "wifi_rssi": {
+            "name": "WiFi signal strength"
+          },
+          "wifi_ssid": {
+            "name": "WiFi network"
+          },
+          "host_group": {
+            "name": "Host group"
+          },
+          "activity_reference_at": {
+            "name": "Activity reference"
+          },
+          "activity_reference_at_timestamp": {
+            "name": "Activity reference (epoch)"
+          },
+          "online_window_seconds": {
+            "name": "Online window (seconds)"
+          },
+          "dns_hostname": {
+            "name": "DNS hostname"
+          },
+          "dns_domain": {
+            "name": "DNS domain"
+          },
+          "dns_fqdn": {
+            "name": "DNS fully qualified name"
+          },
+          "host_device_type": {
+            "name": "Device type"
+          }
+        }
+      }
+    },
+    "button": {
+      "sync_runtime": {
+        "name": "Sync runtime",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_runtime_sync_button": "Requests an immediate refresh of the Firewalla runtime snapshot"
+            }
+          }
+        }
+      }
+    },
+    "device_tracker": {
+      "presence": {
+        "name": "Presence",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_device_tracker_presence": "Shows whether the selected device tracker is currently home or away based on Firewalla router presence"
+            }
+          },
+          "connection_type": {
+            "name": "Connection type"
+          },
+          "host_ip": {
+            "name": "IP address"
+          },
+          "last_active_at": {
+            "name": "Last active"
+          },
+          "last_active_at_timestamp": {
+            "name": "Last active (epoch)"
+          },
+          "network_name": {
+            "name": "Network name"
+          },
+          "host_group": {
+            "name": "Host group"
+          },
+          "away_window_seconds": {
+            "name": "Away window (seconds)"
+          },
+          "dns_hostname": {
+            "name": "DNS hostname"
+          },
+          "dns_domain": {
+            "name": "DNS domain"
+          },
+          "dns_fqdn": {
+            "name": "DNS fully qualified name"
+          },
+          "host_device_type": {
+            "name": "Device type"
+          }
+        }
+      }
+    },
+    "sensor": {
+      "alarm_count": {
+        "name": "Active alarms",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_alarm_activity": "Shows the number of active Firewalla alarms"
+            }
+          },
+          "active_count": {
+            "name": "Active alarms"
+          },
+          "archived_count": {
+            "name": "Archived alarms"
+          },
+          "pending_count": {
+            "name": "Pending alarms"
+          },
+          "active_by_category": {
+            "name": "Active alarms by category"
+          },
+          "active_by_category_complete": {
+            "name": "Category counts complete"
+          }
+        }
+      },
+      "wan_speed_test_download": {
+        "name": "{wan_name} Speed test download",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_speed_test": "Shows the latest successful speed test result for this WAN reported by the Firewalla box"
+            }
+          },
+          "download_megabytes": {
+            "name": "Download megabytes"
+          },
+          "isp": {
+            "name": "ISP"
+          },
+          "jitter": {
+            "name": "Jitter"
+          },
+          "latency": {
+            "name": "Latency (ms)"
+          },
+          "manual": {
+            "name": "Manual"
+          },
+          "packet_loss": {
+            "name": "Packet loss"
+          },
+          "public_ip": {
+            "name": "Public IP"
+          },
+          "server_country": {
+            "name": "Server country"
+          },
+          "server_host": {
+            "name": "Server host"
+          },
+          "server_id": {
+            "name": "Server ID"
+          },
+          "server_location": {
+            "name": "Server location"
+          },
+          "server_sponsor": {
+            "name": "Server sponsor"
+          },
+          "success": {
+            "name": "Success"
+          },
+          "tested_at": {
+            "name": "Tested at"
+          },
+          "tested_at_timestamp": {
+            "name": "Tested at (epoch)"
+          },
+          "upload_megabytes": {
+            "name": "Upload megabytes"
+          },
+          "upload_speed": {
+            "name": "Upload speed"
+          },
+          "wan_name": {
+            "name": "WAN name"
+          },
+          "wan_uuid": {
+            "name": "WAN UUID"
+          },
+          "vendor": {
+            "name": "Vendor"
+          }
+        }
+      },
+      "wan_speed_test_upload": {
+        "name": "{wan_name} Speed test upload",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_speed_test": "Shows the latest successful speed test result for this WAN reported by the Firewalla box"
+            }
+          },
+          "download_megabytes": {
+            "name": "Download megabytes"
+          },
+          "isp": {
+            "name": "ISP"
+          },
+          "jitter": {
+            "name": "Jitter"
+          },
+          "latency": {
+            "name": "Latency (ms)"
+          },
+          "manual": {
+            "name": "Manual"
+          },
+          "packet_loss": {
+            "name": "Packet loss"
+          },
+          "public_ip": {
+            "name": "Public IP"
+          },
+          "server_country": {
+            "name": "Server country"
+          },
+          "server_host": {
+            "name": "Server host"
+          },
+          "server_id": {
+            "name": "Server ID"
+          },
+          "server_location": {
+            "name": "Server location"
+          },
+          "server_sponsor": {
+            "name": "Server sponsor"
+          },
+          "success": {
+            "name": "Success"
+          },
+          "tested_at": {
+            "name": "Tested at"
+          },
+          "tested_at_timestamp": {
+            "name": "Tested at (epoch)"
+          },
+          "upload_megabytes": {
+            "name": "Upload megabytes"
+          },
+          "upload_speed": {
+            "name": "Upload speed"
+          },
+          "wan_name": {
+            "name": "WAN name"
+          },
+          "wan_uuid": {
+            "name": "WAN UUID"
+          },
+          "vendor": {
+            "name": "Vendor"
+          }
+        }
+      },
+      "wan_speed_test_latency": {
+        "name": "{wan_name} Speed test latency",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_speed_test": "Shows the latest successful speed test result for this WAN reported by the Firewalla box"
+            }
+          },
+          "download_megabytes": {
+            "name": "Download megabytes"
+          },
+          "isp": {
+            "name": "ISP"
+          },
+          "jitter": {
+            "name": "Jitter"
+          },
+          "latency": {
+            "name": "Latency (ms)"
+          },
+          "manual": {
+            "name": "Manual"
+          },
+          "packet_loss": {
+            "name": "Packet loss"
+          },
+          "public_ip": {
+            "name": "Public IP"
+          },
+          "server_country": {
+            "name": "Server country"
+          },
+          "server_host": {
+            "name": "Server host"
+          },
+          "server_id": {
+            "name": "Server ID"
+          },
+          "server_location": {
+            "name": "Server location"
+          },
+          "server_sponsor": {
+            "name": "Server sponsor"
+          },
+          "success": {
+            "name": "Success"
+          },
+          "tested_at": {
+            "name": "Tested at"
+          },
+          "tested_at_timestamp": {
+            "name": "Tested at (epoch)"
+          },
+          "upload_megabytes": {
+            "name": "Upload megabytes"
+          },
+          "upload_speed": {
+            "name": "Upload speed"
+          },
+          "wan_name": {
+            "name": "WAN name"
+          },
+          "wan_uuid": {
+            "name": "WAN UUID"
+          },
+          "vendor": {
+            "name": "Vendor"
+          }
+        }
+      },
+      "wan_internet_quality_latency": {
+        "name": "{wan_name} Ping latency",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_internet_quality": "Shows the latest internet-quality ping latency for this WAN reported by the Firewalla box"
+            }
+          },
+          "ping_target": {
+            "name": "Ping target"
+          },
+          "sampled_at": {
+            "name": "Sampled at"
+          },
+          "sampled_at_timestamp": {
+            "name": "Sampled at (epoch)"
+          },
+          "ping_latency": {
+            "name": "Ping latency (ms)"
+          },
+          "ping_latency_max": {
+            "name": "Ping latency max (ms)"
+          },
+          "ping_latency_median": {
+            "name": "Ping latency median (ms)"
+          },
+          "ping_latency_min": {
+            "name": "Ping latency min (ms)"
+          },
+          "ping_packet_loss": {
+            "name": "Ping packet loss"
+          },
+          "wan_name": {
+            "name": "WAN name"
+          },
+          "wan_uuid": {
+            "name": "WAN UUID"
+          }
+        }
+      },
+      "wan_internet_quality_packet_loss": {
+        "name": "{wan_name} Ping packet loss",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_internet_quality": "Shows the latest internet-quality ping packet loss for this WAN reported by the Firewalla box"
+            }
+          },
+          "ping_target": {
+            "name": "Ping target"
+          },
+          "sampled_at": {
+            "name": "Sampled at"
+          },
+          "sampled_at_timestamp": {
+            "name": "Sampled at (epoch)"
+          },
+          "ping_latency": {
+            "name": "Ping latency (ms)"
+          },
+          "ping_latency_max": {
+            "name": "Ping latency max (ms)"
+          },
+          "ping_latency_median": {
+            "name": "Ping latency median (ms)"
+          },
+          "ping_latency_min": {
+            "name": "Ping latency min (ms)"
+          },
+          "ping_packet_loss": {
+            "name": "Ping packet loss"
+          },
+          "wan_name": {
+            "name": "WAN name"
+          },
+          "wan_uuid": {
+            "name": "WAN UUID"
+          }
+        }
+      },
+      "watched_user_today_usage": {
+        "name": "{user_name} Usage",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_watched_user_usage": "Shows the current total internet usage today for the selected user"
+            }
+          },
+          "app_usage_by_app": {
+            "name": "App usage by app"
+          },
+          "last_active_at": {
+            "name": "Last active"
+          },
+          "last_active_at_timestamp": {
+            "name": "Last active (epoch)"
+          },
+          "unique_usage_today": {
+            "name": "Unique usage today"
+          },
+          "associated_hosts": {
+            "name": "Associated hosts"
+          },
+          "associated_host_count": {
+            "name": "Associated host count"
+          },
+          "associated_host_group": {
+            "name": "Associated host group"
+          }
+        }
+      }
+    },
+    "switch": {
+      "allow_rule": {
+        "name": "{rule_name}",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_rule_control": "Pauses or resumes the firewall rule"
+            }
+          },
+          "applies_to": {
+            "name": "Applies to"
+          },
+          "applies_to_kind": {
+            "name": "Applies to kind"
+          },
+          "category": {
+            "name": "Category"
+          },
+          "rule_name": {
+            "name": "Rule name"
+          },
+          "custom_name": {
+            "name": "Custom name"
+          },
+          "action": {
+            "name": "Action",
+            "state": {
+              "allow": "Allow",
+              "block": "Block",
+              "disturb": "Disturb",
+              "qos": "QoS"
+            }
+          },
+          "notes": {
+            "name": "Notes"
+          },
+          "rule_id": {
+            "name": "Rule ID"
+          },
+          "is_paused": {
+            "name": "Is paused"
+          },
+          "pause_until": {
+            "name": "Pause until"
+          },
+          "pause_until_timestamp": {
+            "name": "Paused until (epoch)"
+          },
+          "pause_remaining_seconds": {
+            "name": "Pause remaining seconds"
+          },
+          "schedule_start_cron": {
+            "name": "Schedule start cron"
+          },
+          "schedule_duration": {
+            "name": "Schedule duration"
+          },
+          "schedule_days": {
+            "name": "Schedule days"
+          },
+          "schedule_next_start": {
+            "name": "Schedule next start"
+          },
+          "schedule_next_end": {
+            "name": "Schedule next end"
+          },
+          "time_limit_period_cron": {
+            "name": "Time limit period cron"
+          },
+          "time_limit_quota": {
+            "name": "Time limit quota"
+          },
+          "time_limit_used": {
+            "name": "Time limit used"
+          },
+          "current_state_reason": {
+            "name": "Current state reason",
+            "state": {
+              "disabled": "Disabled",
+              "enabled": "Enabled",
+              "off_schedule": "Off schedule",
+              "on_schedule": "On schedule",
+              "paused": "Paused",
+              "time_limit_active": "Time limit active",
+              "time_limit_reached": "Time limit reached"
+            }
+          },
+          "hit_count": {
+            "name": "Match count"
+          },
+          "last_hit": {
+            "name": "Last match"
+          }
+        }
+      },
+      "block_rule": {
+        "name": "{rule_name}",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_rule_control": "Pauses or resumes the firewall rule"
+            }
+          },
+          "applies_to": {
+            "name": "Applies to"
+          },
+          "applies_to_kind": {
+            "name": "Applies to kind"
+          },
+          "category": {
+            "name": "Category"
+          },
+          "rule_name": {
+            "name": "Rule name"
+          },
+          "custom_name": {
+            "name": "Custom name"
+          },
+          "action": {
+            "name": "Action",
+            "state": {
+              "allow": "Allow",
+              "block": "Block",
+              "disturb": "Disturb",
+              "qos": "QoS"
+            }
+          },
+          "notes": {
+            "name": "Notes"
+          },
+          "rule_id": {
+            "name": "Rule ID"
+          },
+          "is_paused": {
+            "name": "Is paused"
+          },
+          "pause_until": {
+            "name": "Pause until"
+          },
+          "pause_until_timestamp": {
+            "name": "Paused until (epoch)"
+          },
+          "pause_remaining_seconds": {
+            "name": "Pause remaining seconds"
+          },
+          "schedule_start_cron": {
+            "name": "Schedule start cron"
+          },
+          "schedule_duration": {
+            "name": "Schedule duration"
+          },
+          "schedule_days": {
+            "name": "Schedule days"
+          },
+          "schedule_next_start": {
+            "name": "Schedule next start"
+          },
+          "schedule_next_end": {
+            "name": "Schedule next end"
+          },
+          "time_limit_period_cron": {
+            "name": "Time limit period cron"
+          },
+          "time_limit_quota": {
+            "name": "Time limit quota"
+          },
+          "time_limit_used": {
+            "name": "Time limit used"
+          },
+          "current_state_reason": {
+            "name": "Current state reason",
+            "state": {
+              "disabled": "Disabled",
+              "enabled": "Enabled",
+              "off_schedule": "Off schedule",
+              "on_schedule": "On schedule",
+              "paused": "Paused",
+              "time_limit_active": "Time limit active",
+              "time_limit_reached": "Time limit reached"
+            }
+          },
+          "hit_count": {
+            "name": "Match count"
+          },
+          "last_hit": {
+            "name": "Last match"
+          }
+        }
+      },
+      "ssid": {
+        "name": "{ssid_kind} {ssid_name}",
+        "state_attributes": {
+          "integration": {
+            "name": "Integration"
+          },
+          "purpose": {
+            "name": "Purpose",
+            "state": {
+              "purpose_ssid": "Pauses or resumes the Firewalla wireless network"
+            }
+          },
+          "ssid_name": {
+            "name": "SSID name"
+          },
+          "band": {
+            "name": "Band"
+          },
+          "encryption": {
+            "name": "Encryption"
+          },
+          "wpa3": {
+            "name": "WPA3"
+          },
+          "vlan_id": {
+            "name": "VLAN ID"
+          },
+          "interface": {
+            "name": "Interface"
+          },
+          "paused": {
+            "name": "Paused"
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "config_entry_name_ambiguous": {
+      "message": "More than one loaded Firewalla entry uses that name. Use the config entry ID instead."
+    },
+    "config_entry_name_not_found": {
+      "message": "No loaded Firewalla entry matches that name."
+    },
+    "config_entry_not_found": {
+      "message": "The requested Firewalla config entry was not found."
+    },
+    "config_entry_not_loaded": {
+      "message": "The requested Firewalla config entry is not loaded."
+    },
+    "invalid_duration": {
+      "message": "The duration \"{duration}\" is invalid. Use values such as 30m, 4h, or 2d 4h 30m."
+    },
+    "multiple_entries_loaded": {
+      "message": "Multiple Firewalla entries are loaded. Use config_entry_id or config_entry_name."
+    },
+    "host_name_ambiguous": {
+      "message": "More than one Firewalla host matches the name \"{host_name}\". Matching hosts: {host_matches}. Use the full label shown by Firewalla, the host MAC, or the host ID instead."
+    },
+    "host_not_found": {
+      "message": "No Firewalla host matched the requested selector. Check the host ID, MAC, or name and try again."
+    },
+    "host_reservation_ipv4_conflict": {
+      "message": "Provide reserved IPv4 only when the reservation mode is static."
+    },
+    "host_reservation_ipv4_in_use": {
+      "message": "The reserved IPv4 address {reserved_ipv4} is already assigned to another host: {host_name}."
+    },
+    "host_reservation_ipv4_invalid": {
+      "message": "The reserved IPv4 value is invalid. Enter a valid IPv4 address."
+    },
+    "host_reservation_ipv4_network_ambiguous": {
+      "message": "More than one Firewalla network matches the reserved IPv4 address {reserved_ipv4}. Provide network_uuid or network_name explicitly."
+    },
+    "host_reservation_ipv4_network_not_found": {
+      "message": "No Firewalla network matched the reserved IPv4 address {reserved_ipv4}. Provide a valid reservation address or choose the network explicitly."
+    },
+    "host_reservation_ipv4_out_of_range": {
+      "message": "The reserved IPv4 address {reserved_ipv4} is outside the IPv4 subnet for the selected network: {network_name}."
+    },
+    "host_reservation_ipv4_required": {
+      "message": "Provide reserved IPv4 when the reservation mode is static."
+    },
+    "host_required": {
+      "message": "Provide a host ID, host MAC, or host name for this service call."
+    },
+    "host_selector_conflict": {
+      "message": "Provide only one of host_id, host_mac, or host_name."
+    },
+    "host_wake_not_supported": {
+      "message": "The selected host does not appear to support Wake-on-LAN."
+    },
+    "membership_group_name_ambiguous": {
+      "message": "More than one Firewalla group matches the name \"{membership_target}\". Matching groups: {membership_matches}. Use the group ID instead."
+    },
+    "membership_group_not_found": {
+      "message": "No Firewalla group matched \"{membership_target}\". Groups and users are separate, so check the group name or ID and try again."
+    },
+    "membership_target_conflict": {
+      "message": "Provide either a group or a user to assign, or clear set to true, but not both."
+    },
+    "membership_target_required": {
+      "message": "Provide exactly one of group_name, group_id, user_name, or user_id to assign, or set clear to true to remove the current assignment."
+    },
+    "membership_user_name_ambiguous": {
+      "message": "More than one Firewalla user matches the name \"{membership_target}\". Matching users: {membership_matches}. Use the user ID instead."
+    },
+    "membership_user_not_found": {
+      "message": "No Firewalla user matched \"{membership_target}\". Groups and users are separate, so check the user name or ID and try again."
+    },
+    "unavailable_device": {
+      "message": "Unavailable device"
+    },
+    "unavailable_device_tracker": {
+      "message": "Unavailable device tracker"
+    },
+    "unavailable_rule": {
+      "message": "Unavailable rule"
+    },
+    "unavailable_rule_suffix": {
+      "message": "(unavailable)"
+    },
+    "unavailable_user": {
+      "message": "Unavailable user"
+    },
+    "network_config_failed": {
+      "message": "The integration could not read the network segment report. Check the Firewalla connection and try again."
+    },
+    "network_usage_failed": {
+      "message": "The integration could not read the network segment usage report. Check the Firewalla connection and try again."
+    },
+    "flow_report_failed": {
+      "message": "The integration could not read the flow report. Check the Firewalla connection and try again."
+    },
+    "flow_report_scope_ambiguous": {
+      "message": "More than one {scope_kind} matched \"{scope_target}\". Use a stable ID for that scope instead."
+    },
+    "flow_report_scope_not_found": {
+      "message": "No {scope_kind} matched \"{scope_target}\". Check the selector and try again."
+    },
+    "network_name_ambiguous": {
+      "message": "More than one Firewalla network matches the name \"{network_name}\". Use the network UUID instead."
+    },
+    "network_not_found": {
+      "message": "No Firewalla network matched the requested selector. Check the network name or UUID and try again."
+    },
+    "network_required": {
+      "message": "Provide a network UUID or network name for this service call."
+    },
+    "network_selector_conflict": {
+      "message": "Provide either a network UUID or a network name, not both."
+    },
+    "pause_rule_timing_conflict": {
+      "message": "Provide either a duration or a resume time, not both."
+    },
+    "resume_at_in_past": {
+      "message": "The resume time must be in the future."
+    },
+    "run_internet_speed_test_failed": {
+      "message": "The integration could not start the internet speed test. Check the Firewalla connection and try again."
+    },
+    "rule_not_found": {
+      "message": "No live Firewalla rule matched \"{rule_id}\". Refresh the runtime inventory and try again."
+    },
+    "ssid_profile_not_found": {
+      "message": "The SSID profile \"{ssid_profile_id}\" does not match a current wireless network. Provide the profile UUID or the SSID name."
+    },
+    "set_host_dhcp_reservation_failed": {
+      "message": "The integration could not update the host DHCP reservation. Check the Firewalla connection and try again."
+    },
+    "set_host_dns_hostname_failed": {
+      "message": "The integration could not update the host DNS hostname. Check the Firewalla connection and try again."
+    },
+    "set_host_device_type_failed": {
+      "message": "The integration could not update the host device type. Check the Firewalla connection and try again."
+    },
+    "set_host_name_failed": {
+      "message": "The integration could not rename the host. Check the Firewalla connection and try again."
+    },
+    "set_host_membership_failed": {
+      "message": "The integration could not update the host membership. Check the Firewalla connection and try again."
+    },
+    "set_host_notify_failed": {
+      "message": "The integration could not update the host notification setting. Check the Firewalla connection and try again."
+    },
+    "speed_test_wan_name_ambiguous": {
+      "message": "More than one Firewalla WAN matches \"{wan_selector}\": {wan_choices}. Use the WAN UUID instead."
+    },
+    "speed_test_wan_not_found": {
+      "message": "No Firewalla WAN matched \"{wan_selector}\". Available WANs: {wan_choices}. Use the WAN name, the interface name, or the WAN UUID."
+    },
+    "speed_test_wan_required": {
+      "message": "Choose a WAN name or WAN UUID before running the internet speed test. Available WANs: {wan_choices}."
+    },
+    "speed_test_wan_selector_conflict": {
+      "message": "Provide either a WAN UUID or a WAN name, not both."
+    },
+    "time_usage_end_before_begin": {
+      "message": "The end time must be after the begin time."
+    },
+    "time_usage_scope_ambiguous": {
+      "message": "More than one {scope_kind} matched \"{scope_target}\". Use a stable ID for that scope instead."
+    },
+    "time_usage_scope_not_found": {
+      "message": "No {scope_kind} matched \"{scope_target}\". Check the selector and try again."
+    },
+    "time_usage_failed": {
+      "message": "The integration could not read the time usage report. Check the Firewalla connection and try again."
+    },
+    "wake_host_failed": {
+      "message": "The integration could not wake the host. Check the Firewalla connection and try again."
+    },
+    "delete_host_failed": {
+      "message": "The integration could not delete the host. Check the Firewalla connection and try again."
+    },
+    "delete_host_confirm_required": {
+      "message": "Deleting a host is destructive. Set confirm to true to proceed."
+    },
+    "delete_alarms_confirm_required": {
+      "message": "Alarm deletion is permanent. Set confirm to true to proceed."
+    },
+    "delete_rule_confirm_required": {
+      "message": "Rule deletion permanently removes its enforcement. Set confirm to true to proceed."
+    },
+    "delete_rule_failed": {
+      "message": "The integration could not delete the rule. Check the Firewalla connection and try again."
+    },
+    "alarm_not_found": {
+      "message": "No active or archived alarm matched that alarm ID."
+    },
+    "alarm_scope_target_required": {
+      "message": "A target is required for the {scope_kind} scope."
+    },
+    "alarm_selector_required": {
+      "message": "Provide the required alarm target or identifier for this operation."
+    },
+    "selector_conflict": {
+      "message": "Provide only one of {selector_fields}."
+    },
+    "selector_required": {
+      "message": "Provide exactly one of {selector_fields}."
+    },
+    "alarm_operation_failed": {
+      "message": "The integration could not complete the alarm operation. Check the Firewalla connection and try again."
+    },
+    "alarm_archived_requires_refresh": {
+      "message": "Archived alarms are read from the box, not the cached snapshot. Set refresh to true to include them."
+    },
+    "wan_usage_failed": {
+      "message": "The integration could not read WAN data usage. Check the Firewalla connection and try again."
+    },
+    "wan_usage_history_period_required": {
+      "message": "History period is required when history count is greater than zero."
+    },
+    "wan_events_failed": {
+      "message": "The integration could not read WAN events. Check the Firewalla connection and try again."
+    },
+    "wrong_integration_entry": {
+      "message": "The requested config entry does not belong to Local Firewalla."
+    }
+  },
+  "services": {
+    "get_alarms": {
+      "name": "Get alarms",
+      "description": "Return the newest active alarms and optionally archived alarms with normalized details and shared report metadata. Each alarm carries its own exception_id; the full silence-exception table is only included when requested.",
+      "fields": {
+        "limit": {
+          "name": "Limit",
+          "description": "Optional. Defaults to 10, maximum 500. Returns the newest matching records; the local runtime has no cursor or time-window filter."
+        },
+        "include_archived": {
+          "name": "Include archived",
+          "description": "Optional. Include archived alarms in the result. Requires refresh to be true, because the archived set is box-retained history the cached snapshot does not hold."
+        },
+        "refresh": {
+          "name": "Refresh",
+          "description": "Optional. Defaults to false, reading the cached snapshot, which reflects an archive already made in this session. Set true to poll the box; required when include_archived is true."
+        },
+        "alarm_type": {
+          "name": "Alarm type",
+          "description": "Optional. Filter by alarm type. A raw ALARM_* value or a supported group (security, abnormal_upload, or open_port). Matches the alarm_type field on the returned records."
+        },
+        "include_exceptions": {
+          "name": "Include silence records",
+          "description": "Optional. Add the full silence-exception table. Defaults to false; each alarm already carries its exception_id. Set this only to find a silence to unmute."
+        },
+        "detail": {
+          "name": "Fetch detail",
+          "description": "Optional. Fetch extended details with one additional request per returned alarm."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "get_rules": {
+      "name": "Get rules",
+      "description": "Return the current live policy rules as a flat, selectable list with rule id, action, enabled and paused state, target, scope, and any originating alarm. Use this to resolve the rule target for pause_rule and resume_rule.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        },
+        "enabled": {
+          "name": "Enabled",
+          "description": "Optional. Filter by enabled state."
+        },
+        "action": {
+          "name": "Action",
+          "description": "Optional. Filter by action: 'block', 'allow', 'qos', or 'disturb'."
+        },
+        "target_type": {
+          "name": "Target type",
+          "description": "Optional. Filter by target type, for example 'category', 'mac', 'ip', 'dns', or 'network'."
+        },
+        "applies_to": {
+          "name": "Applies to",
+          "description": "Optional. Filter to rules governing one group, user, or network name. A host's group_name from get_hosts is the value to pass here. Matches exactly."
+        },
+        "include_purpose": {
+          "name": "Include purpose",
+          "description": "Optional. Include product-owned DAP or family rules, which are hidden by default."
+        },
+        "include_system_managed": {
+          "name": "Include system-managed",
+          "description": "Optional. Include rules owned by a Firewalla subsystem, such as alarm-intel auto-blocks. Hidden by default."
+        },
+        "alarm_id": {
+          "name": "Alarm ID",
+          "description": "Optional. Filter to the rule an alarm created, by alarm id. Pair it with include_system_managed, since those rules are hidden by default. Use it to find the rule to unblock."
+        }
+      }
+    },
+    "get_system_overview": {
+      "name": "Get system overview",
+      "description": "Return a curated system summary: appliance health, the networks with per-network device counts, and counts for devices, VPN peers, groups, users, rules, and alarms, plus per-WAN speed-test and quality metrics. Counts and identities only, never record collections. Use include to add the group and user names and ids that other services accept as selectors.",
+      "fields": {
+        "include": {
+          "name": "Include",
+          "description": "Optional. 'identifiers' adds the group and user names and ids. Other services accept those ids as selectors."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "sync_runtime": {
+      "name": "Sync runtime",
+      "description": "Poll the Firewalla box now and report when the snapshot was taken. Requests within the coordinator's debounce window are coalesced, so calling this alongside other actions still costs at most one poll.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "create_rule": {
+      "name": "Create rule",
+      "description": "Create a persistent block rule, optionally scoped to an alarm's target. Blocking a target from an alarm creates an ordinary policy rule that records the alarm id as a back-reference.",
+      "fields": {
+        "alarm_id": {
+          "name": "Alarm ID",
+          "description": "Optional. Build the block from an alarm's target and device scope, recording the alarm id on the new rule. Provide this or target_type and target_value."
+        },
+        "target_type": {
+          "name": "Target type",
+          "description": "Optional. Required with target_value when alarm_id is omitted."
+        },
+        "target_value": {
+          "name": "Target value",
+          "description": "Optional. Required with target_type when alarm_id is omitted. The domain, IP, or MAC to block."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        },
+        "host_mac": {
+          "name": "Host MAC",
+          "description": "Apply the rule to this scope. Optional. Provide exactly one scope selector."
+        },
+        "host_name": {
+          "name": "Host name",
+          "description": "Apply the rule to this scope. Optional. Provide exactly one scope selector."
+        },
+        "group_id": {
+          "name": "Group ID",
+          "description": "Apply the rule to this scope. Optional. Provide exactly one scope selector."
+        },
+        "group_name": {
+          "name": "Group name",
+          "description": "Apply the rule to this scope. Optional. Provide exactly one scope selector."
+        },
+        "user_id": {
+          "name": "User ID",
+          "description": "Apply the rule to this scope. Optional. Provide exactly one scope selector."
+        },
+        "user_name": {
+          "name": "User name",
+          "description": "Apply the rule to this scope. Optional. Provide exactly one scope selector."
+        },
+        "network_uuid": {
+          "name": "Network UUID",
+          "description": "Apply the rule to this scope. Optional. Provide exactly one scope selector."
+        },
+        "network_name": {
+          "name": "Network name",
+          "description": "Apply the rule to this scope. Optional. Provide exactly one scope selector."
+        },
+        "all_hosts": {
+          "name": "All hosts",
+          "description": "Optional. The wide scope must be stated explicitly, because on the wire an empty scope means every host."
+        }
+      }
+    },
+    "archive_alarms": {
+      "name": "Archive alarms",
+      "description": "Move one alarm or the whole active set to the archive. Archived alarms remain retrievable.",
+      "fields": {
+        "alarm_id": {
+          "name": "Alarm ID (Optional)",
+          "description": "Archive one alarm. Provide either this or Alarm status."
+        },
+        "alarm_status": {
+          "name": "Alarm status (Optional)",
+          "description": "Archive the whole set. Only active, since an already-archived alarm has nothing left to archive. Provide either this or Alarm ID."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "delete_alarms": {
+      "name": "Delete alarms",
+      "description": "Permanently delete one alarm or a whole set. This cannot be undone.",
+      "fields": {
+        "alarm_id": {
+          "name": "Alarm ID (Optional)",
+          "description": "Delete one alarm. Provide exactly one of Alarm ID or Alarm status."
+        },
+        "alarm_status": {
+          "name": "Alarm status (Optional)",
+          "description": "Delete the active or archived set. Provide exactly one of Alarm ID or Alarm status."
+        },
+        "confirm": {
+          "name": "Confirm permanent deletion",
+          "description": "Set to true to acknowledge that alarm records will be permanently deleted."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "mute_alarm": {
+      "name": "Mute alarm",
+      "description": "Create a scoped silence for an alarm type, domain, or IP address.",
+      "fields": {
+        "alarm_id": {
+          "name": "Alarm ID (Optional)",
+          "description": "Use an active or archived alarm to resolve an omitted domain/IP target."
+        },
+        "alarm_target_type": {
+          "name": "Alarm target type",
+          "description": "Choose alarm_type, domain, or ip."
+        },
+        "alarm_target_value": {
+          "name": "Alarm target value (Optional)",
+          "description": "Raw ALARM_* identifier, domain, or IP. May be resolved from alarm_id where available."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Choose 1h, today in the Firewalla box timezone, or always."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        },
+        "host_mac": {
+          "name": "Host MAC",
+          "description": "Silence for this scope. Optional. Provide exactly one scope selector."
+        },
+        "host_name": {
+          "name": "Host name",
+          "description": "Silence for this scope. Optional. Provide exactly one scope selector."
+        },
+        "group_id": {
+          "name": "Group ID",
+          "description": "Silence for this scope. Optional. Provide exactly one scope selector."
+        },
+        "group_name": {
+          "name": "Group name",
+          "description": "Silence for this scope. Optional. Provide exactly one scope selector."
+        },
+        "user_id": {
+          "name": "User ID",
+          "description": "Silence for this scope. Optional. Provide exactly one scope selector."
+        },
+        "user_name": {
+          "name": "User name",
+          "description": "Silence for this scope. Optional. Provide exactly one scope selector."
+        },
+        "network_uuid": {
+          "name": "Network UUID",
+          "description": "Silence for this scope. Optional. Provide exactly one scope selector."
+        },
+        "network_name": {
+          "name": "Network name",
+          "description": "Silence for this scope. Optional. Provide exactly one scope selector."
+        },
+        "all_hosts": {
+          "name": "All hosts",
+          "description": "Optional. The wide scope must be stated explicitly, because on the wire an empty scope means every host."
+        }
+      }
+    },
+    "unmute_alarm": {
+      "name": "Unmute alarm",
+      "description": "Remove a silence by exception ID or an alarm-linked silence by alarm ID. Provide exactly one identifier.",
+      "fields": {
+        "alarm_id": {
+          "name": "Alarm ID (Optional)",
+          "description": "Use the originating alarm ID for an alarm-linked silence."
+        },
+        "exception_id": {
+          "name": "Exception ID (Optional)",
+          "description": "Use the silence ID returned by get_alarms."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "delete_rule": {
+      "name": "Delete rule",
+      "description": "Permanently delete one live policy rule, including a rule created by an alarm block action.",
+      "fields": {
+        "rule_id": {
+          "name": "Rule ID",
+          "description": "ID of the live rule from the runtime inventory."
+        },
+        "confirm": {
+          "name": "Confirm deletion",
+          "description": "Set to true to acknowledge permanent rule deletion."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "get_hosts": {
+      "name": "Get hosts",
+      "description": "Return the Firewalla host (device) records with naming fields, IP address, device type, kind, group membership, and online state. Filters narrow the result on the box. Non-admin; for the full runtime inventory use get_runtime_inventory.",
+      "fields": {
+        "detail": {
+          "name": "Detail",
+          "description": "Optional. 'summary' (default) omits the derivable dns_fqdn, the unreliable dhcp_name, and the nested ip_assignment, flattening its useful parts to ip_assignment_mode and reserved_ipv4. Use 'full' for the complete record."
+        },
+        "host_name": {
+          "name": "Host name",
+          "description": "Optional. Substring match on the host name. Use it to find one device instead of listing every host."
+        },
+        "host_mac": {
+          "name": "Host MAC",
+          "description": "Optional. Exact host MAC address."
+        },
+        "group_name": {
+          "name": "Group name",
+          "description": "Optional. Exact group or user name to filter by. Matches exactly, so filter one name at a time."
+        },
+        "kind": {
+          "name": "Kind",
+          "description": "Optional. 'mac_host' for a normal device, 'pseudo_host' to return only VPN peers. Peers have no MAC address, so they cannot be used with host actions that take one."
+        },
+        "network_uuid": {
+          "name": "Network UUID",
+          "description": "Optional. Filter to the devices on one network."
+        },
+        "online": {
+          "name": "Online",
+          "description": "Optional. Filter by connectivity. Uses the same activity-window definition as the device counts on the system-status sensor."
+        },
+        "user": {
+          "name": "User ID",
+          "description": "Optional. Filter to hosts belonging to one user id."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before building the host records."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "get_runtime_inventory": {
+      "name": "Get rule and runtime inventory",
+      "description": "Return the current Firewalla rule, group, user, and related runtime inventory as structured data plus a markdown summary.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "get_network_config": {
+      "name": "Get network segment report",
+      "description": "Return one configuration-oriented network segment report in the shared report envelope from the Firewalla local API.",
+      "fields": {
+        "network_uuid": {
+          "name": "Network UUID (Optional)",
+          "description": "Required unless you provide network name. Use the Firewalla network UUID for deterministic automations."
+        },
+        "network_name": {
+          "name": "Network name (Optional)",
+          "description": "Required unless you provide network UUID. Use the current Firewalla network display name for interactive use."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before resolving the network selector and building the report."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        },
+        "include": {
+          "name": "Include",
+          "description": "Optional. 'hosts' adds the network's device list, which is absent by default because those rows carry MAC addresses, hostnames, IPs, and reservations. The summary host_count is the device count and does not change with this option."
+        }
+      }
+    },
+    "get_flow_report": {
+      "name": "Get flow report",
+      "description": "Return one flow report for a device, group, or user in the shared report envelope from the Firewalla local API.",
+      "fields": {
+        "host_mac": {
+          "name": "Host MAC",
+          "description": "Optional. Scope the report to a host by MAC. Provide exactly one scope selector."
+        },
+        "host_name": {
+          "name": "Host name",
+          "description": "Optional. Scope the report to a host by name. Provide exactly one scope selector."
+        },
+        "group_id": {
+          "name": "Group ID",
+          "description": "Optional. Scope the report to a group by id. Provide exactly one scope selector."
+        },
+        "group_name": {
+          "name": "Group name",
+          "description": "Optional. Scope the report to a group by name. Provide exactly one scope selector."
+        },
+        "user_id": {
+          "name": "User ID",
+          "description": "Optional. Scope the report to a user by id. Provide exactly one scope selector."
+        },
+        "user_name": {
+          "name": "User name",
+          "description": "Optional. Scope the report to a user by name. Provide exactly one scope selector."
+        },
+        "window_hours": {
+          "name": "Window hours (Optional)",
+          "description": "Optional. Defaults to 24, which is the window Firewalla itself serves. There is no maximum, but the box retains about 24 hours of flow data, so a wider request is silently served as 24 hours: read window_is_clamped and window_hours_served in the response rather than assuming the requested window."
+        },
+        "detail": {
+          "name": "Detail (Optional)",
+          "description": "Optional. Defaults to summary. Summary returns totals, ranked destinations, the blocked breakdown, LAN peers, and the member ranking. Records adds the blocked and regular flow records, which are separate reads."
+        },
+        "record_count": {
+          "name": "Record count (Optional)",
+          "description": "Optional. Defaults to 300. The page size for a records read. Firewalla caps a single response at 5000 records and needs pagination beyond that, so ask for everything with fetch_all_records rather than a larger count."
+        },
+        "fetch_all_records": {
+          "name": "Fetch all records (Optional)",
+          "description": "Optional. Defaults to false. Walk the record cursor until the box stops returning more, instead of fetching one page. A walk that hits its deadline returns truncated true with a cursor, so a partial result is never mistaken for a complete one."
+        },
+        "include": {
+          "name": "Include",
+          "description": "Optional. 'host_detail' adds the host identifiers the caller did not itself name: the member ranking, each destination's host IDs, and each record's host ID and address. It is absent by default because a group report would otherwise carry the household's device inventory. Destination hostnames and addresses are always returned, and a host scope needs no flag, since it names nothing beyond the host asked for."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before resolving the scope and building the report. Flow data itself is always read live."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "get_network_usage": {
+      "name": "Get network segment usage",
+      "description": "Return one window-selected usage-oriented network segment report in the shared report envelope from the Firewalla local API. Totals in bytes over a window of at least 60 minutes; for the current per-host rate use get_live_throughput.",
+      "fields": {
+        "network_uuid": {
+          "name": "Network UUID (Optional)",
+          "description": "Required unless you provide network name. Use the Firewalla network UUID for deterministic automations."
+        },
+        "network_name": {
+          "name": "Network name (Optional)",
+          "description": "Required unless you provide network UUID. Use the current Firewalla network display name for interactive use."
+        },
+        "window": {
+          "name": "Window",
+          "description": "Required. Choose the primary activity window to report."
+        },
+        "top_n": {
+          "name": "Top N rankings",
+          "description": "Optional. Defaults to 5. Limit how many top device, app, category, upload, and download ranking rows the report returns."
+        },
+        "include": {
+          "name": "Include sections",
+          "description": "Optional. Add raw metric sample sections for the selected window. The default report already includes selected-window summaries plus activity-derived devices, apps, and categories when Firewalla exposes them."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before resolving the network selector and building the report."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "get_speed_tests": {
+      "name": "Get speed test results",
+      "description": "Return normalized Firewalla internet speed test results from the coordinator refresh path.",
+      "fields": {
+        "wan_uuid": {
+          "name": "WAN UUID (Optional)",
+          "description": "Filter results to one WAN UUID."
+        },
+        "wan_name": {
+          "name": "WAN name (Optional)",
+          "description": "Filter results to one WAN display name."
+        },
+        "limit": {
+          "name": "Result limit",
+          "description": "Optional. Defaults to 1 so the service can easily return only the most recent result."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before reading results."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "get_internet_quality": {
+      "name": "Get internet quality report",
+      "description": "Return normalized Firewalla internet-quality samples (ping latency and packet loss) from the manager cache.",
+      "fields": {
+        "wan_uuid": {
+          "name": "WAN UUID (Optional)",
+          "description": "Filter samples to one WAN UUID."
+        },
+        "wan_name": {
+          "name": "WAN name (Optional)",
+          "description": "Filter samples to one WAN display name."
+        },
+        "limit": {
+          "name": "Sample limit",
+          "description": "Optional. Defaults to 1 so the service can easily return only the most recent sample."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before reading samples."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "get_live_throughput": {
+      "name": "Get live throughput",
+      "description": "Return live throughput in bytes per second, read from the box now. One host, one network, or every host, depending on the selectors given. A rate, not a total; for data volume over a window use get_network_usage. Network figures are that interface's counters and exclude same-segment traffic between hosts; host figures are complete.",
+      "fields": {
+        "host_mac": {
+          "name": "Host MAC (Optional)",
+          "description": "Report this one host. Cannot be combined with a network selector. Uses the box's single-host query, so the answer is that device alone with no interface counters, and an idle device reports zero rather than being omitted. It samples across the same window as the other scopes."
+        },
+        "host_name": {
+          "name": "Host name (Optional)",
+          "description": "Report this one host, by the name get_hosts reports. Cannot be combined with a network selector."
+        },
+        "network_uuid": {
+          "name": "Network UUID (Optional)",
+          "description": "Limit the answer to one network by UUID. A WAN is accepted here, which is how to ask what the internet link is doing."
+        },
+        "network_name": {
+          "name": "Network name (Optional)",
+          "description": "Limit the answer to one network by display name. A WAN is accepted here."
+        },
+        "top_n": {
+          "name": "Host limit",
+          "description": "Optional. Defaults to 10. The number of busiest hosts to return."
+        },
+        "sample_seconds": {
+          "name": "Sample window",
+          "description": "Optional. Defaults to 10. Seconds to average over. Any value from 2 to 30 is accepted and rounded up to the next even second, because the box averages one reading every 2 seconds; the response reports the window it served and the request that was rounded. Streaming arrives in bursts, so a longer window shows a player's real rate; the call takes about this long."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "wake_host": {
+      "name": "Wake host",
+      "description": "Send a Wake-on-LAN command to one Firewalla host.",
+      "fields": {
+        "host_mac": {
+          "name": "Host MAC (Optional)",
+          "description": "Use the Firewalla host MAC for deterministic automations."
+        },
+        "host_name": {
+          "name": "Host name (Optional)",
+          "description": "Use the current Firewalla host display name for interactive use."
+        },
+        "host_id": {
+          "name": "Host ID (Optional)",
+          "description": "Alternate host identity selector. It currently resolves to the same normalized Firewalla host identity as the host MAC."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host selector and sending the Wake-on-LAN command."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "delete_host": {
+      "name": "Delete host",
+      "description": "Permanently delete one or more Firewalla host devices identified by MAC.",
+      "fields": {
+        "host_mac": {
+          "name": "Host MAC",
+          "description": "Required. One or more Firewalla host MACs to permanently delete. Provide multiple values as a comma-separated list."
+        },
+        "confirm": {
+          "name": "Confirm",
+          "description": "Required. Must be set to true to acknowledge this destructive action permanently removes the device."
+        },
+        "refresh": {
+          "name": "Refresh",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before deleting the hosts."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "set_host_name": {
+      "name": "Set host name",
+      "description": "Set one Firewalla host custom name through the host-scoped rename path.",
+      "fields": {
+        "new_name": {
+          "name": "New name",
+          "description": "Required. Send this exact host name to Firewalla without changes."
+        },
+        "host_mac": {
+          "name": "Host MAC (Optional)",
+          "description": "Use the Firewalla host MAC for deterministic automations."
+        },
+        "host_name": {
+          "name": "Host name (Optional)",
+          "description": "Use the current Firewalla host display name or full host label."
+        },
+        "host_id": {
+          "name": "Host ID (Optional)",
+          "description": "Alternate host selector. It currently resolves to the same host as the MAC selector."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host and sending the rename command."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "set_host_dns_hostname": {
+      "name": "Set host DNS hostname",
+      "description": "Set one Firewalla host DNS hostname override through the host-scoped hostDomain path.",
+      "fields": {
+        "dns_hostname": {
+          "name": "DNS hostname",
+          "description": "Required. Send this exact DNS hostname override to Firewalla without changes."
+        },
+        "host_mac": {
+          "name": "Host MAC (Optional)",
+          "description": "Use the Firewalla host MAC for deterministic automations."
+        },
+        "host_name": {
+          "name": "Host name (Optional)",
+          "description": "Use the current Firewalla host display name or full host label."
+        },
+        "host_id": {
+          "name": "Host ID (Optional)",
+          "description": "Alternate host selector. It currently resolves to the same host as the MAC selector."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host and sending the DNS hostname override."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "set_host_device_type": {
+      "name": "Set host device type",
+      "description": "Set one Firewalla host device type through the feedback device.detect path.",
+      "fields": {
+        "host_device_type": {
+          "name": "Host device type",
+          "description": "Required. Choose one known Firewalla host device type value from the current runtime category set. Supported values: desktop, phone, tablet, wearable, personal_default, console, smart speaker, tv, projector, entertainment_default, switch, automation, iot_default, peripheral, router, camera, network_default, nas, printer, security, sensor, car browser, business, medical, ap."
+        },
+        "host_mac": {
+          "name": "Host MAC (Optional)",
+          "description": "Use the Firewalla host MAC for deterministic automations."
+        },
+        "host_name": {
+          "name": "Host name (Optional)",
+          "description": "Use the current Firewalla host display name or full host label."
+        },
+        "host_id": {
+          "name": "Host ID (Optional)",
+          "description": "Alternate host selector. It currently resolves to the same host as the MAC selector."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host and sending the device type override."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "set_host_notify_when_next_online": {
+      "name": "Set host notify when next online",
+      "description": "Turn the selected host's notify-when-next-online setting on or off.",
+      "fields": {
+        "enabled": {
+          "name": "Enabled",
+          "description": "Required. Turn the selected host's notify-when-next-online setting on or off."
+        },
+        "host_mac": {
+          "name": "Host MAC (Optional)",
+          "description": "Use the Firewalla host MAC for deterministic automations."
+        },
+        "host_name": {
+          "name": "Host name (Optional)",
+          "description": "Use the current Firewalla host display name or full host label for interactive use."
+        },
+        "host_id": {
+          "name": "Host ID (Optional)",
+          "description": "Alternate host identity selector. It currently resolves to the same normalized Firewalla host identity as the host MAC."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host selector and sending the notification-setting change."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "set_host_notify_when_next_offline": {
+      "name": "Set host notify when next offline",
+      "description": "Turn the selected host's notify-when-next-offline setting on or off.",
+      "fields": {
+        "enabled": {
+          "name": "Enabled",
+          "description": "Required. Turn the selected host's notify-when-next-offline setting on or off."
+        },
+        "host_mac": {
+          "name": "Host MAC (Optional)",
+          "description": "Use the Firewalla host MAC for deterministic automations."
+        },
+        "host_name": {
+          "name": "Host name (Optional)",
+          "description": "Use the current Firewalla host display name or full host label for interactive use."
+        },
+        "host_id": {
+          "name": "Host ID (Optional)",
+          "description": "Alternate host identity selector. It currently resolves to the same normalized Firewalla host identity as the host MAC."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host selector and sending the notification-setting change."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "set_host_dhcp_reservation": {
+      "name": "Set host DHCP reservation",
+      "description": "Set or clear one host-scoped DHCP reservation on one Firewalla network.",
+      "fields": {
+        "mode": {
+          "name": "Reservation mode",
+          "description": "Required. Choose static to reserve an IPv4 address for the selected host on the selected network, or dynamic to clear the reservation."
+        },
+        "reserved_ipv4": {
+          "name": "Reserved IPv4 (Optional)",
+          "description": "Required when the reservation mode is static. Omit it when the reservation mode is dynamic."
+        },
+        "host_mac": {
+          "name": "Host MAC (Optional)",
+          "description": "Use the Firewalla host MAC for deterministic automations."
+        },
+        "host_name": {
+          "name": "Host name (Optional)",
+          "description": "Use the current Firewalla host display name or full host label for interactive use."
+        },
+        "host_id": {
+          "name": "Host ID (Optional)",
+          "description": "Alternate host identity selector. It currently resolves to the same normalized Firewalla host identity as the host MAC."
+        },
+        "network_uuid": {
+          "name": "Network UUID (Optional)",
+          "description": "Use the Firewalla network UUID for deterministic automations. If you omit it for a static reservation, the integration will try to infer the network from the reserved IPv4 address."
+        },
+        "network_name": {
+          "name": "Network name (Optional)",
+          "description": "Use the current Firewalla network display name for interactive use. If you omit it for a static reservation, the integration will try to infer the network from the reserved IPv4 address."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host and network selectors, validating the requested reservation, and sending the reservation change."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "set_host_membership": {
+      "name": "Set host membership",
+      "description": "Set or clear the single group or user a device belongs to on the Firewalla box. DESTRUCTIVE - assigning a device to a group or a user permanently DELETES THE RULES ATTACHED TO THAT DEVICE, including enabled rules you created, and they cannot be restored. Rules attached to groups or users are NOT affected, including the user this device is leaving. This matches the Firewalla app, which warns about it when you assign a device.",
+      "fields": {
+        "group_name": {
+          "name": "Group name (Optional)",
+          "description": "Assign the device to this group. Provide this or Group ID, and nothing else unless you are clearing. Names are matched against groups only, never against users. Permanently deletes the rules attached to this device; group and user rules are unaffected."
+        },
+        "group_id": {
+          "name": "Group ID (Optional)",
+          "description": "Assign the device to the group with this Firewalla tag id. Use this instead of Group name when two groups share a name. Permanently deletes the rules attached to this device; group and user rules are unaffected."
+        },
+        "user_name": {
+          "name": "User name (Optional)",
+          "description": "Assign the device to this Firewalla user. Provide this or User ID, and nothing else unless you are clearing. Names are matched against users only, never against groups. Permanently deletes the rules attached to this device; group and user rules are unaffected."
+        },
+        "user_id": {
+          "name": "User ID (Optional)",
+          "description": "Assign the device to the user with this Firewalla user id. Use this instead of User name when two users share a name. Permanently deletes the rules attached to this device; group and user rules are unaffected."
+        },
+        "clear": {
+          "name": "Clear membership (Optional)",
+          "description": "Defaults to false. Set to true to remove the device's current group or user assignment. Cannot be combined with a group or user field. The rules attached to this device are permanently deleted here too, leaving it with no rules until you add some; group and user rules are unaffected."
+        },
+        "host_mac": {
+          "name": "Host MAC (Optional)",
+          "description": "Use the Firewalla host MAC for deterministic automations."
+        },
+        "host_name": {
+          "name": "Host name (Optional)",
+          "description": "Use the current Firewalla host display name or full host label for interactive use."
+        },
+        "host_id": {
+          "name": "Host ID (Optional)",
+          "description": "Alternate host identity selector. It currently resolves to the same normalized Firewalla host identity as the host MAC."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host and membership selectors and sending the change."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "get_time_usage": {
+      "name": "Get time usage report",
+      "description": "Return one normalized scoped time-usage report from the Firewalla local API.",
+      "fields": {
+        "host_mac": {
+          "name": "Host MAC",
+          "description": "Optional. Scope the report to a host by MAC. Provide exactly one scope selector."
+        },
+        "host_name": {
+          "name": "Host name",
+          "description": "Optional. Scope the report to a host by name. Provide exactly one scope selector."
+        },
+        "group_id": {
+          "name": "Group ID",
+          "description": "Optional. Scope the report to a group by id. Provide exactly one scope selector."
+        },
+        "group_name": {
+          "name": "Group name",
+          "description": "Optional. Scope the report to a group by name. Provide exactly one scope selector."
+        },
+        "user_id": {
+          "name": "User ID",
+          "description": "Optional. Scope the report to a user by id. Provide exactly one scope selector."
+        },
+        "user_name": {
+          "name": "User name",
+          "description": "Optional. Scope the report to a user by name. Provide exactly one scope selector."
+        },
+        "begin": {
+          "name": "Begin",
+          "description": "Required. Local date and time for the beginning of the usage window."
+        },
+        "end": {
+          "name": "End",
+          "description": "Required. Local date and time for the end of the usage window."
+        },
+        "granularity": {
+          "name": "Granularity",
+          "description": "Required. Choose whether the primary report periods should be daily or hourly."
+        },
+        "sections": {
+          "name": "Sections (Optional)",
+          "description": "Limit the report to the named major sections. When omitted, full returns all major sections and summary returns internet plus app totals. A non-empty app filter also keeps the apps section visible."
+        },
+        "include": {
+          "name": "Include detail (Optional)",
+          "description": "Add per-device interval detail when Firewalla returns it for the selected scope and apps."
+        },
+        "detail": {
+          "name": "Detail (Optional)",
+          "description": "Defaults to standard. Summary returns the smallest default section set, while standard returns the normal report depth."
+        },
+        "app_ids": {
+          "name": "App IDs",
+          "description": "Optional. Provide a comma-separated list in the UI, or a list in YAML. Omit this field to return all available app sections. A non-empty list also keeps the apps section in the response."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "get_wan_usage": {
+      "name": "Get WAN data usage",
+      "description": "Return one normalized WAN data-usage report with current and history month, week, and day sections.",
+      "fields": {
+        "wan_uuid": {
+          "name": "WAN UUID (Optional)",
+          "description": "Filter results to one WAN UUID."
+        },
+        "wan_name": {
+          "name": "WAN name (Optional)",
+          "description": "Filter results to one WAN display name."
+        },
+        "refresh": {
+          "name": "Refresh first",
+          "description": "Optional. Defaults to true. Refresh the Firewalla runtime before reading current WAN data."
+        },
+        "current_periods": {
+          "name": "Current periods (Optional)",
+          "description": "Defaults to current month unless you request only history. Supported values are month, week, and day."
+        },
+        "history_period": {
+          "name": "History period (Optional)",
+          "description": "Required when history count is greater than zero. Supported values are month, week, and day."
+        },
+        "history_count": {
+          "name": "History count (Optional)",
+          "description": "Number of full history periods to include. Defaults to 0. Historical periods are always full periods."
+        },
+        "include": {
+          "name": "Include sections (Optional)",
+          "description": "Add history rows or nested subperiod breakdowns where the selected periods support them."
+        },
+        "detail": {
+          "name": "Detail (Optional)",
+          "description": "Defaults to summary. Use full only when you want nested subperiod breakdowns where the selected periods support them."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "get_wan_events": {
+      "name": "Get WAN events",
+      "description": "Return normalized WAN health timeline events from the Firewalla local API.",
+      "fields": {
+        "wan_uuid": {
+          "name": "WAN UUID (Optional)",
+          "description": "Filter events to one WAN UUID when the event applies to that WAN."
+        },
+        "wan_name": {
+          "name": "WAN name (Optional)",
+          "description": "Filter events to one WAN display name."
+        },
+        "limit": {
+          "name": "Event limit",
+          "description": "Optional. Defaults to 100. Firewalla app captures confirmed paged reads through limit_count."
+        },
+        "offset": {
+          "name": "Event offset",
+          "description": "Optional. Defaults to 0 so you can page older events."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        },
+        "window_days": {
+          "name": "Window (days)",
+          "description": "Optional. Defaults to 7. How many days back to look; use 0 for no time bound."
+        },
+        "include_dns": {
+          "name": "Include DNS probes",
+          "description": "Optional. Defaults to false. The box's internal DNS health probes are not WAN events and are excluded by default."
+        }
+      }
+    },
+    "pause_rule": {
+      "name": "Pause rule",
+      "description": "Pause one managed Firewalla rule. Provide either a duration or a resume time. If you provide neither, the rule stays paused until resumed.",
+      "fields": {
+        "rule_id": {
+          "name": "Rule ID",
+          "description": "Enter the rule ID shown on a Firewalla rule switch, or a selected rule ID from the runtime inventory for this Firewalla setup."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Optional. How long to pause the rule, for example 30m, 4h, or 2d 4h 30m."
+        },
+        "resume_at": {
+          "name": "Resume at",
+          "description": "Optional. A local date and time when the rule should resume."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "run_internet_speed_test": {
+      "name": "Run internet speed test",
+      "description": "Start an internet speed test on one Firewalla WAN interface.",
+      "fields": {
+        "wan_uuid": {
+          "name": "WAN UUID (Optional)",
+          "description": "Use the Firewalla WAN UUID for deterministic automations."
+        },
+        "wan_name": {
+          "name": "WAN name (Optional)",
+          "description": "Use the WAN display name shown by Firewalla. If only one WAN is available, you can omit both WAN selectors."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "resume_rule": {
+      "name": "Resume rule",
+      "description": "Resume one managed Firewalla rule immediately.",
+      "fields": {
+        "rule_id": {
+          "name": "Rule ID",
+          "description": "Enter the rule ID shown on a Firewalla rule switch, or a selected rule ID from the runtime inventory for this Firewalla setup."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "set_ssid_paused": {
+      "name": "Set SSID paused",
+      "description": "Pause or resume one AP7 wireless network (SSID profile).",
+      "fields": {
+        "ssid_profile_id": {
+          "name": "SSID profile",
+          "description": "The UUID or SSID name of the wireless network to toggle. Get the list from the get_wireless_status service."
+        },
+        "enabled": {
+          "name": "Enabled",
+          "description": "Set to true to enable (unpause) the wireless network, or false to pause it."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "get_wireless_status": {
+      "name": "Get wireless status",
+      "description": "Returns the current wireless configuration (SSID profiles and access points) as structured data. SSID profiles include the SSID, band, encryption, paused state, VLAN, and interface. Access points include the name, model, channels, and LED state. For Firewalla boxes without AP7 access points, the returned sections are empty.",
+      "fields": {
+        "refresh": {
+          "name": "Refresh",
+          "description": "Set to true to poll the Firewalla box for current data first. Defaults to false, which reads the last snapshot — fast, and current to within the polling interval."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this if you have more than one Firewalla setup. It targets one specific setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "block": {
+      "name": "Block (app-style)",
+      "description": "Turn on a block tile or app block for a device, group, user, network or the box. Give minutes or until for a timed block, or always for a permanent one; with none of them the target's Block timer decides.",
+      "fields": {
+        "target": {
+          "name": "Target",
+          "description": "A device MAC or IP, a group, user or network name, `group:5` style id, or `box`."
+        },
+        "block": {
+          "name": "Block",
+          "description": "A tile (internet, gaming, social, video, porn, gambling, violence, drugs, p2p, shopping, vpn_sites) or an app id such as youtube."
+        },
+        "minutes": {
+          "name": "Block for (minutes)",
+          "description": "Block for this many minutes, then lift the block by itself."
+        },
+        "until": {
+          "name": "Block until",
+          "description": "Block until this time."
+        },
+        "always": {
+          "name": "Always block",
+          "description": "Block until turned off."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "unblock": {
+      "name": "Unblock (app-style)",
+      "description": "Turn a block tile or app block off for a target.",
+      "fields": {
+        "target": {
+          "name": "Target",
+          "description": "A device MAC or IP, a group, user or network name, `group:5` style id, or `box`."
+        },
+        "block": {
+          "name": "Block",
+          "description": "The tile key or app id to unblock."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "set_toggle": {
+      "name": "Set a Firewalla toggle",
+      "description": "Turn a Firewalla toggle on or off for a target.",
+      "fields": {
+        "target": {
+          "name": "Target",
+          "description": "A device MAC or IP, a group, user or network name, `group:5` style id, or `box`."
+        },
+        "toggle": {
+          "name": "Toggle",
+          "description": "Which toggle to change."
+        },
+        "on": {
+          "name": "On",
+          "description": "Turn it on or off."
+        },
+        "minutes": {
+          "name": "For (minutes)",
+          "description": "Emergency Access on, or Rules Active off, only for this long."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "list_control_targets": {
+      "name": "List control targets",
+      "description": "Return every device, group, user and network with the blocks and toggles that are on, and the app ids you can block."
+    }
+  }
+}

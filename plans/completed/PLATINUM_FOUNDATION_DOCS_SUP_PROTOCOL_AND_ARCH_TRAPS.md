@@ -75,7 +75,7 @@ Matching the visual structure of generated PEM files is not enough. The real acc
 
 ### Trap 3: Locking the repo into the wrong package/domain naming too early
 
-The repo currently uses `custom_components/firewalla/`, while the high-level concept mentions `custom_components/firewalla_local/` and `firewalla_local_api/`. That mismatch needs an explicit decision before the architecture docs normalize one direction.
+The repo currently uses `custom_components/firewalla/`, while the high-level concept mentions `custom_components/local_firewalla/` and `local_firewalla_api/`. That mismatch needs an explicit decision before the architecture docs normalize one direction.
 
 ### Trap 4: Allowing `api.py` to become the protocol monolith
 

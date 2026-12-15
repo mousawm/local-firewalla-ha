@@ -57,13 +57,13 @@ Fast lane current baseline:
 
 ```bash
 python -m pytest \
-  tests/components/firewalla_local/test_client.py \
-  tests/components/firewalla_local/test_models.py \
-  tests/components/firewalla_local/test_runtime_inventory.py \
-  tests/components/firewalla_local/test_boundaries.py \
-  tests/components/firewalla_local/test_auth.py \
-  tests/components/firewalla_local/test_diagnostics.py \
-  tests/components/firewalla_local/test_rule_manager.py \
+  tests/components/local_firewalla/test_client.py \
+  tests/components/local_firewalla/test_models.py \
+  tests/components/local_firewalla/test_runtime_inventory.py \
+  tests/components/local_firewalla/test_boundaries.py \
+  tests/components/local_firewalla/test_auth.py \
+  tests/components/local_firewalla/test_diagnostics.py \
+  tests/components/local_firewalla/test_rule_manager.py \
   -v
 ```
 
@@ -71,10 +71,10 @@ Slow lane current baseline:
 
 ```bash
 python -m pytest \
-  tests/components/firewalla_local/test_config_flow.py \
-  tests/components/firewalla_local/test_init.py \
-  tests/components/firewalla_local/test_services.py \
-  tests/components/firewalla_local/test_switch.py \
+  tests/components/local_firewalla/test_config_flow.py \
+  tests/components/local_firewalla/test_init.py \
+  tests/components/local_firewalla/test_services.py \
+  tests/components/local_firewalla/test_switch.py \
   -v
 ```
 
@@ -96,14 +96,14 @@ Use the fast lane for pure runtime logic that should validate cheaply before Hom
 
 | Runtime surface | Target behavior | Current owner | Coverage state | Notes |
 | --- | --- | --- | --- | --- |
-| `api/client.py` | runtime snapshot normalization | `tests/components/firewalla_local/test_client.py` | present | extend when new mutation families add normalization branches |
-| `api/client.py` | create, delete, and update payload shape | `tests/components/firewalla_local/test_client.py` | present | currently strongest evidence for the first supported mutation family |
-| `api/client.py` | one-retry `401` auth handling | `tests/components/firewalla_local/test_client.py` | present | keep as fast-lane regression guard |
-| `api/auth.py` | QR parsing, cloud login parsing, group extraction, and provisioning polling behavior | `tests/components/firewalla_local/test_auth.py` | present | keep fully mocked and internal-only; do not hit live cloud endpoints in tests |
-| `api/models.py` | typed QR and cloud payload coercion | future `tests/components/firewalla_local/test_api_models.py` | missing | add if protocol model surface expands further |
-| `models.py` | rule naming, switch eligibility, template serialization | `tests/components/firewalla_local/test_models.py` | present | extend alongside new rule-family eligibility rules |
-| `utils/duration.py` | duration parsing and invalid input handling | `tests/components/firewalla_local/test_services.py` or future `test_duration.py` | partial | split into a dedicated utility test file if parsing rules expand |
-| `managers/rule_manager.py` | candidate filtering, optimistic mutation updates, target resolution | `tests/components/firewalla_local/test_rule_manager.py` | present | use this as the fast-lane guard for manager-owned mutation behavior |
+| `api/client.py` | runtime snapshot normalization | `tests/components/local_firewalla/test_client.py` | present | extend when new mutation families add normalization branches |
+| `api/client.py` | create, delete, and update payload shape | `tests/components/local_firewalla/test_client.py` | present | currently strongest evidence for the first supported mutation family |
+| `api/client.py` | one-retry `401` auth handling | `tests/components/local_firewalla/test_client.py` | present | keep as fast-lane regression guard |
+| `api/auth.py` | QR parsing, cloud login parsing, group extraction, and provisioning polling behavior | `tests/components/local_firewalla/test_auth.py` | present | keep fully mocked and internal-only; do not hit live cloud endpoints in tests |
+| `api/models.py` | typed QR and cloud payload coercion | future `tests/components/local_firewalla/test_api_models.py` | missing | add if protocol model surface expands further |
+| `models.py` | rule naming, switch eligibility, template serialization | `tests/components/local_firewalla/test_models.py` | present | extend alongside new rule-family eligibility rules |
+| `utils/duration.py` | duration parsing and invalid input handling | `tests/components/local_firewalla/test_services.py` or future `test_duration.py` | partial | split into a dedicated utility test file if parsing rules expand |
+| `managers/rule_manager.py` | candidate filtering, optimistic mutation updates, target resolution | `tests/components/local_firewalla/test_rule_manager.py` | present | use this as the fast-lane guard for manager-owned mutation behavior |
 
 ### Slow lane: Home Assistant integration tests
 
@@ -111,14 +111,14 @@ Use the slow lane for full integration setup, service handling, coordinator beha
 
 | Runtime surface | Target behavior | Current owner | Coverage state | Notes |
 | --- | --- | --- | --- | --- |
-| config flow | setup, duplicate prevention, invalid host or QR handling, reauth, options | `tests/components/firewalla_local/test_config_flow.py` | present | expand for any new mutation-selection UX |
-| setup and coordinator | setup success, auth failure, unavailability and recovery, host migration | `tests/components/firewalla_local/test_init.py` | present | keep entry lifecycle coverage here |
-| services | runtime inventory, pause, resume, validation failures | `tests/components/firewalla_local/test_services.py` and `tests/components/firewalla_local/test_init.py` | present | extend with additional rule-family targets |
-| switch platform | availability, optimistic toggles, pause attributes, cleanup on deselect | `tests/components/firewalla_local/test_switch.py` | present | follow-on entity coverage should extend here first |
-| diagnostics | redaction behavior and payload shape | `tests/components/firewalla_local/test_diagnostics.py` | present | keep diagnostics coverage fully local and based on synthetic runtime data |
-| entity and device registry stability | stable unique IDs, cleanup, device attachment | `tests/components/firewalla_local/test_switch.py` and `tests/components/firewalla_local/test_init.py` | partial | add explicit registry assertions when broader coverage starts |
-| boundary enforcement | layer purity and ownership checks | `tests/components/firewalla_local/test_boundaries.py` | present | extend if new manager or helper surfaces are added |
-| runtime inventory reporting | report shape and helper ownership | `tests/components/firewalla_local/test_runtime_inventory.py` | present | keep read-only ownership distinct from manager mutation tests |
+| config flow | setup, duplicate prevention, invalid host or QR handling, reauth, options | `tests/components/local_firewalla/test_config_flow.py` | present | expand for any new mutation-selection UX |
+| setup and coordinator | setup success, auth failure, unavailability and recovery, host migration | `tests/components/local_firewalla/test_init.py` | present | keep entry lifecycle coverage here |
+| services | runtime inventory, pause, resume, validation failures | `tests/components/local_firewalla/test_services.py` and `tests/components/local_firewalla/test_init.py` | present | extend with additional rule-family targets |
+| switch platform | availability, optimistic toggles, pause attributes, cleanup on deselect | `tests/components/local_firewalla/test_switch.py` | present | follow-on entity coverage should extend here first |
+| diagnostics | redaction behavior and payload shape | `tests/components/local_firewalla/test_diagnostics.py` | present | keep diagnostics coverage fully local and based on synthetic runtime data |
+| entity and device registry stability | stable unique IDs, cleanup, device attachment | `tests/components/local_firewalla/test_switch.py` and `tests/components/local_firewalla/test_init.py` | partial | add explicit registry assertions when broader coverage starts |
+| boundary enforcement | layer purity and ownership checks | `tests/components/local_firewalla/test_boundaries.py` | present | extend if new manager or helper surfaces are added |
+| runtime inventory reporting | report shape and helper ownership | `tests/components/local_firewalla/test_runtime_inventory.py` | present | keep read-only ownership distinct from manager mutation tests |
 
 ### Coverage gaps to close next
 
@@ -129,9 +129,9 @@ Use the slow lane for full integration setup, service handling, coordinator beha
 
 Add these tests to the fast lane when they exist:
 
-- `tests/components/firewalla_local/test_auth.py`
-- `tests/components/firewalla_local/test_api_models.py`
-- `tests/components/firewalla_local/test_duration.py`
+- `tests/components/local_firewalla/test_auth.py`
+- `tests/components/local_firewalla/test_api_models.py`
+- `tests/components/local_firewalla/test_duration.py`
 
 Add these tests to the slow lane when they exist:
 
@@ -170,32 +170,32 @@ Purpose:
 
 Touch-first files and exact role:
 
-- `custom_components/firewalla_local/api/client.py`
+- `custom_components/local_firewalla/api/client.py`
   - prove whether additional rule families still use the current `async_update_rule` payload discipline
   - keep family-specific payload branching local to the API boundary if the wire contract diverges
   - treat `async_create_rule`, `async_delete_rule`, and `async_update_rule` as the only supported mutation entry points unless protocol evidence proves otherwise
-- `custom_components/firewalla_local/api/models.py`
+- `custom_components/local_firewalla/api/models.py`
   - add or tighten typed protocol payload shapes only after the local contract is observed more than once
   - keep unconfirmed fields out of the typed model surface
-- `custom_components/firewalla_local/models.py`
+- `custom_components/local_firewalla/models.py`
   - extend normalized rule-template and rule-eligibility typing only when those fields are stable enough to survive persistence and matching
-- `custom_components/firewalla_local/managers/rule_manager.py`
+- `custom_components/local_firewalla/managers/rule_manager.py`
   - keep `async_set_template_enabled`, `async_pause_rule`, `async_resume_rule`, `_resolve_rules_for_target`, and `_apply_optimistic_rule_update` as the owning mutation orchestration surface
   - extend rule-target resolution here if selected-template targets or live-rule targets broaden
 
 Regression and verify-only files:
 
-- `custom_components/firewalla_local/coordinator.py`
+- `custom_components/local_firewalla/coordinator.py`
   - verify no config-entry writes or family-specific mutation branching drift back into the coordinator
-- `custom_components/firewalla_local/entity.py`
+- `custom_components/local_firewalla/entity.py`
   - verify entity behavior still consumes manager-owned rule views instead of calling client mutations directly
-- `custom_components/firewalla_local/managers/integration_manager.py`
+- `custom_components/local_firewalla/managers/integration_manager.py`
   - verify no mutation ownership leaks into the integration manager
 
 Expected test ownership:
 
-- extend `tests/components/firewalla_local/test_client.py` for protocol payload shape and retry behavior
-- extend `tests/components/firewalla_local/test_rule_manager.py` when mutation behavior grows beyond the current optimistic-update and target-resolution coverage
+- extend `tests/components/local_firewalla/test_client.py` for protocol payload shape and retry behavior
+- extend `tests/components/local_firewalla/test_rule_manager.py` when mutation behavior grows beyond the current optimistic-update and target-resolution coverage
 - keep auth-related mutation setup fully mocked and internal-only
 
 Stop conditions:
@@ -212,24 +212,24 @@ Purpose:
 
 Touch-first files and exact role:
 
-- `custom_components/firewalla_local/services.py`
+- `custom_components/local_firewalla/services.py`
   - keep `_get_loaded_entry` as the only config-entry resolution path for Firewalla services
   - extend `_async_handle_pause_rule` and `_async_handle_resume_rule` only for confirmed target families and confirmed timing semantics
   - keep `get_runtime_inventory` read-only and separate from mutation dispatch
-- `custom_components/firewalla_local/services.yaml`
+- `custom_components/local_firewalla/services.yaml`
   - update service descriptions only after the capability exists in code
   - keep the user-facing target description aligned with the current rule-target model
-- `custom_components/firewalla_local/utils/duration.py`
+- `custom_components/local_firewalla/utils/duration.py`
   - expand parsing only if the service contract adds new supported duration syntax
-- `custom_components/firewalla_local/const.py`
+- `custom_components/local_firewalla/const.py`
   - add constants only for actual new service fields, placeholders, or translation keys
-- `custom_components/firewalla_local/translations/en.json`
+- `custom_components/local_firewalla/translations/en.json`
   - add translation-backed exception or placeholder entries for new service failures instead of hardcoded strings
 
 Regression-test files:
 
-- extend `tests/components/firewalla_local/test_services.py` for entry selection, target validation, timing conflict, indefinite pause, and any broader target-family dispatch
-- keep `tests/components/firewalla_local/test_init.py` as the setup and lifecycle guard when service registration or unload behavior changes
+- extend `tests/components/local_firewalla/test_services.py` for entry selection, target validation, timing conflict, indefinite pause, and any broader target-family dispatch
+- keep `tests/components/local_firewalla/test_init.py` as the setup and lifecycle guard when service registration or unload behavior changes
 
 Stop conditions:
 
@@ -250,19 +250,19 @@ Scope rule:
 
 Touch-first files and exact role:
 
-- `custom_components/firewalla_local/switch.py`
+- `custom_components/local_firewalla/switch.py`
   - extend eligibility or presentation only when the broader rule-family support still behaves like a binary on or off switch
   - keep rule metadata exposure stable and translation-backed
-- `custom_components/firewalla_local/managers/rule_manager.py`
+- `custom_components/local_firewalla/managers/rule_manager.py`
   - own expanded candidate filtering, selected-template matching, and multi-match handling
   - keep live-rule disappearance and optimistic mutation reconciliation in the manager layer
-- `custom_components/firewalla_local/models.py`
+- `custom_components/local_firewalla/models.py`
   - encode broadened switch eligibility only after the broader rule-family semantics are confirmed and stable enough for persisted template matching
 
 Regression-test files:
 
-- extend `tests/components/firewalla_local/test_switch.py` for registry stability, multi-match behavior, and any broader switch-eligible rule families
-- extend `tests/components/firewalla_local/test_config_flow.py` only if options-flow selection behavior changes with the broader candidate pool
+- extend `tests/components/local_firewalla/test_switch.py` for registry stability, multi-match behavior, and any broader switch-eligible rule families
+- extend `tests/components/local_firewalla/test_config_flow.py` only if options-flow selection behavior changes with the broader candidate pool
 
 Stop conditions:
 
@@ -297,16 +297,16 @@ Phase 4C starts from the current code, not from hypothetical future protocol wor
 
 The present repository surfaces that anchor this risk register are:
 
-- `custom_components/firewalla_local/api/client.py`
+- `custom_components/local_firewalla/api/client.py`
   - current confirmed mutation entry points are `async_create_rule`, `async_delete_rule`, and `async_update_rule`
   - current in-place update semantics are limited to toggling `disabled`, stamping `updatedTime`, and managing `idleTs`
-- `custom_components/firewalla_local/managers/rule_manager.py`
+- `custom_components/local_firewalla/managers/rule_manager.py`
   - current manager-owned mutation routing is `async_set_template_enabled`, `async_pause_rule`, and `async_resume_rule`
   - current optimistic state model mutates only enablement and pause boundary state in memory
-- `custom_components/firewalla_local/services.py`
+- `custom_components/local_firewalla/services.py`
   - current service targeting assumes one target resolves either to one live rule ID or one selected-template source ID
   - current timing model supports only indefinite pause, duration-derived pause, and explicit `resume_at`
-- `custom_components/firewalla_local/models.py`
+- `custom_components/local_firewalla/models.py`
   - current persisted-template model assumes a stable match can be identified from the existing normalized rule fields
 
 ### Confirmed protocol contracts
@@ -386,7 +386,7 @@ Additional stop conditions tied to the current code:
 Before Builder expands beyond the currently proven rule family, all of the following should exist for that new slice:
 
 - one captured example of the local rule payload shape that is specific enough to justify model or payload changes
-- one test in `tests/components/firewalla_local/test_client.py` or a new adjacent fast-lane test that proves the mutation envelope honestly
+- one test in `tests/components/local_firewalla/test_client.py` or a new adjacent fast-lane test that proves the mutation envelope honestly
 - one manager or service test, when relevant, that proves the routing or optimistic behavior does not drift beyond the confirmed contract
 - one explicit note in this Phase 4C section if the new slice changes any currently unproven assumption into a confirmed contract
 

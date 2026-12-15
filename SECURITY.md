@@ -38,5 +38,5 @@ Please include:
 
 ## Scope
 
-This policy applies to the `firewalla-local-ha` repository and its maintained
+This policy applies to the `local-firewalla-ha` repository and its maintained
 releases.

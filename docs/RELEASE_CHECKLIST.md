@@ -1,4 +1,4 @@
-# Firewalla Local release checklist
+# Local Firewalla release checklist
 
 ## Purpose
 
@@ -12,7 +12,7 @@ release body, and the reasoning behind a version lives in its plan under
 
 ## 1) Version and metadata consistency
 
-- [ ] `custom_components/firewalla_local/manifest.json` has the intended release version.
+- [ ] `custom_components/local_firewalla/manifest.json` has the intended release version.
 - [ ] `pyproject.toml` matches the same version.
 - [ ] `hacs.json` still matches the supported Home Assistant and HACS contract.
 - [ ] `manifest.json` still includes the correct documentation and issue tracker URLs.
@@ -24,14 +24,14 @@ Run and pass:
 
 ```bash
 bash ./utils/quick_lint.sh
-python -m mypy custom_components/firewalla_local
+python -m mypy custom_components/local_firewalla
 python -m pytest tests/ -v
 ```
 
 Checklist:
 
 - [ ] No unresolved lint or formatting drift remains.
-- [ ] No unresolved type errors remain in `custom_components/firewalla_local`.
+- [ ] No unresolved type errors remain in `custom_components/local_firewalla`.
 - [ ] No failing tests remain in `tests/`.
 - [ ] No debug-only artifacts or temporary development changes remain.
 
@@ -39,7 +39,7 @@ Checklist:
 
 - [ ] `.github/workflows/lint-validation.yaml` still reflects the repository-standard Python validation commands.
 - [ ] `.github/workflows/validate.yaml` still runs HACS validation and hassfest, and both pass on the release commit.
-- [ ] The HACS workflow passes **every** check, with no `ignore` key. Brand assets live in `custom_components/firewalla_local/brand/`, which is what satisfies the brands check: the `custom_integrations` folder in `home-assistant/brands` is closed to new entries, and local brand images have been the supported replacement since Home Assistant 2026.3.
+- [ ] The HACS workflow passes **every** check, with no `ignore` key. Brand assets live in `custom_components/local_firewalla/brand/`, which is what satisfies the brands check: the `custom_integrations` folder in `home-assistant/brands` is closed to new entries, and local brand images have been the supported replacement since Home Assistant 2026.3.
 
 ## 4) Documentation and public surfaces
 
@@ -97,12 +97,12 @@ reviewer should not ask for a compatibility layer.
 
 ### Release asset
 
-`hacs.json` sets `zip_release: true` with `filename: firewalla_local.zip`, so HACS
+`hacs.json` sets `zip_release: true` with `filename: local_firewalla.zip`, so HACS
 downloads the named asset from the release instead of the tag's source archive.
 That choice is what makes the download counter meaningful — HACS reports the
 GitHub asset's `download_count`, which only moves when an asset is fetched — and
 it is also a hard requirement: if the asset is missing or misnamed, every install
-and upgrade fails with `Download of firewalla_local.zip was not completed`.
+and upgrade fails with `Download of local_firewalla.zip was not completed`.
 
 `.github/workflows/release.yaml` builds and attaches it on `release: published`,
 and fails the run if:
@@ -113,14 +113,14 @@ and fails the run if:
   at its root;
 - the archive contains a `custom_components/` wrapper directory.
 
-The archive is built from inside `custom_components/firewalla_local`, because
+The archive is built from inside `custom_components/local_firewalla`, because
 HACS extracts it straight into `custom_components/` and a wrapping directory
 would nest the integration one level too deep. That failure is silent at build
 time and only breaks installs, which is why the workflow asserts the layout.
 
 - [ ] `hacs.json` still declares `zip_release` and a `filename` that matches the
       asset the workflow uploads.
-- [ ] The published release has `firewalla_local.zip` attached, and its size is
+- [ ] The published release has `local_firewalla.zip` attached, and its size is
       plausible (a few hundred KB, not a few KB).
 - [ ] The tag equals `manifest.json`'s `version`.
 
@@ -141,7 +141,7 @@ Order matters, because the asset is produced by a workflow that reacts to the
 release:
 
 1. Push the tag.
-2. Save the release **without** `firewalla_local.zip` attached; the publish step
+2. Save the release **without** `local_firewalla.zip` attached; the publish step
    runs `release.yaml`, which builds the archive, checks its layout and attaches
    it. Drafting a release does not trigger it — only `published` does.
 3. Confirm the `Release` workflow run went green, which also confirms the tag and

@@ -9,18 +9,18 @@ from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout
 
-from custom_components.firewalla_local.api import (
+from custom_components.local_firewalla.api import (
     FirewallaApiClient,
     async_provision_firewalla_credentials,
     generate_firewalla_keys,
     load_qr_json,
 )
-from custom_components.firewalla_local.api.auth import fetch_groups, login_eptoken
-from custom_components.firewalla_local.const import (
+from custom_components.local_firewalla.api.auth import fetch_groups, login_eptoken
+from custom_components.local_firewalla.const import (
     DEFAULT_FIREWALLA_HOST,
     DEFAULT_PAIRING_DEVICE_NAME,
 )
-from custom_components.firewalla_local.helpers.runtime_inventory import (
+from custom_components.local_firewalla.helpers.runtime_inventory import (
     build_runtime_inventory_report,
 )
 
@@ -29,7 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the CLI parser."""
     parser = argparse.ArgumentParser(
         description=(
-            "Smoke-check the final Firewalla Local integration setup path using "
+            "Smoke-check the final Local Firewalla integration setup path using "
             "the real integration API modules"
         )
     )

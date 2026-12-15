@@ -1,15 +1,74 @@
-[![Quality Scale: Platinum](https://img.shields.io/badge/Quality%20Scale-platinum-platinum.svg)](https://github.com/ccpk1/firewalla-local-ha)
-[![Quality Gates](https://img.shields.io/github/actions/workflow/status/ccpk1/firewalla-local-ha/lint-validation.yaml?branch=main&label=Quality%20Gates)](https://github.com/ccpk1/firewalla-local-ha/actions/workflows/lint-validation.yaml)
-[![License](https://img.shields.io/static/v1?label=License&message=GPL-3.0&color=1E88E5&labelColor=555)](https://github.com/ccpk1/firewalla-local-ha/blob/main/LICENSE)
-[![HACS Custom](https://img.shields.io/static/v1?label=HACS&message=custom&color=1E88E5&labelColor=555)](https://github.com/custom-components/hacs) <br>
-[![Version](https://img.shields.io/github/v/release/ccpk1/firewalla-local-ha?include_prereleases&label=Version&color=1E88E5)](https://github.com/ccpk1/firewalla-local-ha/releases)
-[![Stars](https://img.shields.io/github/stars/ccpk1/firewalla-local-ha)](https://github.com/ccpk1/firewalla-local-ha/stargazers)
+[![License](https://img.shields.io/static/v1?label=License&message=GPL-3.0&color=1E88E5&labelColor=555)](https://github.com/mousawm/local-firewalla-ha/blob/main/LICENSE)
+[![HACS Custom](https://img.shields.io/static/v1?label=HACS&message=custom&color=1E88E5&labelColor=555)](https://github.com/custom-components/hacs)
 
-![Firewalla Local](https://github.com/ccpk1/firewalla-local-ha/blob/main/docs/assets/3-1%20Logo%20Rectangle.png)
+# Local Firewalla HA
 
-> ### **Local control. Zero latency. No subscription. Native Home Assistant.**
+> **Everything you tap in the Firewalla app, as Home Assistant entities, plus a sidebar panel that looks like the app. Local only.**
 
-**Firewalla Local** is a high-performance, privacy-first Home Assistant integration designed for users who want to bridge the gap between their network security and their home automation—without the cloud middleman.
+Local Firewalla HA talks straight to your Firewalla box on your LAN (port 8833, the same encrypted local API the app uses). It is built on the
+[Firewalla Local](https://github.com/ccpk1/firewalla-local-ha) integration by **@ccpk1**, which did the hard work of QR pairing, the encrypted
+transport, rules, alarms, flows, WAN, Wi-Fi and the AI tools. This fork keeps all of that and adds **app-style controls**.
+
+## 🧩 What's new: app-style controls
+
+The Firewalla app puts round buttons on every device, group and user page. This integration turns each of them into something you can use
+from Home Assistant:
+
+| In the app | In Home Assistant |
+| --- | --- |
+| **Internet / Gaming / Social / Video / Porn / Gambling / Violence / Drug & Alcohol** tiles (and P2P, Shopping, VPN sites under *More*) | `switch.<target>_block_<tile>` |
+| **App blocks** (YouTube, TikTok, Roblox, Discord, Disney+ ...) | `switch.<target>_block_<app>` |
+| **Block For 30 Minutes / 1 Hour / Block For... / Block Until... / Always Block** | `select.<target>_block_timer` decides how long a switch-on lasts, or call `local_firewalla.block` with `minutes` / `until` / `always` |
+| **Ad Block, Safe Search, Family Protect, DNS over HTTPS, Unbound** | toggle switches on the box, networks, groups, users and devices |
+| **VqLAN, Device Isolation** | toggle switches on groups and networks |
+| **Emergency Access** (device) | switch; turns itself off when the block timer runs out |
+| **Monitoring** (device), **pause all rules** (box) | switches |
+| Device, group and user pages | a **Firewalla** sidebar panel styled like the app |
+
+Each device, group, user or network you pick becomes its own Home Assistant device holding those entities. You choose what to expose in
+**Settings → Devices & services → Local Firewalla HA → Configure → App controls**: tick the devices, groups, users and networks you care about, the
+tiles, the apps and the toggles. Nothing else is created, so a box with 100 devices does not flood Home Assistant.
+
+### The sidebar panel
+
+After setup a **Firewalla** item appears in the Home Assistant sidebar (admins only). It mirrors the app:
+
+- **Home**: devices, online count, alarms, rules, network-wide protection buttons, what is blocked right now, latest alarms.
+- **Devices**: Networks / Groups / Users / All tabs with search, just like the app.
+- **A device, group or user page**: the app tiles, app blocks and toggles. Tapping a tile opens the same sheet as the app:
+  *Block For 30 Minutes*, *Block For 1 Hour*, *Block For...*, *Block Until...*, *Always Block*, or *Unblock*.
+- **Alarms** and **Protect** (box-wide controls, pause all rules for a while).
+
+The panel works for every target on the box, picked in the options or not.
+
+### Services
+
+| Service | What it does |
+| --- | --- |
+| `local_firewalla.block` | `target` (MAC, IP, name, `group:5`, `box`), `block` (`gaming`, `internet`, `youtube` ...), and `minutes`, `until` or `always` |
+| `local_firewalla.unblock` | turns that block off |
+| `local_firewalla.set_toggle` | `toggle` (`ad_block`, `safe_search`, `emergency_access`, `rules_active` ...), `on`, optional `minutes` |
+| `local_firewalla.list_control_targets` | returns every target with what is blocked and the app ids you can use |
+
+```yaml
+# Kids' bedtime: block gaming and TikTok for the "Kids" group until 7 am
+- action: local_firewalla.block
+  data: { target: Kids, block: gaming, until: "{{ today_at('07:00') + timedelta(days=1) }}" }
+- action: local_firewalla.block
+  data: { target: Kids, block: tiktok, until: "{{ today_at('07:00') + timedelta(days=1) }}" }
+```
+
+### How it maps to the box
+
+Blocks are ordinary Firewalla rules, created the same way the app creates them, so the app shows them too:
+category rules (`games`, `social`, `av`, `porn`, `gamble`, `violence`, `drugs`, `p2p`, `shopping`, `vpn`), app rules (`TLX-fw-<app>`), and
+`mac` rules for Internet. Timed blocks carry `expire` and remove themselves. Toggles write the box's policy keys (`adblock`, `safeSearch`,
+`family`, `doh`, `unbound`, `monitor`, `isolation`, `acl` + `aclTimer`). Turning a block off deletes the target's own rule; a block that comes
+from a group shows as *Group On* and is turned off on the group.
+
+---
+
+The rest of this README is from the original Firewalla Local project and still applies.
 
 ## 💡 **Why this exists**
 I bought my Firewalla Gold a few years ago for the same reason many of you did: the promise of a powerful, prosumer, DIY-friendly firewall. To be fair, I actually really like the Firewalla app—it does an incredible job of making complex networking accessible.
@@ -48,14 +107,14 @@ This isn't just a wrapper for a few scripts. It was built from the ground up to 
 *   **Manager-Based Architecture:** Thin, efficient, and typed. Designed for stability and low CPU impact on your Home Assistant instance.
 
 ## ✨ **What it Enables**
-Firewalla Local has evolved beyond simple monitoring into a comprehensive **local operator toolkit**.
+Local Firewalla has evolved beyond simple monitoring into a comprehensive **local operator toolkit**.
 
 ### **Your Data, Native to Home Assistant**
-Everything Firewalla Local exposes is a standard Home Assistant entity, so it works with the tools you already use: dashboards, automations, history and statistics, Assist, and the REST and WebSocket APIs. No cloud hop, no subscription, no separate app to check.
+Everything Local Firewalla exposes is a standard Home Assistant entity, so it works with the tools you already use: dashboards, automations, history and statistics, Assist, and the REST and WebSocket APIs. No cloud hop, no subscription, no separate app to check.
 
 It also makes Home Assistant the hub your *other* tools read from. Because everything is served over standard REST and WebSocket APIs, anything on your network can pull Firewalla data straight out of Home Assistant — a Grafana chart, a wall display, a status page, a Node-RED flow, a script on another machine. Rather than every tool learning Firewalla's API or signing up for yet another cloud service, they all read from one place you already run, secure, and back up.
 
-You can read state or call services this way, and both return structured data your tools can consume. The [User Guide](https://github.com/ccpk1/firewalla-local-ha/blob/main/docs/USER_GUIDE.md) has worked examples.
+You can read state or call services this way, and both return structured data your tools can consume. The [User Guide](https://github.com/mousawm/local-firewalla-ha/blob/main/docs/USER_GUIDE.md) has worked examples.
 
 ### **Dynamic Network Control**
 * **Rule-Backed Switches & Timed Pauses:** Toggle your most-used rules (Internet Block, Social, Gaming) instantly, or grant duration-based access from any automation — "give the kids 30 more minutes of gaming" by voice. Rules can be paused and resumed reversibly, or removed permanently when they are no longer wanted.
@@ -88,7 +147,7 @@ You can read state or call services this way, and both return structured data yo
 * **Graduated access, privacy-first default:** Five settings control what the assistant can reach. **Off** registers no tools at all. The default, **Summary only**, answers general questions using counts, network names, and performance metrics — **no host addresses, hardware identifiers, group or user names, or public IP**. Raise it to **Read only** for host names and addresses, then **Read and control** for reversible actions, and finally **Full** for destructive ones.
 * **Read access is useful, and it is a real trade:** Anything above Summary only sends actual network detail to whichever LLM provider the assistant talks to — host names, IP and MAC addresses, rule and alarm detail (including remote endpoints and, for some alarms, approximate location), and your public IP. That is enough to build a detailed picture of a household, so consider who operates the model you are using, and raise the setting only as far as you need it, for as long as you need it.
 * **Structural safeguards:** In Summary only the other tools are not registered at all, so there is no sensitive field to filter out and nothing to leak. Every control action is admin-gated, so a non-admin user can never change your network through the assistant, and credentials, pairing keys, and symmetric keys cannot appear in tool output at all.
-* **It ships a domain model, not just data access:** Exposing 39 tools is the easy part. The hard part is that an assistant which can *call* the tools but does not understand *this* network will answer plausibly and wrongly — invent an address it was never given, assume a host's own rules still apply after a group change, report a window the box quietly shortened as the one it asked for, or call a permanent deletion reversible. So the surface carries roughly **40,000 characters of curated context**: a written model of how Firewalla behaves, injected into every tool description, plus a per-tool contract for each of the 39 tools and four annotation profiles that tell the client which calls read, write, or destroy. It reaches the model on three channels because no single one is universal — see the [User Guide](https://github.com/ccpk1/firewalla-local-ha/blob/main/docs/USER_GUIDE.md#the-domain-model-the-assistant-receives).
+* **It ships a domain model, not just data access:** Exposing 39 tools is the easy part. The hard part is that an assistant which can *call* the tools but does not understand *this* network will answer plausibly and wrongly — invent an address it was never given, assume a host's own rules still apply after a group change, report a window the box quietly shortened as the one it asked for, or call a permanent deletion reversible. So the surface carries roughly **40,000 characters of curated context**: a written model of how Firewalla behaves, injected into every tool description, plus a per-tool contract for each of the 39 tools and four annotation profiles that tell the client which calls read, write, or destroy. It reaches the model on three channels because no single one is universal — see the [User Guide](https://github.com/mousawm/local-firewalla-ha/blob/main/docs/USER_GUIDE.md#the-domain-model-the-assistant-receives).
 
 ## 📡 **Supported Hardware & Prerequisites**
 * **Firewalla Hardware:** Developed and actively tested on Firewalla Gold. Confirmed working on the following models running the Firewalla Box software that supports the local API:
@@ -109,7 +168,7 @@ Connecting any external system to your firewall’s management layer requires a 
 *   **Responsibility:** Access to your firewall's control plane is powerful. By bridging your firewall to Home Assistant, you are inherently expanding your network's attack surface. If your Home Assistant instance is exposed or compromised, your network routing and firewall rules could be manipulated. By using this integration, you accept this risk and are solely responsible for locking down your Home Assistant environment (e.g., enforcing 2FA, securing remote access, and managing user permissions).
 
 ## 🧭 **Design Philosophy & Scope**
-**Firewalla Local** is built for the individual home user. My goal is to provide simple, responsive, and private control over your own local network.
+**Local Firewalla** is built for the individual home user. My goal is to provide simple, responsive, and private control over your own local network.
 
 *   **The Goal:** Enabling the "Common Person" to have the same level of local visibility and automation found in many other prosumer networking products.
 *   **What this is NOT:** This integration is **not** a Managed Service Provider (MSP) tool. It does not provide multi-site management, fleet-wide reporting, or enterprise-grade monitoring.
@@ -117,7 +176,7 @@ Connecting any external system to your firewall’s management layer requires a 
 
 ## ❤️ **Support the Project**
 
-Building and maintaining local control integrations takes countless hours of development, testing, and covering hardware and tool costs. If Firewalla Local is giving you the network control you've been hoping for, here is how you can help keep the project alive:
+Building and maintaining local control integrations takes countless hours of development, testing, and covering hardware and tool costs. If Local Firewalla is giving you the network control you've been hoping for, here is how you can help keep the project alive:
 
 ⭐ **Star this repository! (The Non-Negotiable)**
 If you install this integration and get value out of it, clicking the Star button at the top of the page is the easiest—and free—way to say thanks. It takes two seconds, helps others discover the project, and shows me that the community is actively using it.
@@ -125,7 +184,7 @@ If you install this integration and get value out of it, clicking the Star butto
 ☕ **Sponsor or Tip (The Ultimate Motivator)**
 While stars let me know the integration is alive, a sponsorship or tip is the absolute best way to affirm that the time and money spent building this tool is providing real value.
 
-Financial support is **never required**, but it is the strongest motivation for me to keep fixing bugs, adding features, and maintaining this project long-term. If Firewalla Local makes your smart home better, consider showing your support!
+Financial support is **never required**, but it is the strongest motivation for me to keep fixing bugs, adding features, and maintaining this project long-term. If Local Firewalla makes your smart home better, consider showing your support!
 
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-pink?style=for-the-badge&logo=github)](https://github.com/sponsors/ccpk1)
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy_Me_A_Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/ccpk1)
@@ -134,20 +193,20 @@ Financial support is **never required**, but it is the strongest motivation for 
 
 ### One-click HACS install
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ccpk1&repository=firewalla-local-ha&category=integration)
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ccpk1&repository=local-firewalla-ha&category=integration)
 
 ### Manual HACS setup
 
 1. Ensure HACS is installed.
 2. In Home Assistant, open **HACS -> Integrations -> Custom repositories**.
-3. Add `https://github.com/ccpk1/firewalla-local-ha` as an **Integration** repository.
-4. Search for **Firewalla Local**, install it, and restart Home Assistant.
+3. Add `https://github.com/mousawm/local-firewalla-ha` as an **Integration** repository.
+4. Search for **Local Firewalla**, install it, and restart Home Assistant.
 5. Open **Settings -> Devices & Services -> Add Integration**.
-6. Choose **Firewalla Local** and complete the QR-based pairing flow.
+6. Choose **Local Firewalla** and complete the QR-based pairing flow.
 
 ## 📖 **User Guide**
 
-The operating guide lives here: [docs/USER_GUIDE.md](https://github.com/ccpk1/firewalla-local-ha/blob/main/docs/USER_GUIDE.md).
+The operating guide lives here: [docs/USER_GUIDE.md](https://github.com/mousawm/local-firewalla-ha/blob/main/docs/USER_GUIDE.md).
 
 It is organized around the jobs you can do with the integration:
 
@@ -160,7 +219,7 @@ It is organized around the jobs you can do with the integration:
 - **Reference** — every service with its arguments, which actions require an
   administrator, and a vocabulary section for the terms this integration uses
 
-A separate [MCP tool reference](https://github.com/ccpk1/firewalla-local-ha/blob/main/docs/MCP_TOOL_REFERENCE.md)
+A separate [MCP tool reference](https://github.com/mousawm/local-firewalla-ha/blob/main/docs/MCP_TOOL_REFERENCE.md)
 covers the AI tool surface.
 
 ## 🏗️ **Development & Architecture Docs**
@@ -180,7 +239,7 @@ Repository layout:
 ```text
 ├── README.md
 ├── custom_components/
-│   └── firewalla_local/
+│   └── local_firewalla/
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── DEVELOPMENT_STANDARDS.md
@@ -191,14 +250,14 @@ Repository layout:
 │   └── USER_GUIDE.md
 └── tests/
     └── components/
-        └── firewalla_local/
+        └── local_firewalla/
 ```
 
 ## 🤝 **Community and Contribution**
 
-- Issues and feature requests: https://github.com/ccpk1/firewalla-local-ha/issues
-- Discussions: https://github.com/ccpk1/firewalla-local-ha/discussions
-- Pull requests: https://github.com/ccpk1/firewalla-local-ha/pulls
+- Issues and feature requests: https://github.com/mousawm/local-firewalla-ha/issues
+- Discussions: https://github.com/mousawm/local-firewalla-ha/discussions
+- Pull requests: https://github.com/mousawm/local-firewalla-ha/pulls
 
 ## 🔒 **Security and Support Posture**
 
@@ -210,7 +269,7 @@ Repository layout:
 
 While I have put a significant amount of time and effort into engineering this integration properly, securely, and respectfully to the hardware, this is an unofficial, community-driven, open-source project.
 
-**This software is provided "as is", without warranty of any kind, express or implied.** By installing and using Firewalla Local, you acknowledge and agree that you are using it entirely at your own risk. I make no guarantees regarding its functionality, stability, security, or ongoing compatibility with future Firewalla firmware updates. Under no circumstances shall the developer(s) or contributor(s) be held liable for any network lockouts, security breaches, internet outages, data loss, or any other damages arising from the use of this software.
+**This software is provided "as is", without warranty of any kind, express or implied.** By installing and using Local Firewalla, you acknowledge and agree that you are using it entirely at your own risk. I make no guarantees regarding its functionality, stability, security, or ongoing compatibility with future Firewalla firmware updates. Under no circumstances shall the developer(s) or contributor(s) be held liable for any network lockouts, security breaches, internet outages, data loss, or any other damages arising from the use of this software.
 
 Please proceed with caution, review your system often, and always keep a backup of your Home Assistant configuration.
 

@@ -1,8 +1,8 @@
-# Initiative Plan: Firewalla Local data access research
+# Initiative Plan: Local Firewalla data access research
 
 ## Initiative snapshot
 
-- Initiative: Firewalla Local data access research
+- Initiative: Local Firewalla data access research
 - Status: Completed
 - Primary outcome: The research confirmed that the Firewalla mobile app reuses the existing local Encipher transport, mixes full init-style snapshot pulls with narrower page-scoped commands, and also exposes live-stats stream behavior on port `8833` for some app surfaces.
 

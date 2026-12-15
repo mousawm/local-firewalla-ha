@@ -2,7 +2,7 @@
 
 ## Initiative snapshot
 
-- Initiative: Firewalla Local runtime buildout
+- Initiative: Local Firewalla runtime buildout
 - Focus: Phase 2 pairing sequence from QR JSON input through local credential establishment
 - Purpose: Make the first Phase 2 implementation step executable without mixing protocol detail into the main plan
 
@@ -56,14 +56,14 @@
 
 Goal: Define the first executable implementation path for pairing without guessing unverified protocol details.
 
-- [x] In `custom_components/firewalla_local/config_flow.py`, accept raw QR JSON input in the user step, parse it in async code, and validate the required fields already treated as baseline inputs: `license`, `gid`, `seed`, `ek`, and `ipaddress`
+- [x] In `custom_components/local_firewalla/config_flow.py`, accept raw QR JSON input in the user step, parse it in async code, and validate the required fields already treated as baseline inputs: `license`, `gid`, `seed`, `ek`, and `ipaddress`
 - [x] Normalize only the connection values needed for the first handshake, keep the full QR payload out of logs and diagnostics, and derive the Home Assistant identity anchor from `license` before any network pairing work begins
 - [x] Abort duplicates from the immutable `license` identity rather than host or IP, then convert the validated QR payload into a typed pairing input passed into the pure `api/` layer
-- [x] Offload RSA key generation and PEM serialization to `custom_components/firewalla_local/api/crypto.py` through `hass.async_add_executor_job()`; keep the executor scope limited to CPU-bound `cryptography` work
-- [x] Return the generated PKCS#8 private PEM and SPKI public PEM to the async flow code, then call a dedicated async pairing routine in `custom_components/firewalla_local/api/auth.py` that performs the cloud provisioning steps with `aiohttp`: `login/eptoken`, QR decrypt, authenticated link, and group polling
+- [x] Offload RSA key generation and PEM serialization to `custom_components/local_firewalla/api/crypto.py` through `hass.async_add_executor_job()`; keep the executor scope limited to CPU-bound `cryptography` work
+- [x] Return the generated PKCS#8 private PEM and SPKI public PEM to the async flow code, then call a dedicated async pairing routine in `custom_components/local_firewalla/api/auth.py` that performs the cloud provisioning steps with `aiohttp`: `login/eptoken`, QR decrypt, authenticated link, and group polling
 - [x] Keep all network I/O async-native: the pairing routine owns request construction, endpoint invocation, response parsing, and bearer-token handling, while the Home Assistant flow only handles orchestration and error mapping
 - [x] Treat the cloud provisioning handshake as the step that establishes usable durable credentials; persist only the minimal confirmed durable material in `ConfigEntry.data`: `license`, `gid`, a validated local IP, generated PEM values, and the decrypted group symmetric-key artifact only if reconnects prove it is required
-- [x] Immediately perform one lightweight authenticated follow-up call through `custom_components/firewalla_local/api/client.py` against the local box on `8833` to prove the new runtime credential context works before creating the config entry; if that proof fails, surface a flow error instead of storing half-complete connection state
+- [x] Immediately perform one lightweight authenticated follow-up call through `custom_components/local_firewalla/api/client.py` against the local box on `8833` to prove the new runtime credential context works before creating the config entry; if that proof fails, surface a flow error instead of storing half-complete connection state
 
 ## Execution outcome
 
@@ -72,7 +72,7 @@ This support slice is now implemented in the live repository:
 - the integration accepts raw QR JSON in config flow and validates it through the real `api/` helpers
 - the Home Assistant unique ID is anchored to `license`
 - RSA generation stays on the executor boundary while all HTTP work remains async-native
-- cloud bootstrap and local runtime proof now run through the real `firewalla_local` modules rather than the standalone PoC only
+- cloud bootstrap and local runtime proof now run through the real `local_firewalla` modules rather than the standalone PoC only
 - reauth uses the same verified pairing path with a fresh QR payload
 - the bounded `auth_smoke.py` tool now exercises the integration modules directly for live protocol validation
 
@@ -88,7 +88,7 @@ Open protocol risk that remains after this phase:
 
 ## Validation strategy
 
-- Prove the split cloud-plus-local flow with `poc.py` against a physical box before changing `custom_components/firewalla_local/config_flow.py`
+- Prove the split cloud-plus-local flow with `poc.py` against a physical box before changing `custom_components/local_firewalla/config_flow.py`
 - Prove the pairing path first with pure `api/` tests for QR-to-request shaping, crypto handoff boundaries, cloud-link response parsing, group bootstrap extraction, and post-link local proof-call success or failure
 - Add config-flow tests only after the pure `api/` contract is stable enough to mock without ambiguity
 - Keep validation focused on sequence correctness, secret handling, and storage boundaries rather than speculative endpoint coverage
@@ -99,8 +99,8 @@ Open protocol risk that remains after this phase:
 - `docs/DEVELOPMENT_STANDARDS.md`
 - `plans/completed/FIREWALLA_LOCAL_RUNTIME_BUILDOUT_COMPLETE.md`
 - `plans/completed/PLATINUM_FOUNDATION_DOCS_SUP_PROTOCOL_AND_ARCH_TRAPS.md`
-- `custom_components/firewalla_local/config_flow.py`
-- `custom_components/firewalla_local/api/auth.py`
-- `custom_components/firewalla_local/api/client.py`
-- `custom_components/firewalla_local/api/crypto.py`
+- `custom_components/local_firewalla/config_flow.py`
+- `custom_components/local_firewalla/api/auth.py`
+- `custom_components/local_firewalla/api/client.py`
+- `custom_components/local_firewalla/api/crypto.py`
 - `poc.py`

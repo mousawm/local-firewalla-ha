@@ -1,8 +1,8 @@
-# Firewalla Local host rename service
+# Local Firewalla host rename service
 
 ## Initiative snapshot
 
-- Initiative: Firewalla Local host rename service
+- Initiative: Local Firewalla host rename service
 - Status: Completed
 - Outcome: The host rename command path was captured from the official app, implemented as a host-scoped Home Assistant service, validated locally, and confirmed working in real use.
 
@@ -27,19 +27,19 @@
 ## Validation record
 
 - `python -m ruff check .` passed
-- `python -m mypy custom_components/firewalla_local` passed
+- `python -m mypy custom_components/local_firewalla` passed
 - `python -m pytest tests/ -v` passed
 - Live user confirmation: host rename is confirmed working
 
 ## Evidence and references
 
-- Protocol finding recorded in [docs/REVERSE_ENGINEERING_WORKFLOW.md](/workspaces/firewalla-local-ha/docs/REVERSE_ENGINEERING_WORKFLOW.md)
+- Protocol finding recorded in [docs/REVERSE_ENGINEERING_WORKFLOW.md](/workspaces/local-firewalla-ha/docs/REVERSE_ENGINEERING_WORKFLOW.md)
 - Service implementation in:
-	- [custom_components/firewalla_local/api/client.py](/workspaces/firewalla-local-ha/custom_components/firewalla_local/api/client.py)
-	- [custom_components/firewalla_local/managers/integration_manager.py](/workspaces/firewalla-local-ha/custom_components/firewalla_local/managers/integration_manager.py)
-	- [custom_components/firewalla_local/services.py](/workspaces/firewalla-local-ha/custom_components/firewalla_local/services.py)
-	- [custom_components/firewalla_local/services.yaml](/workspaces/firewalla-local-ha/custom_components/firewalla_local/services.yaml)
-	- [custom_components/firewalla_local/translations/en.json](/workspaces/firewalla-local-ha/custom_components/firewalla_local/translations/en.json)
+	- [custom_components/local_firewalla/api/client.py](/workspaces/local-firewalla-ha/custom_components/local_firewalla/api/client.py)
+	- [custom_components/local_firewalla/managers/integration_manager.py](/workspaces/local-firewalla-ha/custom_components/local_firewalla/managers/integration_manager.py)
+	- [custom_components/local_firewalla/services.py](/workspaces/local-firewalla-ha/custom_components/local_firewalla/services.py)
+	- [custom_components/local_firewalla/services.yaml](/workspaces/local-firewalla-ha/custom_components/local_firewalla/services.yaml)
+	- [custom_components/local_firewalla/translations/en.json](/workspaces/local-firewalla-ha/custom_components/local_firewalla/translations/en.json)
 
 ## Close-out note
 

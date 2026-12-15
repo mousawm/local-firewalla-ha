@@ -36,8 +36,8 @@ from typing import Any
 
 from aiohttp import ClientSession
 
-from custom_components.firewalla_local.api.client import FirewallaApiClient
-from custom_components.firewalla_local.const import DEFAULT_PAIRING_DEVICE_NAME
+from custom_components.local_firewalla.api.client import FirewallaApiClient
+from custom_components.local_firewalla.const import DEFAULT_PAIRING_DEVICE_NAME
 
 CONFIG_PATH = Path("/workspaces/core/config/.storage/core.config_entries")
 
@@ -46,11 +46,11 @@ def load_entry() -> dict[str, Any]:
     """Return the first Firewalla config entry's data."""
     config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     for entry in config["data"]["entries"]:
-        if entry.get("domain") == "firewalla_local":
+        if entry.get("domain") == "local_firewalla":
             data = entry["data"]
             assert isinstance(data, dict)
             return data
-    raise RuntimeError("no firewalla_local config entry found")
+    raise RuntimeError("no local_firewalla config entry found")
 
 
 def _raw_host(payload: dict[str, Any], mac: str) -> dict[str, Any]:

@@ -48,7 +48,7 @@ These were verified during the original investigation. Do not re-derive them; th
 ### Tool contract
 
 - **The LLM tool contract changed in Core 2026.10.** Tools return `llm.ToolResult(data=..., error=...)` instead of plain JSON, must declare `integration = DOMAIN`, and build parameter schemas with **`vol.Schema`** (version-agnostic). Plain-JSON returns are deprecated (warning until **2027.11**); a missing `integration` warns until **2027.10** for custom integrations; unprefixed tool names break in **2027.3**.
-- **Tool names must be `firewalla_local__`-prefixed.** Enforcement lives in `components/llm/__init__.py::_async_report_tool_issues`, which checks tools returned from the **`llm.py` platform hook** and breaks in 2027.3. For our **owned `llm.API`** (Option B) this is a *convention, not platform-enforced* — keep the prefix (it is correct and future-proofs an Option A layer), but do not rely on the platform to catch it. Also note `MergedAPI`/`NamespacedTool` (`helpers/llm.py:420, 490`) prepends `namespace__` when the user picks **"All LLM APIs"** in `mcp_server`, so externally our tools can appear double-prefixed; assert on the un-namespaced name in the contract test.
+- **Tool names must be `local_firewalla__`-prefixed.** Enforcement lives in `components/llm/__init__.py::_async_report_tool_issues`, which checks tools returned from the **`llm.py` platform hook** and breaks in 2027.3. For our **owned `llm.API`** (Option B) this is a *convention, not platform-enforced* — keep the prefix (it is correct and future-proofs an Option A layer), but do not rely on the platform to catch it. Also note `MergedAPI`/`NamespacedTool` (`helpers/llm.py:420, 490`) prepends `namespace__` when the user picks **"All LLM APIs"** in `mcp_server`, so externally our tools can appear double-prefixed; assert on the un-namespaced name in the contract test.
 - **MCP tool annotations require Core 2026.10 — confirmed present.** `llm.ToolAnnotations(read_only, destructive, idempotent, open_world)` now exists in `helpers/llm.py`, and `mcp_server._format_tool` maps all four flags to MCP. **Annotation defaults are the least safe case**, so read tools must declare `read_only=True, destructive=False` explicitly. `required` is now preserved in the MCP schema, and `title` is served. **Set all four flags per tool** — not just `read_only`/`destructive`: `idempotent` for pause/resume/set_name/notify toggles (re-call is a no-op with the pre-check), `idempotent=False` for `run_internet_speed_test`/`wake_host`; `open_world=True` for live-box polls (results are a snapshot of an external system), `open_world=False` for cached reads.
 - **Service response modes split, and calling with the wrong mode raises.** Read services are `SupportsResponse.ONLY` (must use `return_response=True`). Write services split: `pause_rule`, `resume_rule`, `set_ssid_paused`, `mute_alarm`, `unmute_alarm`, `archive_alarms` are `SupportsResponse.NONE`, while `set_host_*`, `wake_host`, `run_internet_speed_test` are `SupportsResponse.ONLY`. `core.py:2898-2916` raises `ServiceValidationError` when `return_response=True` hits a `NONE` service **and** when it is omitted on an `ONLY` service. The tool layer **must branch on the service's response mode** — see 4.3.
 - **`mcp_server` serves no output schema — responses are opaque JSON text.** `_format_tool` sets only `inputSchema`, `title`, `description`, `annotations`; `call_tool` returns `TextContent(json.dumps(data))` + `isError` with **no** `custom_serializer`. So (a) the response contract is enforced only by our own tests, and (b) every envelope must be strictly JSON-serializable (no `datetime`/`set`/custom objects) or serialization raises. `meta.response_type` is therefore genuinely valuable — the model has no schema to tell it the shape.
@@ -118,7 +118,7 @@ Ordering across the initiative is deliberate: **4.0 defines the spec first** (a 
 Within each group: **reads first, then controls**, ordered by likely intent. List the **Full-only destructive set once**, in a closing section (`delete_host`, `delete_alarm`, `delete_all_alarms`, `archive_all_alarms`, `delete_rule`); and list the **never-exposed** items (`get_runtime_inventory`, generic `create_rule`).
 
 **Per-tool template (pattern adherence — every tool uses this exact shape, in this order):**
-- **Name** — `firewalla_local__<name>`
+- **Name** — `local_firewalla__<name>`
 - **Answers** — the user question it responds to (one line)
 - **When to use / not to use** — disambiguation from its nearest sibling
 - **Inputs** — flat, each with type + `description` + valid values / how to discover them
@@ -128,7 +128,7 @@ Within each group: **reads first, then controls**, ordered by likely intent. Lis
 - **Annotations** — the four flags
 
 **Tool-authoring standard (apply to both this reference and the runtime tool descriptions):**
-- **Naming** — `firewalla_local__<service_name>`, `<verb>_<noun>` (`list_`/`get_`/`set_`/`pause_`/`resume_`/`block_`/`unblock_`); control tool names can mirror the service names exactly. Note the deliberate **intent-over-CRUD** choice for `block_alarm_target`/`unblock_alarm_target` (vs generic `create_rule`/`delete_rule`).
+- **Naming** — `local_firewalla__<service_name>`, `<verb>_<noun>` (`list_`/`get_`/`set_`/`pause_`/`resume_`/`block_`/`unblock_`); control tool names can mirror the service names exactly. Note the deliberate **intent-over-CRUD** choice for `block_alarm_target`/`unblock_alarm_target` (vs generic `create_rule`/`delete_rule`).
 - **Flat params over nested objects** — "nested objects are awkward for the LLM." `block_alarm_target`/`set_alarm_muted` take flat `target_type`/`target_value`/`scope_type`/`scope_value`, not a raw dict. (Our local rule payloads stay flat: `type`/`target`/`scope` — do not copy the MSP nested `{"type":..., "value":...}` shape.)
 - **Description content** (the model reads these) — contrast near-neighbors (`archive` "unlike `delete_alarm`, which is irreversible"); state reversibility + the undo verb (`delete_rule`: "irreversible — consider `pause_rule` to disable it reversibly"); name side effects; flag default blast radius (`mute` default `matchAll` = network-wide); enum + when-a-value-is-required (`target_type: 'alarm_type' (no value) or 'domain' (target_value = the domain)`); param provenance/discovery-first ("`rule_id` comes from `list_rules`"); bold the gotcha + document the return + one worked example. The API prompt carries the shared preference for these purpose-built tools; do not repeat it in every tool description.
 - **Field whitelist** — a `RULE_CREATE_FIELDS`-style constant mirroring **`FirewallaRuleCreatePayload`**, used by `from_alarm` to carry only creatable fields and to document `create_rule` inputs (do not copy the MSP field set).
@@ -139,7 +139,7 @@ Keep it simple and consistent — this document is the pattern every tool must m
 
 **How to test pre-2026.10 without running pre-2026.10 — this is the practical answer.** You do **not** need an old Home Assistant instance. The three real failure modes are all testable on latest Core:
 
-1. **Guard logic — pure unit test.** `llm_tools_supported()` is a tuple comparison. Test it directly with values below, at, and above `(2026, 10)`. `llm_support.py` imports `MAJOR_VERSION, MINOR_VERSION` from `homeassistant.const`, so patch the **integration's** binding (`custom_components.firewalla_local.llm_support.MAJOR_VERSION` / `.MINOR_VERSION`) — patching `homeassistant.const` will not affect an already-bound name.
+1. **Guard logic — pure unit test.** `llm_tools_supported()` is a tuple comparison. Test it directly with values below, at, and above `(2026, 10)`. `llm_support.py` imports `MAJOR_VERSION, MINOR_VERSION` from `homeassistant.const`, so patch the **integration's** binding (`custom_components.local_firewalla.llm_support.MAJOR_VERSION` / `.MINOR_VERSION`) — patching `homeassistant.const` will not affect an already-bound name.
 2. **Conditional wiring — mock the helper.** Patch `llm_tools_supported()` to return `False` and assert: setup **succeeds**, `llm.async_register_api` is **not** called, and no MCP option is offered. This is the test that protects existing users.
 3. **No eager imports — static AST test.** Walk the source of every module that loads unconditionally and assert no **module-level** `import probatio` or `from homeassistant.helpers.llm import ...ToolResult/ToolAnnotations/...`. This is the highest-value test in the set, because a module-level import is an `ImportError` at load time that a latest-only CI run will **never** surface.
 
@@ -147,10 +147,10 @@ Optional and lower priority: a CI matrix leg on 2025.10. Genuinely thorough, but
 
 - [x] Add the version constant to `const.py` — `MIN_LLM_TOOLS_HA_VERSION: Final = (2026, 10)` **only** (a pure tuple; `const.py` must stay framework-free because `api/auth.py` and `api/client.py` import it, and `api/` may not import `homeassistant.*`).
 - [x] Add the predicate to a **new HA-aware module `helpers/llm_support.py`** (not `const.py`, not `api/`): `llm_tools_supported() -> bool` comparing `(MAJOR_VERSION, MINOR_VERSION)` imported from `homeassistant.const`. `api/` never imports this module.
-- [x] Create **`llm_api.py`** containing the API class only — **no tools yet**. **Do not name it `llm.py`** — that is HA's integration-platform filename, auto-imported by the `llm` integration outside our guard (verified: `components/llm/__init__.py` registers the `"llm"` platform; `loader.platforms_exists()` discovers it by filename). API id strategy implemented (bare `firewalla_local` for the sole entry; suffixed beyond; entry-id fallback on collision).
+- [x] Create **`llm_api.py`** containing the API class only — **no tools yet**. **Do not name it `llm.py`** — that is HA's integration-platform filename, auto-imported by the `llm` integration outside our guard (verified: `components/llm/__init__.py` registers the `"llm"` platform; `loader.platforms_exists()` discovers it by filename). API id strategy implemented (bare `local_firewalla` for the sole entry; suffixed beyond; entry-id fallback on collision).
 - [x] Register in `async_setup_entry` **inside the guard only**, and unregister with `entry.async_on_unload(unsub)`. Do **not** import `llm` or `llm_api` at module top level in `__init__.py` — `llm_api` is imported lazily inside the guarded branch.
 - [x] Confirm the registration lifecycle: the API is unregistered on entry unload (covered by `test_api_is_unregistered_on_entry_unload`) and does not leak across reloads.
-- [x] **Prove the older-Core path before building anything else.** Covered by the guard boundary tests, the mocked-helper wiring test, and the static AST test in `tests/components/firewalla_local/test_llm_support.py`.
+- [x] **Prove the older-Core path before building anything else.** Covered by the guard boundary tests, the mocked-helper wiring test, and the static AST test in `tests/components/local_firewalla/test_llm_support.py`.
 - [x] Add the options toggle (three-state: Off / Read only default / Read and control), hidden when unsupported (`system_settings` step; `SelectSelector` + `CONF_LLM_TOOL_MODE`).
 
 **Verification note (2026-10-01):** the dev/test environment runs **Home Assistant 2026.9.0b0**, i.e. *before* the gate boundary — so on this env `llm_tools_supported()` is `False` and nothing registers, which is itself the older-Core behavior under test. The supported-path tests patch the predicate to exercise registration. **Runtime verification against 2026.10 (a live client seeing the tools) must wait until the dev env is upgraded to 2026.10.**
@@ -163,7 +163,7 @@ Optional and lower priority: a CI matrix leg on 2025.10. Genuinely thorough, but
 - [x] Add a scoped **`list_rules`** discovery tool (rule_id, name, `is_paused`/`enabled`, action, target scope) backed by the rule inventory (`RuleManager.get_*` / runtime inventory rules slice). This is the cheap, non-admin way to resolve `rule_target` before `pause_rule`/`resume_rule`; today that discovery requires the heavy admin-gated `get_runtime_inventory`. Prefer a dedicated service (or a `detail: "rules"` filter) over exposing the full inventory. **Also resolve scope targets** (person → device-group tag, valid app ids, network) so a model can compose rule/block scope without guessing — the `list_users`/`list_apps` helper pattern.
 - [x] Frame host discovery as **`list_hosts`** (or shape `get_host_inventory` this way): return each host's `name`, `device_type`, `ip_assignment.mode` / `reserved_ipv4`, and online status **as the primary shape**, not as a "name mapping" by-product. This is the discovery feed for the crown-jewel **DHCP-reservation and rename** workflows — the name should read like "show me my devices," not "resolve a name." (Keep `get_host_name_mapping` only if a pure name→host resolver is separately useful.)
 - [x] Make the **high-value host/network/wireless controls first-class** — these differentiate us from any MSP-based tool (whose only write is a device rename): `set_host_dhcp_reservation`, `set_host_name`, `set_ssid_paused`, `set_host_dns_hostname`, `set_host_device_type`, `set_host_notify_when_next_online/offline`, `wake_host`, `get_network_segment_usage` (top talkers), `get_wireless_status`, `get_internet_quality_report`/`run_internet_speed_test`. Call out the **read→write pairings** in the prompt fragment: `list_hosts` → DHCP reserve/rename; top talkers → pause rule; `get_wireless_status` → `set_ssid_paused`.
-- [x] Every tool declares `name` (`firewalla_local__`-prefixed), `title`, `description`, `integration = DOMAIN`, `annotations` (**all four flags**), and a `vol.Schema` parameter schema (**never `probatio`**).
+- [x] Every tool declares `name` (`local_firewalla__`-prefixed), `title`, `description`, `integration = DOMAIN`, `annotations` (**all four flags**), and a `vol.Schema` parameter schema (**never `probatio`**).
 - [x] Every parameter carries **`description=`** on its `vol.Required`/`vol.Optional` marker; enums are described by meaning. This is how field guidance reaches the MCP `inputSchema`.
 - [x] Return `llm.ToolResult(data={"result": ..., "meta": ...})`. Add `meta.response_type`, and `applied_limit`/`truncated` only when a limit actually cut data. The envelope must be **strictly JSON-serializable** (no `datetime`/`set`).
 - [x] Wire multi-entry resolution: each tool must resolve the correct entry (from `llm_context` or an explicit selector) rather than assuming one.
@@ -198,7 +198,7 @@ The earlier checklist language describing all Tier C operations as excluded is s
 - [x] **Derive the prompt fragment from the MCP tool reference** (4.0) — `llm_tools_common.py` holds one `PROMPT` constant (guard-loaded, alongside the shared `format_tool_name` helper) wired as `api_prompt` in `llm_api.py`. Covers the units/suffix contract, `metadata`/`provenance`/`warnings`/`is_partial`, opaque `TL-`/`TLX-` IDs, `refresh` cost, both envelope shapes, the four modes, `undo`/`already_in_state`, read→write pairings, "prefer these tools", and the injection instruction. A contract test asserts the required concepts are present so it cannot silently drift.
 - [x] The **tool-authoring standard** (naming, flat params, description patterns, field whitelist) lives in **4.0**; applied to the runtime tool descriptions.
 - [x] **Conformity fix:** `fired_at` / `expires_at` held epoch numbers under the ISO-suffixed `_at` name. Corrected to the established `X_at` (ISO 8601) + `X_at_timestamp` (epoch) pairing used by speed tests and internet quality. (2.1.0 was released the previous day with no consumers, so this is a clean fix rather than a breaking change.)
-- [x] Contract tests (consolidated here from 4.5) in `tests/components/firewalla_local/test_llm_contract.py`: full tool contract (name prefix, title, description, `integration`, `open_world=False`), per-parameter descriptions, destructive annotation set, read/write split, prompt coverage, and JSON-serializability of both envelope shapes via `json.dumps`.
+- [x] Contract tests (consolidated here from 4.5) in `tests/components/local_firewalla/test_llm_contract.py`: full tool contract (name prefix, title, description, `integration`, `open_world=False`), per-parameter descriptions, destructive annotation set, read/write split, prompt coverage, and JSON-serializability of both envelope shapes via `json.dumps`.
 
 ### 4.5 — Tests, docs and user-facing disclosure
 
@@ -338,7 +338,7 @@ These are alarm-intel auto-blocks — consequences of the user's own alarms, not
 - **It gives the prompt fragment a concrete entry point.** "Start with the summary when the user asks something general" is a crisp, cheap instruction; "call list_hosts and hope" is not.
 - **It is the right home for the DAP/policy-control explanation**, because that context is per-session, not per-call. Putting it in the prompt costs tokens on every request; putting it in a once-per-session summary costs it once.
 
-**Tool name:** `firewalla_local__get_network_overview` (backing service `get_network_overview`). "Overview" rather than "summary" so the name reads as orientation, and so it stays distinct from the `summary` block that already exists inside other payloads.
+**Tool name:** `local_firewalla__get_network_overview` (backing service `get_network_overview`). "Overview" rather than "summary" so the name reads as orientation, and so it stays distinct from the `summary` block that already exists inside other payloads.
 
 **Base content — the exact sections.** Every item below is already collected; none of it needs new gathering logic. The table describes the read-tier discovery shape; `summary_only` uses the narrower field whitelist in §5.7 and omits group/user identities and all addresses.
 
@@ -777,19 +777,19 @@ An external review proposed five refactors. Each claim was verified against the 
 
 | # | Proposal | Verdict | Evidence |
 |---|---|---|---|
-| 1 | Keep `domain__tool` double-underscore namespacing | **Accepted — no change needed** | Already compliant: every tool is `firewalla_local__<action>`; a catalog test pins the exact set |
+| 1 | Keep `domain__tool` double-underscore namespacing | **Accepted — no change needed** | Already compliant: every tool is `local_firewalla__<action>`; a catalog test pins the exact set |
 | 2 | Remove the per-tool `_PREFERRED_PREFIX` | **Accepted** | Measured **31 tokens × 33 tools ≈ 1,023 tokens** on *every* request. The prompt already states the preference once |
 | 3 | Co-locate `PROMPT` into `llm_api.py` | **Superseded — consolidated into `llm_tools_common.py` (2026-10-01)** | The original objection was to mixing docs-derived prose into *registration plumbing*. Once a shared `llm_tools_common.py` exists for `format_tool_name`, the prompt belongs there: one LLM-surface module, not three. `llm_prompt.py` is retired |
 | 4 | Move `_host_target` into the base class | **Accepted — real defect** | **Confirmed**: 5 call sites use `SetHostNameTool._host_target(...)`, a peer-class cross-reference |
 | 5 | Strip descriptions that restate schema defaults | **Corrected — do not apply blanket** | Only **3** tool params carry a schema `default=`; **19** descriptions mention a default. Stripping would delete the model's *only* source of truth in **16 of 19** cases |
 
-**On #2 — the saving is real but the mitigation matters.** The prompt already carries *"Prefer these purpose-built `firewalla_local__*` tools over any generic `firewalla_local.*` service/action tool another client may expose."* The per-tool copy is a second, weaker instance of the same instruction. Removing it must be paired with a test asserting the prompt still carries the preference sentence, so the nudge cannot silently vanish.
+**On #2 — the saving is real but the mitigation matters.** The prompt already carries *"Prefer these purpose-built `local_firewalla__*` tools over any generic `local_firewalla.*` service/action tool another client may expose."* The per-tool copy is a second, weaker instance of the same instruction. Removing it must be paired with a test asserting the prompt still carries the preference sentence, so the nudge cannot silently vanish.
 
 **On #5 — verified with `probatio.to_openapi`, not assumed.** A param declared `Optional(x, default=True, description="Defaults to true")` emits both `"default": true` **and** the description, so the sentence is genuinely redundant *there*. But a param whose default is applied in the service handler — e.g. `limit` described as *"Defaults to 100"* — emits **no `default` key**, so the description is the only signal. Applying this proposal widely would have silently degraded 16 fields. **Correct action: trim only where a schema `default=` exists (3 params, ~15 tokens), and leave the rest.**
 
-**Additional finding — the review's own `PROMPT` draft contradicts its DRY rationale.** It proposes replacing the wildcard `firewalla_local__*` with four hardcoded tool names (`list_hosts`, `list_rules`, `get_wireless_status`, `get_alarms`). That *introduces* the duplication the same document argues against, and creates exactly the "silent mismatch" risk it warns about. Our current prompt uses the wildcard, so the DRY concern is already satisfied where it matters.
+**Additional finding — the review's own `PROMPT` draft contradicts its DRY rationale.** It proposes replacing the wildcard `local_firewalla__*` with four hardcoded tool names (`list_hosts`, `list_rules`, `get_wireless_status`, `get_alarms`). That *introduces* the duplication the same document argues against, and creates exactly the "silent mismatch" risk it warns about. Our current prompt uses the wildcard, so the DRY concern is already satisfied where it matters.
 
-**Accepted as a genuine improvement — the `format_tool_name` helper.** Hardcoded `name = "firewalla_local__<action>"` in 33 classes duplicates the domain string and risks a typo that only the catalog test would catch. A tiny `format_tool_name(action)` helper derived from `DOMAIN` removes the duplication at zero runtime cost. **Constraint:** keep it a **static class attribute** (`name = format_tool_name("list_hosts")`), not an `__init__` assignment — HA reads `tool.name` off the instance but the static form keeps tools introspectable without instantiation and matches the existing class-attribute contract.
+**Accepted as a genuine improvement — the `format_tool_name` helper.** Hardcoded `name = "local_firewalla__<action>"` in 33 classes duplicates the domain string and risks a typo that only the catalog test would catch. A tiny `format_tool_name(action)` helper derived from `DOMAIN` removes the duplication at zero runtime cost. **Constraint:** keep it a **static class attribute** (`name = format_tool_name("list_hosts")`), not an `__init__` assignment — HA reads `tool.name` off the instance but the static form keeps tools introspectable without instantiation and matches the existing class-attribute contract.
 
 Implementation of #2, #4 and the helper is trivial and self-contained; #5 is a 3-field trim. **#3 was revisited (2026-10-01):** the owner's call is to consolidate, so `PROMPT` and `format_tool_name` now share `llm_tools_common.py` and `llm_prompt.py` is deleted. The concern was never the prompt's location in the abstract — it was placing it in `llm_api.py`, which is registration plumbing; a dedicated common module answers that.
 
@@ -798,7 +798,7 @@ Implementation of #2, #4 and the helper is trivial and self-contained; #5 is a 3
 - **The MCP tool reference (`docs/MCP_TOOL_REFERENCE.md`) is the single authoritative spec + surface record**, authored **first** (4.0), logically grouped/ordered with one consistent per-tool template. It is **separate from the user guide** and **referenced from it** (the guide links the catalog, never duplicates it). Implementation and the prompt derive from it; contract tests assert against it. There is no separate `SURFACE_INVENTORY.md`.
 - **Option B (owned `llm.API`)** was chosen over contributing tools directly, on opt-in, admin-endpoint and old-Core-neutrality grounds. *(Investigation note §6.1.)*
 - **Availability model:** read tools default-on with a single control toggle.
-- **API id strategy:** bare `firewalla_local` for the sole entry, slug-suffixed beyond (investigation note §6.1).
+- **API id strategy:** bare `local_firewalla` for the sole entry, slug-suffixed beyond (investigation note §6.1).
 - **`set_ssid_paused` is included** as a Tier A control.
 - **Version floor stays 2025.10**; only MCP registration is gated at 2026.10.
 - **Tier C is no longer excluded entirely — it is a fourth, opt-in mode (decided 2026-10-01).** The exposure option is now **four-state**: `off` / `read_only` / `read_and_control` / `full`. **`full` adds the destructive set** — irreversible (no undo) or bulk operations — so a user who occasionally needs one can enable it deliberately and monitor closely, instead of having no safe path. Every destructive tool requires `confirm: true` and declares the MCP `destructive` annotation. Nothing is released yet, so no migration is required. **Destructive set (Full only):** `archive_all_alarms`, `delete_alarm`, `delete_all_alarms`, `delete_host`, `delete_rule`. `archive_alarm` (single) stays a **control** tool — it keeps the record and is normal dismiss behaviour; only the **bulk** archive-all is in the destructive tier. `get_runtime_inventory` and generic `create_rule` stay unexposed at every mode.
@@ -881,7 +881,7 @@ Run from the repository root:
 ```bash
 python -m ruff check .
 python -m ruff format .
-python -m mypy custom_components/firewalla_local
+python -m mypy custom_components/local_firewalla
 python -m pytest tests/ -v
 ```
 
@@ -953,7 +953,7 @@ Sequenced so each step is independently shippable and nothing is built on a payl
 **Suggested GitHub release body:**
 
 > ### AI assistant & MCP access
-> Firewalla Local now registers its own MCP tool surface, so an AI assistant with an MCP client can answer questions about your network — how many devices are online, which network they are on, why the internet dropped — using your local box, with no sidecar and no cloud subscription.
+> Local Firewalla now registers its own MCP tool surface, so an AI assistant with an MCP client can answer questions about your network — how many devices are online, which network they are on, why the internet dropped — using your local box, with no sidecar and no cloud subscription.
 >
 > **Privacy-first default.** The new **Summary only** tier is the default. It answers general questions with counts, network names, and performance metrics, and sends **no device addresses, no hardware identifiers, no group or user names, and no public IP**. Raise access to **Read only** for device names and addresses, **Read and control** for reversible actions, or **Full** for destructive ones.
 >
@@ -1004,14 +1004,14 @@ Sequenced so each step is independently shippable and nothing is built on a payl
 - `docs/MCP_TOOL_REFERENCE.md` — **drafted in 4.0** — the authoritative tool spec + surface record the user guide links to (refine per-tool detail as tools land).
 - `docs/REVERSE_ENGINEERING_WORKFLOW.md` — Findings 26–34 (alarm surface) and **Findings 31/34 (block = policy-rule creation, `aid` back-reference, no block endpoint)** — the authority for the block-alarm-target model
 - `docs/RULE_MODEL.md` — rule lifecycle, switch-eligibility, pause/resume semantics
-- `custom_components/firewalla_local/services.py` — `_SERVICE_REGISTRATIONS`, the admin registration path every tool ultimately depends on
-- `custom_components/firewalla_local/managers/rule_manager.py` — `async_pause_rule`/`async_resume_rule`/`async_delete_rule`; where a thin `async_create_rule` wrapper belongs
-- `custom_components/firewalla_local/api/client.py` — `async_create_rule` (`policy:create`, currently `-> None`), `async_delete_rule` (`policy:delete`)
-- `custom_components/firewalla_local/const.py` — the pure `MIN_LLM_TOOLS_HA_VERSION` tuple (no HA import)
-- `custom_components/firewalla_local/helpers/llm_support.py` — **created** — `llm_tools_supported()` predicate (imports `homeassistant.const`)
+- `custom_components/local_firewalla/services.py` — `_SERVICE_REGISTRATIONS`, the admin registration path every tool ultimately depends on
+- `custom_components/local_firewalla/managers/rule_manager.py` — `async_pause_rule`/`async_resume_rule`/`async_delete_rule`; where a thin `async_create_rule` wrapper belongs
+- `custom_components/local_firewalla/api/client.py` — `async_create_rule` (`policy:create`, currently `-> None`), `async_delete_rule` (`policy:delete`)
+- `custom_components/local_firewalla/const.py` — the pure `MIN_LLM_TOOLS_HA_VERSION` tuple (no HA import)
+- `custom_components/local_firewalla/helpers/llm_support.py` — **created** — `llm_tools_supported()` predicate (imports `homeassistant.const`)
 - **`llm_tools_read.py`** — **created** — the read `llm.Tool` subclasses (guard-loaded only)
 - **`llm_tools_control.py`** — **created** — the tiered control `llm.Tool` subclasses (guard-loaded only; registered only in `read_and_control` mode)
-- `custom_components/firewalla_local/quality_scale.yaml`
+- `custom_components/local_firewalla/quality_scale.yaml`
 
 **Home Assistant**
 

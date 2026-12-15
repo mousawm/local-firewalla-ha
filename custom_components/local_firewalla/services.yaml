@@ -1,0 +1,2274 @@
+get_runtime_inventory:
+  name: Get rule and runtime inventory
+  description: Return the current Firewalla rule, group, user, and related runtime inventory as structured data plus a markdown summary.
+  fields:
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+get_hosts:
+  name: Get hosts
+  description: Return the Firewalla host (device) records with naming fields, IP address, device type, kind, group membership, and online state. Filters narrow the result on the box. Non-admin; for the full runtime inventory use get_runtime_inventory.
+  fields:
+    detail:
+      required: false
+      example: "summary"
+      selector:
+        select:
+          options:
+            - value: "summary"
+              label: Summary (omits derivable and unreliable fields)
+            - value: "full"
+              label: Full record
+      name: Detail
+      description: Optional. 'summary' (default) omits the derivable dns_fqdn, the unreliable dhcp_name, and the nested ip_assignment, flattening its useful parts to ip_assignment_mode and reserved_ipv4. Use 'full' for the complete record.
+    host_name:
+      required: false
+      example: "living-room-tv"
+      selector:
+        text:
+      name: Host name
+      description: Optional. Substring match on the host name. Use it to find one device instead of listing every host.
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host MAC
+      description: Optional. Exact host MAC address.
+    group_name:
+      required: false
+      example: "Guest Devices"
+      selector:
+        text:
+      name: Group name
+      description: Optional. Exact group or user name to filter by. Matches exactly, so filter one name at a time.
+    kind:
+      required: false
+      example: "mac_host"
+      selector:
+        select:
+          options:
+            - value: "mac_host"
+              label: A normal MAC-backed device
+            - value: "pseudo_host"
+              label: A VPN peer (no MAC)
+      name: Kind
+      description: Optional. 'mac_host' for a normal device, 'pseudo_host' to return only VPN peers. Peers have no MAC address, so they cannot be used with host actions that take one.
+    network_uuid:
+      required: false
+      example: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
+      selector:
+        text:
+      name: Network UUID
+      description: Optional. Filter to the devices on one network.
+    online:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Online
+      description: Optional. Filter by connectivity. Uses the same activity-window definition as the device counts on the system-status sensor.
+    user:
+      required: false
+      example: "12"
+      selector:
+        text:
+      name: User ID
+      description: Optional. Filter to hosts belonging to one user id.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before building the host records.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+get_network_config:
+  name: Get network segment report
+  description: Return one configuration-oriented network segment report in the shared report envelope from the Firewalla local API.
+  fields:
+    network_uuid:
+      required: false
+      example: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
+      selector:
+        text:
+      name: Network UUID
+      description: Required unless you provide network name. Use the Firewalla network UUID for deterministic automations.
+    network_name:
+      required: false
+      example: "Guest VLAN"
+      selector:
+        text:
+      name: Network name
+      description: Required unless you provide network UUID. Use the current Firewalla network display name for interactive use.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before resolving the network selector and building the report.
+    include:
+      required: false
+      example: "hosts"
+      selector:
+        select:
+          multiple: true
+          options:
+            - value: "hosts"
+              label: Include the devices on this network
+      name: Include
+      description: Optional. Add the network's device list. Absent by default because those rows carry MAC addresses, hostnames, IPs, and reservations; ask for it only when the devices are wanted.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+get_flow_report:
+  name: Get flow report
+  description: Return one flow report for a device, group, or user in the shared report envelope from the Firewalla local API.
+  fields:
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host MAC
+      description: Optional. Scope the report to a host by MAC. Provide exactly one scope selector.
+    host_name:
+      required: false
+      example: "Living Room TV"
+      selector:
+        text:
+      name: Host name
+      description: Optional. Scope the report to a host by name. Provide exactly one scope selector.
+    group_id:
+      required: false
+      example: "53"
+      selector:
+        text:
+      name: Group ID
+      description: Optional. Scope the report to a group by id. Provide exactly one scope selector.
+    group_name:
+      required: false
+      example: "Guest Devices"
+      selector:
+        text:
+      name: Group name
+      description: Optional. Scope the report to a group by name. Provide exactly one scope selector.
+    user_id:
+      required: false
+      example: "63"
+      selector:
+        text:
+      name: User ID
+      description: Optional. Scope the report to a user by id. Provide exactly one scope selector.
+    user_name:
+      required: false
+      example: "KADEN"
+      selector:
+        text:
+      name: User name
+      description: Optional. Scope the report to a user by name. Provide exactly one scope selector.
+    window_hours:
+      required: false
+      example: 24
+      selector:
+        number:
+          min: 1
+          mode: box
+          unit_of_measurement: hours
+      name: Window hours (Optional)
+      description: Optional. Defaults to 24, which is the window Firewalla itself serves. Firewalla retains about 24 hours of flow data and quietly serves that much for a wider request, so read window_is_clamped and window_hours_served in the response rather than assuming the window you asked for.
+    detail:
+      required: false
+      example: "summary"
+      selector:
+        select:
+          options:
+            - value: "summary"
+              label: Summary only
+            - value: "full"
+              label: Summary and flow records
+      name: Detail (Optional)
+      description: Optional. Defaults to summary, which is one request. Full adds the blocked and regular flow records, which are separate reads of several thousand rows on a busy target.
+    record_count:
+      required: false
+      example: 300
+      selector:
+        number:
+          min: 50
+          max: 5000
+          mode: box
+      name: Record count (Optional)
+      description: Optional. Defaults to 300. The page size for a records read. Firewalla caps one response at 5000 records and needs pagination beyond that, so ask for everything with Fetch all records rather than a larger count.
+    fetch_all_records:
+      required: false
+      example: false
+      selector:
+        boolean:
+      name: Fetch all records (Optional)
+      description: Optional. Defaults to false. Walk the record cursor until Firewalla stops returning more, instead of fetching one page. A walk that hits its deadline reports truncated true with a cursor, so a partial result is never mistaken for a complete one.
+    include:
+      required: false
+      example: "host_detail"
+      selector:
+        select:
+          multiple: true
+          options:
+            - value: "host_detail"
+              label: Include the device behind each member, destination, and record
+      name: Include
+      description: Optional. Add the device identifiers you did not yourself name — the member ranking, each destination's device IDs, and each record's device ID and address. Absent by default because a group report would otherwise carry the household's device inventory. Destination hostnames and addresses are always returned, and a device scope needs no flag, since it names nothing beyond the device you asked for.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before resolving the scope and building the report. The flow data itself is always read live.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+get_network_usage:
+  name: Get network segment usage
+  description: Return one window-selected usage-oriented network segment report in the shared report envelope from the Firewalla local API. Totals in bytes over a window of at least 60 minutes; for the current per-host rate use get_live_throughput.
+  fields:
+    network_uuid:
+      required: false
+      example: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
+      selector:
+        text:
+      name: Network UUID
+      description: Optional. Use the Firewalla network UUID for deterministic automations. If omitted for a static reservation, the integration will try to infer the network from the reserved IPv4 address.
+    network_name:
+      required: false
+      example: "Guest VLAN"
+      selector:
+        text:
+      name: Network name
+      description: Optional. Use the current Firewalla network display name for interactive use. If omitted for a static reservation, the integration will try to infer the network from the reserved IPv4 address.
+    window:
+      required: true
+      example: "last_24_hours"
+      selector:
+        select:
+          options:
+            - value: "last_60_minutes"
+              label: Last 60 minutes
+            - value: "last_24_hours"
+              label: Last 24 hours
+            - value: "last_30_days"
+              label: Last 30 days
+            - value: "last_12_months"
+              label: Last 12 months
+      name: Window
+      description: Required. Choose the primary activity window to report.
+    top_n:
+      required: false
+      example: 5
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: box
+      name: Top N rankings
+      description: Optional. Defaults to 5. Limit how many top device, app, category, upload, and download ranking rows the report returns.
+    include:
+      required: false
+      example: "series"
+      selector:
+        select:
+          multiple: true
+          options:
+            - value: "series"
+              label: Raw metric samples
+      name: Include sections
+      description: Optional. Add raw metric sample sections for the selected window. The default report already includes selected-window summaries plus activity-derived devices, apps, and categories when Firewalla exposes them.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before resolving the network selector and building the report.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+run_internet_speed_test:
+  name: Run internet speed test
+  description: Start an internet speed test on one Firewalla WAN interface.
+  fields:
+    wan_uuid:
+      required: false
+      example: "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e"
+      selector:
+        text:
+      name: WAN UUID
+      description: Optional. Use the Firewalla WAN UUID for deterministic automations.
+    wan_name:
+      required: false
+      example: "WAN-ONE"
+      selector:
+        text:
+      name: WAN name
+      description: Optional. Use the WAN display name shown by Firewalla, or the
+        interface name the box uses (eth0, pppoe0, wlan0). If only one WAN is
+        available, you can omit both WAN selectors.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+wake_host:
+  name: Wake host
+  description: Send a Wake-on-LAN command to one Firewalla host.
+  fields:
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host MAC
+      description: Optional. Use the Firewalla host MAC for deterministic automations.
+    host_name:
+      required: false
+      example: "Living Room TV"
+      selector:
+        text:
+      name: Host name
+      description: Optional. Use the current Firewalla host display name or full host label, such as Living Room TV (192.168.1.50), for interactive use.
+    host_id:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host ID
+      description: Optional. Alternate host identity selector. It currently resolves to the same normalized Firewalla host identity as the host MAC.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host selector and sending the Wake-on-LAN command.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+delete_host:
+  name: Delete host
+  description: Permanently delete one or more Firewalla host devices identified by MAC.
+  fields:
+    host_mac:
+      required: true
+      example: "AA:BB:CC:DD:EE:FF, 11:22:33:44:55:66"
+      selector:
+        text:
+      name: Host MAC
+      description: Required. One or more Firewalla host MACs to permanently delete. Provide multiple values as a comma-separated list.
+    confirm:
+      required: true
+      example: true
+      selector:
+        boolean:
+      name: Confirm
+      description: Required. Must be set to true to acknowledge this destructive action permanently removes the device.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before deleting the hosts.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+set_host_name:
+  name: Set host name
+  description: Set one Firewalla host custom name through the captured host-scoped rename path.
+  fields:
+    new_name:
+      required: true
+      example: "Living Room TV"
+      selector:
+        text:
+      name: New name
+      description: Required. Send this exact host name to Firewalla without additional normalization.
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host MAC
+      description: Optional. Use the Firewalla host MAC for deterministic automations.
+    host_name:
+      required: false
+      example: "Living Room TV"
+      selector:
+        text:
+      name: Host name
+      description: Optional. Use the current Firewalla host display name or full host label, such as Living Room TV (192.168.1.50), for interactive use.
+    host_id:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host ID
+      description: Optional. Alternate host identity selector. It currently resolves to the same normalized Firewalla host identity as the host MAC.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host selector and sending the rename command.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+set_host_dns_hostname:
+  name: Set host DNS hostname
+  description: Set one Firewalla host DNS hostname override through the captured host-scoped hostDomain path.
+  fields:
+    dns_hostname:
+      required: true
+      example: "living-room-tv"
+      selector:
+        text:
+      name: DNS hostname
+      description: Required. Send this exact DNS hostname override to Firewalla without additional normalization.
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host MAC
+      description: Optional. Use the Firewalla host MAC for deterministic automations.
+    host_name:
+      required: false
+      example: "Living Room TV"
+      selector:
+        text:
+      name: Host name
+      description: Optional. Use the current Firewalla host display name or full host label, such as Living Room TV (192.168.1.50), for interactive use.
+    host_id:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host ID
+      description: Optional. Alternate host identity selector. It currently resolves to the same normalized Firewalla host identity as the host MAC.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host selector and sending the DNS hostname override.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+set_host_device_type:
+  name: Set host device type
+  description: Set one Firewalla host device type through the captured feedback device.detect path.
+  fields:
+    host_device_type:
+      required: true
+      example: "tablet"
+      selector:
+        select:
+          options:
+            - value: "desktop"
+              label: Desktop
+            - value: "phone"
+              label: Phone
+            - value: "tablet"
+              label: Tablet
+            - value: "wearable"
+              label: Wearable
+            - value: "personal_default"
+              label: Personal default
+            - value: "console"
+              label: Console
+            - value: "smart speaker"
+              label: Smart speaker
+            - value: "tv"
+              label: TV
+            - value: "projector"
+              label: Projector
+            - value: "entertainment_default"
+              label: Entertainment default
+            - value: "switch"
+              label: Switch
+            - value: "automation"
+              label: Automation
+            - value: "iot_default"
+              label: IoT default
+            - value: "peripheral"
+              label: Peripheral
+            - value: "router"
+              label: Router
+            - value: "camera"
+              label: Camera
+            - value: "network_default"
+              label: Network default
+            - value: "nas"
+              label: NAS
+            - value: "printer"
+              label: Printer
+            - value: "security"
+              label: Security
+            - value: "sensor"
+              label: Sensor
+            - value: "car browser"
+              label: Car browser
+            - value: "business"
+              label: Business
+            - value: "medical"
+              label: Medical
+            - value: "ap"
+              label: AP
+      name: Host device type
+      description: Required. Choose one known Firewalla host device type value from the current runtime category set.
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host MAC
+      description: Optional. Use the Firewalla host MAC for deterministic automations.
+    host_name:
+      required: false
+      example: "Living Room TV"
+      selector:
+        text:
+      name: Host name
+      description: Optional. Use the current Firewalla host display name or full host label, such as Living Room TV (192.168.1.50), for interactive use.
+    host_id:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host ID
+      description: Optional. Alternate host identity selector. It currently resolves to the same normalized Firewalla host identity as the host MAC.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host selector and sending the device type override.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+set_host_notify_when_next_online:
+  name: Set host notify when next online
+  description: Turn the selected host's notify-when-next-online setting on or off.
+  fields:
+    enabled:
+      required: true
+      example: true
+      selector:
+        boolean: {}
+      name: Enabled
+      description: Required. Turn the selected host's notify-when-next-online setting on or off.
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text: {}
+      name: Host MAC
+      description: Optional. Use the Firewalla host MAC for deterministic automations.
+    host_name:
+      required: false
+      example: "Living Room TV"
+      selector:
+        text: {}
+      name: Host name
+      description: Optional. Use the current Firewalla host display name or full host label, such as Living Room TV (192.168.1.50), for interactive use.
+    host_id:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text: {}
+      name: Host ID
+      description: Optional. Alternate host identity selector. It currently resolves to the same normalized Firewalla host identity as the host MAC.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean: {}
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host selector and sending the notification-setting change.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text: {}
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text: {}
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+set_host_notify_when_next_offline:
+  name: Set host notify when next offline
+  description: Turn the selected host's notify-when-next-offline setting on or off.
+  fields:
+    enabled:
+      required: true
+      example: true
+      selector:
+        boolean:
+      name: Enabled
+      description: Required. Turn the selected host's notify-when-next-offline setting on or off.
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host MAC
+      description: Optional. Use the Firewalla host MAC for deterministic automations.
+    host_name:
+      required: false
+      example: "Living Room TV"
+      selector:
+        text:
+      name: Host name
+      description: Optional. Use the current Firewalla host display name or full host label, such as Living Room TV (192.168.1.50), for interactive use.
+    host_id:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host ID
+      description: Optional. Alternate host identity selector. It currently resolves to the same normalized Firewalla host identity as the host MAC.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host selector and sending the notification-setting change.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+set_host_dhcp_reservation:
+  name: Set host DHCP reservation
+  description: Set or clear one host-scoped DHCP reservation on one Firewalla network.
+  fields:
+    mode:
+      required: true
+      example: "static"
+      selector:
+        select:
+          options:
+            - value: "dynamic"
+              label: Dynamic
+            - value: "static"
+              label: Static
+      name: Reservation mode
+      description: Required. Choose static to reserve an IPv4 address for the selected host on the selected network, or dynamic to clear the reservation.
+    reserved_ipv4:
+      required: false
+      example: "192.168.1.50"
+      selector:
+        text:
+      name: Reserved IPv4
+      description: Optional. Required when mode is static. The address must belong to the selected network's IPv4 subnet. Omit it when mode is dynamic.
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host MAC
+      description: Optional. Use the Firewalla host MAC for deterministic automations.
+    host_name:
+      required: false
+      example: "Living Room TV"
+      selector:
+        text:
+      name: Host name
+      description: Optional. Use the current Firewalla host display name or full host label, such as Living Room TV (192.168.1.50), for interactive use.
+    host_id:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host ID
+      description: Optional. Alternate host identity selector. It currently resolves to the same normalized Firewalla host identity as the host MAC.
+    network_uuid:
+      required: false
+      example: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
+      selector:
+        text:
+      name: Network UUID
+      description: Required unless you provide network name. Use the Firewalla network UUID for deterministic automations.
+    network_name:
+      required: false
+      example: "Guest VLAN"
+      selector:
+        text:
+      name: Network name
+      description: Required unless you provide network UUID. Use the current Firewalla network display name for interactive use.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host and network selectors, validating the requested reservation, and sending the reservation change.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+set_host_membership:
+  name: Set host membership
+  description: Set or clear the single group or user a device belongs to on the Firewalla box. DESTRUCTIVE - assigning a device to a group or a user permanently DELETES THE RULES ATTACHED TO THAT DEVICE, including enabled rules you created, and they cannot be restored. Rules attached to groups or users are NOT affected, including the user this device is leaving. This matches the Firewalla app, which warns about it when you assign a device.
+  fields:
+    group_name:
+      required: false
+      example: "Guest Devices"
+      selector:
+        text:
+      name: Group name
+      description: Optional. Assign the device to this group. Provide this or group id, and nothing else unless you are clearing. Group names are matched against groups only, never against users. Permanently deletes the rules attached to this device; group and user rules are unaffected.
+    group_id:
+      required: false
+      example: "4"
+      selector:
+        text:
+      name: Group ID
+      description: Optional. Assign the device to the group with this Firewalla tag id. Use this instead of group name when two groups share a name. Permanently deletes the rules attached to this device; group and user rules are unaffected.
+    user_name:
+      required: false
+      example: "KIDS_DEVICES"
+      selector:
+        text:
+      name: User name
+      description: Optional. Assign the device to this Firewalla user. Provide this or user id, and nothing else unless you are clearing. User names are matched against users only, never against groups. Permanently deletes the rules attached to this device; group and user rules are unaffected.
+    user_id:
+      required: false
+      example: "8"
+      selector:
+        text:
+      name: User ID
+      description: Optional. Assign the device to the user with this Firewalla user id. Use this instead of user name when two users share a name. Permanently deletes the rules attached to this device; group and user rules are unaffected.
+    clear:
+      required: false
+      example: false
+      selector:
+        boolean:
+      name: Clear membership
+      description: Optional. Defaults to false. Set to true to remove the device's current group or user assignment. Cannot be combined with a group or user field. The rules attached to this device are permanently deleted here too, leaving it with no rules until you add some; group and user rules are unaffected.
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host MAC
+      description: Optional. Use the Firewalla host MAC for deterministic automations.
+    host_name:
+      required: false
+      example: "Living Room TV"
+      selector:
+        text:
+      name: Host name
+      description: Optional. Use the current Firewalla host display name or full host label, such as Living Room TV (192.168.1.50), for interactive use.
+    host_id:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host ID
+      description: Optional. Alternate host identity selector. It currently resolves to the same normalized Firewalla host identity as the host MAC.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before resolving the host and membership selectors and sending the change.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+get_speed_tests:
+  name: Get speed test results
+  description: Return normalized Firewalla internet speed test results from the coordinator refresh path.
+  fields:
+    wan_uuid:
+      required: false
+      example: "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e"
+      selector:
+        text:
+      name: WAN UUID
+      description: Optional. Filter results to one WAN UUID.
+    wan_name:
+      required: false
+      example: "WAN-ONE"
+      selector:
+        text:
+      name: WAN name
+      description: Optional. Filter results to one WAN by display name or
+        interface name.
+    limit:
+      required: false
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: box
+      name: Result limit
+      description: Optional. Defaults to 1 so the service can easily return only the most recent result.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before reading results.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+get_internet_quality:
+  name: Get internet quality report
+  description: Return normalized Firewalla internet-quality samples (ping latency and packet loss) from the manager cache.
+  fields:
+    wan_uuid:
+      required: false
+      example: "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e"
+      selector:
+        text:
+      name: WAN UUID
+      description: Optional. Filter samples to one WAN UUID.
+    wan_name:
+      required: false
+      example: "WAN-ONE"
+      selector:
+        text:
+      name: WAN name
+      description: Optional. Filter samples to one WAN by display name or
+        interface name.
+    limit:
+      required: false
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: box
+      name: Sample limit
+      description: Optional. Defaults to 1 so the service can easily return only the most recent sample.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before reading samples.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+get_live_throughput:
+  name: Get live throughput
+  description: Return live throughput in bytes per second, read from the box now. One host, one network, or every host, depending on the selectors given. A rate, not a total; for data volume over a window use get_network_usage. Network figures are that interface's counters and exclude same-segment traffic between hosts; host figures are complete.
+  fields:
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host MAC
+      description: Optional. Report this one host. Cannot be combined with a network selector. Uses the box's single-host query, so the answer is that device alone with no interface counters, and an idle device reports zero rather than being omitted. It samples across the same window as the other scopes.
+    host_name:
+      required: false
+      example: "Kaden Phone"
+      selector:
+        text:
+      name: Host name
+      description: Optional. Report this one host, by the name get_hosts reports. Cannot be combined with a network selector.
+    network_uuid:
+      required: false
+      example: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
+      selector:
+        text:
+      name: Network UUID
+      description: Optional. Limit the answer to one network by UUID. A WAN is accepted here, which is how to ask what the internet link is doing.
+    network_name:
+      required: false
+      example: "LAN 1"
+      selector:
+        text:
+      name: Network name
+      description: Optional. Limit the answer to one network by display name. A WAN is accepted here.
+    top_n:
+      required: false
+      example: 10
+      selector:
+        number:
+          min: 1
+          max: 500
+          mode: box
+      name: Host limit
+      description: Optional. Defaults to 10. The number of busiest hosts to return.
+    sample_seconds:
+      required: false
+      example: 10
+      selector:
+        number:
+          min: 2
+          max: 30
+          step: 1
+          unit_of_measurement: s
+          mode: box
+      name: Sample window
+      description: Optional. Defaults to 10. Seconds to average over. Any value from 2 to 30 is accepted and rounded up to the next even second, because the box averages one reading every 2 seconds; the response reports the window it served and the request that was rounded. Streaming arrives in bursts, so a longer window shows a player's real rate; the call takes about this long.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+get_time_usage:
+  name: Get time usage report
+  description: Return one normalized scoped time-usage report from the Firewalla local API.
+  fields:
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text: {}
+      name: Host MAC
+      description: Optional. Scope the report to a host by MAC. Provide exactly one scope selector.
+    host_name:
+      required: false
+      example: "Living Room TV"
+      selector:
+        text: {}
+      name: Host name
+      description: Optional. Scope the report to a host by name. Provide exactly one scope selector.
+    group_id:
+      required: false
+      example: "53"
+      selector:
+        text: {}
+      name: Group ID
+      description: Optional. Scope the report to a group by id. Provide exactly one scope selector.
+    group_name:
+      required: false
+      example: "Guest Devices"
+      selector:
+        text: {}
+      name: Group name
+      description: Optional. Scope the report to a group by name. Provide exactly one scope selector.
+    user_id:
+      required: false
+      example: "63"
+      selector:
+        text: {}
+      name: User ID
+      description: Optional. Scope the report to a user by id. Provide exactly one scope selector.
+    user_name:
+      required: false
+      example: "KADEN"
+      selector:
+        text: {}
+      name: User name
+      description: Optional. Scope the report to a user by name. Provide exactly one scope selector.
+    begin:
+      required: true
+      example: "2026-03-20 00:00:00"
+      selector:
+        datetime: {}
+      name: Begin
+      description: Required. Local date and time for the beginning of the usage window.
+    end:
+      required: true
+      example: "2026-03-27 00:00:00"
+      selector:
+        datetime: {}
+      name: End
+      description: Required. Local date and time for the end of the usage window.
+    granularity:
+      required: true
+      example: "day"
+      selector:
+        select:
+          options:
+            - "day"
+            - "hour"
+      name: Granularity
+      description: Required. Choose whether the primary report periods should be daily or hourly.
+    sections:
+      required: false
+      example: "apps,categories"
+      selector:
+        select:
+          multiple: true
+          options:
+            - value: "internet"
+              label: Internet usage
+            - value: "app_totals"
+              label: App totals
+            - value: "apps"
+              label: Apps
+            - value: "categories"
+              label: Categories
+      name: Sections
+      description: Optional. Limit the report to the named major sections. When omitted, standard returns all major sections and summary returns internet plus app totals. A non-empty app filter also keeps the apps section visible.
+    include:
+      required: false
+      example: "intervals"
+      selector:
+        select:
+          multiple: true
+          options:
+            - value: "intervals"
+              label: Device interval detail
+      name: Include detail
+      description: Optional. Add per-device interval detail when Firewalla returns it for the selected scope and apps.
+    detail:
+      required: false
+      example: "full"
+      selector:
+        select:
+          options:
+            - value: "summary"
+              label: Summary
+            - value: "full"
+              label: Full
+      name: Detail
+      description: Optional. Defaults to full. Summary returns the smallest default section set, while full returns the normal report depth.
+    app_ids:
+      required: false
+      example: "internet,facebook"
+      selector:
+        text: {}
+      name: App IDs
+      description: Optional. Provide a comma-separated list in the UI, or a list in YAML. Omit this field to return all available app sections. A non-empty list also keeps the apps section in the response.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text: {}
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text: {}
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+get_wan_usage:
+  name: Get WAN data usage
+  description: Return one normalized WAN data-usage report with current and history month, week, and day sections.
+  fields:
+    wan_uuid:
+      required: false
+      example: "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e"
+      selector:
+        text:
+      name: WAN UUID
+      description: Optional. Filter results to one WAN UUID.
+    wan_name:
+      required: false
+      example: "WAN-ONE"
+      selector:
+        text:
+      name: WAN name
+      description: Optional. Filter results to one WAN by display name or
+        interface name.
+    refresh:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Refresh first
+      description: Optional. Defaults to true. Refresh the Firewalla runtime before reading current WAN data.
+    current_periods:
+      required: false
+      example: "month"
+      selector:
+        select:
+          multiple: true
+          options:
+            - value: "month"
+              label: Current month
+            - value: "week"
+              label: Current week
+            - value: "day"
+              label: Current day
+      name: Current periods
+      description: Optional. Defaults to current month unless you request only history.
+    history_period:
+      required: false
+      example: "month"
+      selector:
+        select:
+          options:
+            - value: "month"
+              label: Months
+            - value: "week"
+              label: Weeks
+            - value: "day"
+              label: Days
+      name: History period
+      description: Optional. Required when history count is greater than zero.
+    history_count:
+      required: false
+      example: 3
+      selector:
+        number:
+          min: 0
+          max: 366
+      name: History count
+      description: Optional. Number of full history periods to include. Defaults to 0. Historical periods are always full periods.
+    include:
+      required: false
+      example: "subperiods"
+      selector:
+        select:
+          multiple: true
+          options:
+            - value: "history"
+              label: History rows
+            - value: "subperiods"
+              label: Nested subperiod breakdowns
+      name: Include sections
+      description: Optional. Add history rows or nested subperiod breakdowns where the selected periods support them.
+    detail:
+      required: false
+      example: "summary"
+      selector:
+        select:
+          options:
+            - value: "summary"
+              label: Summary
+            - value: "full"
+              label: Full
+      name: Detail
+      description: Optional. Defaults to summary. Use full only when you want nested subperiod breakdowns where the selected periods support them.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+get_wan_events:
+  name: Get WAN events
+  description: Return normalized WAN health timeline events from the Firewalla local API.
+  fields:
+    wan_uuid:
+      required: false
+      example: "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e"
+      selector:
+        text:
+      name: WAN UUID
+      description: Optional. Filter events to one WAN UUID when the event applies to that WAN.
+    wan_name:
+      required: false
+      example: "WAN-ONE"
+      selector:
+        text:
+      name: WAN name
+      description: Optional. Filter events to one WAN by display name or
+        interface name.
+    limit:
+      required: false
+      example: 100
+      selector:
+        number:
+          min: 1
+          max: 500
+          mode: box
+      name: Event limit
+      description: Optional. Defaults to 100. Firewalla app captures confirmed paged reads through limit_count.
+    offset:
+      required: false
+      example: 0
+      selector:
+        number:
+          min: 0
+          max: 5000
+          mode: box
+      name: Event offset
+      description: Optional. Defaults to 0 so you can page older events.
+    window_days:
+      required: false
+      example: 7
+      selector:
+        number:
+          min: 0
+          max: 366
+          mode: box
+      name: Window (days)
+      description: Optional. How many days back to look. Defaults to 7; use 0 for no time bound. Unlike the alarm reads, this time filter is genuinely honoured.
+    include_dns:
+      required: false
+      example: false
+      selector:
+        boolean:
+      name: Include DNS probes
+      description: Optional. Defaults to false. The box's internal DNS health probes run roughly every 3 minutes and are not WAN events, so they are excluded by default.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+pause_rule:
+  name: Pause rule
+  description: Pause a managed Firewalla rule. Provide either a duration or a resume time. If you provide neither, the rule stays paused until resumed.
+  fields:
+    rule_id:
+      required: true
+      example: "100"
+      selector:
+        text:
+      name: Rule ID
+      description: Use the rule ID shown on a Firewalla rule switch, or a selected rule ID from the runtime inventory.
+    duration:
+      required: false
+      example: "30m"
+      selector:
+        text:
+      name: Duration
+      description: Optional. How long to pause the rule, for example 30m, 4h, or 2d 4h 30m.
+    resume_at:
+      required: false
+      example: "2026-03-24 18:30:00"
+      selector:
+        datetime:
+      name: Resume at
+      description: Optional. Local date and time when the rule should resume.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+resume_rule:
+  name: Resume rule
+  description: Resume a managed Firewalla rule immediately.
+  fields:
+    rule_id:
+      required: true
+      example: "100"
+      selector:
+        text:
+      name: Rule ID
+      description: Use the rule ID shown on a Firewalla rule switch, or a selected rule ID from the runtime inventory.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+set_ssid_paused:
+  name: Set SSID paused
+  description: Pause or resume one AP7 wireless network (SSID profile). Uses the confirmed local write contract to toggle the wireless network across all AP7 access points.
+  fields:
+    ssid_profile_id:
+      required: true
+      example: "c3d4e5f6-a7b8-4c9d-8e1f-2a3b4c5d6e7f"
+      selector:
+        text:
+      name: SSID profile
+      description: The UUID or SSID name of the wireless network to toggle. Get the list from the get_wireless_status service.
+    enabled:
+      required: true
+      example: true
+      selector:
+        boolean:
+      name: Enabled
+      description: Set to true to enable (unpause) the wireless network, or false to pause it.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+get_alarms:
+  name: Get alarms
+  description: Return the newest active alarms and optionally archived alarms with normalized details, silence records, and shared report metadata. The box retains roughly 30 days and provides no time-window or cursor filter.
+  fields:
+    limit:
+      required: false
+      example: 10
+      selector:
+        number:
+          min: 1
+          max: 500
+          mode: box
+      name: Limit
+      description: Optional. Defaults to 10. Return the newest matching alarms, up to 500.
+    include_archived:
+      required: false
+      example: false
+      selector:
+        boolean:
+      name: Include archived
+      description: Optional. Include archived alarm records.
+    alarm_type:
+      required: false
+      example: "security"
+      selector:
+        text:
+      name: Alarm type
+      description: Optional. Filter by alarm type. A raw ALARM_* value or a
+        supported group (security, abnormal_upload, or open_port). Matches the
+        alarm_type field on the returned records.
+    include_exceptions:
+      required: false
+      example: false
+      selector:
+        boolean:
+      name: Include silence records
+      description: Optional. Add the full silence-exception table. Defaults to
+        false; each alarm already carries its exception_id. Set this only to
+        find a silence to unmute.
+    detail:
+      required: false
+      example: false
+      selector:
+        boolean:
+      name: Fetch detail
+      description: Optional. Fetch extended detail with one additional request per returned alarm.
+    refresh:
+      required: false
+      example: false
+      selector:
+        boolean:
+      name: Refresh
+      description:
+        Optional. Defaults to false, reading the cached snapshot, which
+        reflects an archive already made in this session. Set true to poll the box;
+        required when include_archived is true, since the archived set is box-retained
+        history the snapshot does not hold.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if names are unique. If names repeat, use Config Entry ID.
+
+get_rules:
+  name: Get rules
+  description: Return the current live policy rules as a flat, selectable list with rule id, action, enabled and paused state, target, scope, applies_to, tag_refs, purpose, and any originating alarm. Defaults to user-visible rules — product-owned DAP and family rules, and rules owned by a Firewalla subsystem, are hidden unless requested via include_purpose or include_system_managed. Use this to resolve the rule target for pause_rule and resume_rule.
+  fields:
+    enabled:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Enabled
+      description: Optional. Filter by enabled state.
+    action:
+      required: false
+      example: "block"
+      selector:
+        select:
+          options:
+            - value: "block"
+              label: Block
+            - value: "allow"
+              label: Allow
+            - value: "qos"
+              label: QoS
+            - value: "disturb"
+              label: Disturb
+      name: Action
+      description: Optional. Filter by rule action.
+    target_type:
+      required: false
+      example: "category"
+      selector:
+        text:
+      name: Target type
+      description: Optional. Filter by target type, for example category, mac, ip, dns or network.
+    applies_to:
+      required: false
+      example: "Kids Devices"
+      selector:
+        text:
+      name: Applies to
+      description: Optional. Filter to rules governing one group, user or network name.
+    alarm_id:
+      required: false
+      example: "1765"
+      selector:
+        text:
+      name: Alarm ID
+      description: Optional. Filter to the rule an alarm created, by alarm id. Pair it with include_system_managed, since those rules are hidden by default. Use it to find the rule to unblock.
+    include_purpose:
+      required: false
+      example: "dap"
+      selector:
+        select:
+          multiple: true
+          options:
+            - value: "dap"
+              label: Device Active Protect rules
+            - value: "family"
+              label: Family rules
+      name: Include purpose
+      description: Optional. Include product-owned rules that are hidden by default.
+    include_system_managed:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Include system-managed
+      description: Optional. Include rules owned by a Firewalla subsystem, such as alarm-intel auto-blocks. Hidden by default with the product-owned purposes.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and their names are unique. If names repeat, use Config Entry ID.
+
+get_system_overview:
+  name: Get system overview
+  description: Return a curated system summary — appliance health, network identities with per-network device counts, and counts for devices, VPN peers, groups, users, rules, and alarms, plus per-WAN speed-test and quality metrics. Counts and identities only, never record collections. Group and user names and ids are only included when requested via include.
+  fields:
+    include:
+      required: false
+      example: "identifiers"
+      selector:
+        select:
+          multiple: true
+          options:
+            - value: "identifiers"
+              label: Group and user names and ids
+      name: Include
+      description: Optional. Add the group and user names and ids that other tools accept as selectors. Omitted by default so the summary discloses no person-level data.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and their names are unique. If names repeat, use Config Entry ID.
+
+sync_runtime:
+  name: Sync runtime
+  description: Poll the Firewalla box now and report the resulting snapshot time. Requests within the coordinator's debounce window are coalesced, so calling this alongside other actions still costs at most one poll.
+  fields:
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and their names are unique. If names repeat, use Config Entry ID.
+
+create_rule:
+  name: Create rule
+  description: Create a persistent block rule, optionally scoped to an alarm's target. Blocking a target from an alarm creates an ordinary policy rule that records the alarm id as a back-reference.
+  fields:
+    alarm_id:
+      required: false
+      example: "1001"
+      selector:
+        text:
+      name: Alarm ID
+      description: Optional. Build the block from an alarm's target and device scope, recording the alarm id on the new rule. Provide this or target_type and target_value.
+    target_type:
+      required: false
+      example: "dns"
+      selector:
+        select:
+          options:
+            - value: "dns"
+              label: Domain (DNS)
+            - value: "ip"
+              label: IP address
+            - value: "mac"
+              label: Device (MAC)
+      name: Target type
+      description: Optional. Required with target_value when alarm_id is omitted.
+    target_value:
+      required: false
+      example: "vimeo.com"
+      selector:
+        text:
+      name: Target value
+      description: Optional. Required with target_type when alarm_id is omitted. The domain, IP, or MAC to block.
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host MAC
+      description: Optional. Apply the rule to this host, by MAC. Provide exactly one scope selector.
+    host_name:
+      required: false
+      example: "Living Room TV"
+      selector:
+        text:
+      name: Host name
+      description: Optional. Apply the rule to this host, by name. Provide exactly one scope selector.
+    group_id:
+      required: false
+      example: "53"
+      selector:
+        text:
+      name: Group ID
+      description: Optional. Apply the rule to this group, by id. Provide exactly one scope selector.
+    group_name:
+      required: false
+      example: "Guest Devices"
+      selector:
+        text:
+      name: Group name
+      description: Optional. Apply the rule to this group, by name. Provide exactly one scope selector.
+    user_id:
+      required: false
+      example: "63"
+      selector:
+        text:
+      name: User ID
+      description: Optional. Apply the rule to this user, by id. Provide exactly one scope selector.
+    user_name:
+      required: false
+      example: "KADEN"
+      selector:
+        text:
+      name: User name
+      description: Optional. Apply the rule to this user, by name. Provide exactly one scope selector.
+    network_uuid:
+      required: false
+      example: "5799d896-5e0f-40a5-a776-38a5d7746204"
+      selector:
+        text:
+      name: Network UUID
+      description: Optional. Apply the rule to this network, by UUID. Provide exactly one scope selector.
+    network_name:
+      required: false
+      example: "VLAN10 CORE"
+      selector:
+        text:
+      name: Network name
+      description: Optional. Apply the rule to this network, by name. Provide exactly one scope selector.
+    all_hosts:
+      required: false
+      example: false
+      selector:
+        boolean:
+      name: All hosts
+      description: Optional. Apply the rule to every host. The wide scope must be stated, because on the wire an empty scope means every host.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and their names are unique. If names repeat, use Config Entry ID.
+
+archive_alarms:
+  name: Archive alarms
+  description: Archive one alarm or the whole active set. Archived alarms remain retrievable.
+  fields:
+    alarm_id:
+      required: false
+      example: "1001"
+      selector:
+        text:
+      name: Alarm ID (Optional)
+      description: Archive one alarm. Provide exactly one of Alarm ID or Alarm status.
+    alarm_status:
+      required: false
+      example: "active"
+      selector:
+        select:
+          options:
+            - value: "active"
+              label: The active set
+      name: Alarm status (Optional)
+      description: Archive the whole set. Only active, since an already-archived alarm has nothing left to archive. Provide exactly one of Alarm ID or Alarm status.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if setup names are unique. If names repeat, use Config Entry ID.
+
+delete_alarms:
+  name: Delete alarms
+  description: Permanently delete one alarm or a whole set. This cannot be undone.
+  fields:
+    alarm_id:
+      required: false
+      example: "1001"
+      selector:
+        text:
+      name: Alarm ID (Optional)
+      description: Delete one alarm. Provide exactly one of Alarm ID or Alarm status.
+    alarm_status:
+      required: false
+      example: "active"
+      selector:
+        select:
+          options:
+            - value: "active"
+              label: The active set
+            - value: "archived"
+              label: The archived set
+      name: Alarm status (Optional)
+      description: Delete the active or archived set. Provide exactly one of Alarm ID or Alarm status.
+    confirm:
+      required: true
+      example: true
+      selector:
+        boolean:
+      name: Confirm permanent deletion
+      description: Set to true to acknowledge that deletion cannot be undone.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if setup names are unique. If names repeat, use Config Entry ID.
+
+mute_alarm:
+  name: Mute alarm
+  description: Create a scoped silence for an alarm type, DNS domain, or IP address. Scope is explicit to prevent an accidental global mute.
+  fields:
+    alarm_id:
+      required: false
+      example: "1001"
+      selector:
+        text:
+      name: Alarm ID (Optional)
+      description: Use an alarm to infer an omitted target value where available.
+    alarm_target_type:
+      required: true
+      example: "domain"
+      selector:
+        select:
+          options:
+            - value: "alarm_type"
+              label: Alarm type
+            - value: "domain"
+              label: DNS domain
+            - value: "ip"
+              label: IP address
+      name: Alarm target type
+      description: Choose what the silence targets.
+    alarm_target_value:
+      required: false
+      example: "example.com"
+      selector:
+        text:
+      name: Alarm target value
+      description: Raw ALARM_* type, domain, or IP. May be inferred from alarm_id where available.
+    host_mac:
+      required: false
+      example: "AA:BB:CC:DD:EE:FF"
+      selector:
+        text:
+      name: Host MAC
+      description: Optional. Silence for this host, by MAC. Provide exactly one scope selector.
+    host_name:
+      required: false
+      example: "Living Room TV"
+      selector:
+        text:
+      name: Host name
+      description: Optional. Silence for this host, by name. Provide exactly one scope selector.
+    group_id:
+      required: false
+      example: "53"
+      selector:
+        text:
+      name: Group ID
+      description: Optional. Silence for this group, by id. Provide exactly one scope selector.
+    group_name:
+      required: false
+      example: "Guest Devices"
+      selector:
+        text:
+      name: Group name
+      description: Optional. Silence for this group, by name. Provide exactly one scope selector.
+    user_id:
+      required: false
+      example: "63"
+      selector:
+        text:
+      name: User ID
+      description: Optional. Silence for this user, by id. Provide exactly one scope selector.
+    user_name:
+      required: false
+      example: "KADEN"
+      selector:
+        text:
+      name: User name
+      description: Optional. Silence for this user, by name. Provide exactly one scope selector.
+    network_uuid:
+      required: false
+      example: "5799d896-5e0f-40a5-a776-38a5d7746204"
+      selector:
+        text:
+      name: Network UUID
+      description: Optional. Silence for this network, by UUID. Provide exactly one scope selector.
+    network_name:
+      required: false
+      example: "VLAN10 CORE"
+      selector:
+        text:
+      name: Network name
+      description: Optional. Silence for this network, by name. Provide exactly one scope selector.
+    all_hosts:
+      required: false
+      example: false
+      selector:
+        boolean:
+      name: All hosts
+      description: Optional. Silence for every host. The box-wide case must be stated, because on the wire an empty scope means every host.
+    duration:
+      required: true
+      example: "1h"
+      selector:
+        select:
+          options:
+            - value: "1h"
+              label: One hour
+            - value: "today"
+              label: Until midnight in the Firewalla timezone
+            - value: "always"
+              label: Always
+      name: Duration
+      description: Choose how long the silence remains active.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if setup names are unique. If names repeat, use Config Entry ID.
+
+unmute_alarm:
+  name: Unmute alarm
+  description: Remove a silence by exception ID or an alarm-linked silence by alarm ID. Provide exactly one identifier.
+  fields:
+    alarm_id:
+      required: false
+      example: "1001"
+      selector:
+        text:
+      name: Alarm ID (Optional)
+      description: Use the originating alarm ID for an alarm-linked silence.
+    exception_id:
+      required: false
+      example: "1002"
+      selector:
+        text:
+      name: Exception ID (Optional)
+      description: Use the silence ID returned by get_alarms.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if setup names are unique. If names repeat, use Config Entry ID.
+
+delete_rule:
+  name: Delete rule
+  description: Permanently delete one live policy rule, including a rule created by an alarm block action.
+  fields:
+    rule_id:
+      required: true
+      example: "100"
+      selector:
+        text:
+      name: Rule ID
+      description: ID of a live rule from the runtime inventory.
+    confirm:
+      required: true
+      example: true
+      selector:
+        boolean:
+      name: Confirm deletion
+      description: Set to true to acknowledge permanent rule deletion.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if setup names are unique. If names repeat, use Config Entry ID.
+
+get_wireless_status:
+  name: Get wireless status
+  description: Returns the current Firewalla wireless configuration (SSID profiles and access points) as structured data.
+  fields:
+    refresh:
+      required: false
+      example: false
+      selector:
+        boolean:
+      name: Refresh
+      description: Set to true to poll the Firewalla box for current data first. Defaults to false, which reads the last snapshot — fast, and current to within the polling interval.
+    config_entry_id:
+      required: false
+      example: "0123456789abcdef"
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this if you have more than one Firewalla setup. It targets one specific setup.
+    config_entry_name:
+      required: false
+      example: "Firewalla (192.168.1.1)"
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this if you have more than one Firewalla setup and they each have unique names. If names repeat, use Config Entry ID.
+
+block:
+  name: Block (app-style)
+  description: Turn on a block tile or app block for a device, group, user, network or the whole box, like the round buttons in the Firewalla app. Give minutes or until for a timed block, or always for a permanent one. With none of them the target's Block timer select decides.
+  fields:
+    target:
+      required: true
+      example: "IOT"
+      selector:
+        text:
+      name: Target
+      description: A device MAC or IP, a group, user or network name, `group:5` style id, or `box`.
+    block:
+      required: true
+      example: "gaming"
+      selector:
+        text:
+      name: Block
+      description: A tile (internet, gaming, social, video, porn, gambling, violence, drugs, p2p, shopping, vpn_sites) or an app id such as youtube or tiktok.
+    minutes:
+      required: false
+      example: 30
+      selector:
+        number:
+          min: 1
+          max: 43200
+          unit_of_measurement: min
+      name: Block for (minutes)
+      description: Block for this many minutes, then lift the block by itself.
+    until:
+      required: false
+      selector:
+        datetime:
+      name: Block until
+      description: Block until this time.
+    always:
+      required: false
+      selector:
+        boolean:
+      name: Always block
+      description: Block until turned off.
+    entry_id:
+      required: false
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Only needed with more than one Firewalla box.
+
+unblock:
+  name: Unblock (app-style)
+  description: Turn a block tile or app block off for a target.
+  fields:
+    target:
+      required: true
+      example: "IOT"
+      selector:
+        text:
+      name: Target
+      description: A device MAC or IP, a group, user or network name, `group:5` style id, or `box`.
+    block:
+      required: true
+      example: "gaming"
+      selector:
+        text:
+      name: Block
+      description: The tile key or app id to unblock.
+    entry_id:
+      required: false
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Only needed with more than one Firewalla box.
+
+set_toggle:
+  name: Set a Firewalla toggle
+  description: Turn Ad Block, Safe Search, Family Protect, DNS over HTTPS, Unbound, Monitoring, VqLAN, Device Isolation, Emergency Access or Rules Active on or off for a target.
+  fields:
+    target:
+      required: true
+      example: "Living room TV"
+      selector:
+        text:
+      name: Target
+      description: A device MAC or IP, a group, user or network name, `group:5` style id, or `box`.
+    toggle:
+      required: true
+      example: "ad_block"
+      selector:
+        select:
+          options:
+            - ad_block
+            - safe_search
+            - family_protect
+            - dns_over_https
+            - unbound
+            - monitoring
+            - vqlan
+            - device_isolation
+            - emergency_access
+            - rules_active
+      name: Toggle
+    "on":
+      required: true
+      selector:
+        boolean:
+      name: "On"
+    minutes:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 43200
+          unit_of_measurement: min
+      name: For (minutes)
+      description: Emergency Access on, or Rules Active off, only for this long.
+    entry_id:
+      required: false
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Only needed with more than one Firewalla box.
+
+list_control_targets:
+  name: List control targets
+  description: Return every device, group, user and network with the blocks and toggles that are on, and the app ids you can block.

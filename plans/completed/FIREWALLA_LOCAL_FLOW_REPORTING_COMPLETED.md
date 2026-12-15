@@ -1090,7 +1090,7 @@ precisely the gap 4.7 exists to close.
 | **4** | **Done.** The full service path — schema, handler, live scope resolution, manager reads, envelope — run against the dev box for a group, a user and a device, at both detail levels, including the clamped-window and unknown-scope paths. Transcript in 4.7. (`prek` does not apply here: this standalone repo has no `.pre-commit-config.yaml`, so the ruff/format/mypy/pytest chain above is the whole gate.) |
 
 Commands: `python -m ruff check .` · `python -m ruff format .` ·
-`python -m mypy custom_components/firewalla_local` · `python -m pytest tests/ -v`
+`python -m mypy custom_components/local_firewalla` · `python -m pytest tests/ -v`
 
 ---
 
@@ -1109,30 +1109,30 @@ Commands: `python -m ruff check .` · `python -m ruff format .` ·
 - `plans/in-process/FIREWALLA_LOCAL_FLOW_REPORTING_SUP_CONSUMER_AUDIT.md` — the
   existing-consumer audit behind Phase 1, including the gaps, traps and opportunities
   review of this plan.
-- `custom_components/firewalla_local/api/client.py` —
+- `custom_components/local_firewalla/api/client.py` —
   `_async_send_local_message_data`, `async_get_network_interface_payload`.
-- `custom_components/firewalla_local/managers/integration_manager.py` — the five
+- `custom_components/local_firewalla/managers/integration_manager.py` — the five
   existing flow builders Phase 1 generalizes: `_build_network_flow_rankings`,
   `_build_network_usage_buckets`, `_build_network_activity_hosts`,
   `_build_network_hosts`, `_build_network_top_talkers`,
   `_resolve_network_ranking_payload`, `_extract_usage_window`, `_TOP_TALKER_LIMIT`.
-- `custom_components/firewalla_local/binary_sensor.py` — `_serialize_top_talkers`
+- `custom_components/local_firewalla/binary_sensor.py` — `_serialize_top_talkers`
   and the `network_usage` attribute, now rendering through the shared usage
   projection (Phase 1.6).
-- `custom_components/firewalla_local/services.py` — `_serialize_network_host_ranking`,
+- `custom_components/local_firewalla/services.py` — `_serialize_network_host_ranking`,
   `_serialize_network_usage_bucket`, `_serialize_network_usage_metric`; the report
   serializers the shared usage projection replaced (Phase 1.6).
-- `custom_components/firewalla_local/const.py` — `DEFAULT_FLOW_REPORT_WINDOW_HOURS`
+- `custom_components/local_firewalla/const.py` — `DEFAULT_FLOW_REPORT_WINDOW_HOURS`
   and `MAX_FLOW_LOG_PAGE_SIZE`, the two constants the window and page design rests
   on.
-- `custom_components/firewalla_local/utils/values.py` — the single numeric, boolean
+- `custom_components/local_firewalla/utils/values.py` — the single numeric, boolean
   and string coercion policy (Phase 1.2 and 1.8).
-- `custom_components/firewalla_local/utils/flow.py` — the single flow-row reader,
+- `custom_components/local_firewalla/utils/flow.py` — the single flow-row reader,
   host accumulator, per-host sort keys, and the usage-window extractor
   (Phase 1.3–1.5, 1.9).
-- `custom_components/firewalla_local/helpers/usage_report.py` — the single usage
+- `custom_components/local_firewalla/helpers/usage_report.py` — the single usage
   window/summary projection shared by the entity and the services (Phase 1.6).
-- `custom_components/firewalla_local/services.py` — `_serialize_report_time_basis`,
+- `custom_components/local_firewalla/services.py` — `_serialize_report_time_basis`,
   `_serialize_report_metadata`, `_normalize_report_include`, and
   `_serialize_network_segment_report` as the envelope precedent.
 - Issue #53 — stale rule switches (the Q5 edge case).
@@ -1159,8 +1159,8 @@ The difference is the two initiatives that landed after it — Vocabulary Alignm
 and Derived State — not flow work. Corrected here rather than left as a number that would
 be read as a claim about this initiative's size.
 
-**What ships.** `firewalla_local.get_flow_report` (non-admin, response-only) and
-the `firewalla_local__get_flow_report` read tool: one windowed rollup summarized
+**What ships.** `local_firewalla.get_flow_report` (non-admin, response-only) and
+the `local_firewalla__get_flow_report` read tool: one windowed rollup summarized
 into totals, ranked destinations, a blocked breakdown and LAN peers, with the
 record families read only on request, all inside the shared report envelope.
 

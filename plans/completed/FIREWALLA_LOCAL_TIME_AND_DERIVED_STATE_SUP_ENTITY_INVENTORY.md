@@ -382,15 +382,15 @@ Reproduce any number above:
 ```bash
 # Every published time-ish key in the package
 grep -rnE '"[a-z_]*(time|_at|timestamp|until|expires|active)[a-z_]*":' \
-  custom_components/firewalla_local/ --include='*.py' | grep -v __pycache__
+  custom_components/local_firewalla/ --include='*.py' | grep -v __pycache__
 
 # Every hand-rolled conversion, to size phase 3.4
 grep -rn 'datetime.fromtimestamp\|dt_util.utc_from_timestamp' \
-  custom_components/firewalla_local/ --include='*.py' | grep -v __pycache__
+  custom_components/local_firewalla/ --include='*.py' | grep -v __pycache__
 
 # The Phase 1 guards, and their held failures
-python -m pytest tests/components/firewalla_local/test_time_contract.py -q
-python -m pytest tests/components/firewalla_local/test_time_contract.py -q -rxX
+python -m pytest tests/components/local_firewalla/test_time_contract.py -q
+python -m pytest tests/components/local_firewalla/test_time_contract.py -q -rxX
 
 # Live: does the count agree with the list?
 #   get_system_overview  -> vpn_hosts

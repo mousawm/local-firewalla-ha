@@ -2,7 +2,7 @@
 
 ## 1. Initiative snapshot
 
-- **Source:** `ccpk1/firewalla-local-ha` issue #42 — *"[Feature]: Internet quality monitoring (ping latency & packet loss)"* (label: `enhancement`).
+- **Source:** `mousawm/local-firewalla-ha` issue #42 — *"[Feature]: Internet quality monitoring (ping latency & packet loss)"* (label: `enhancement`).
 - **Requested capability:** Surface the Firewalla app's per-WAN **Internet Quality** view in Home Assistant — **ping latency** and **ping packet loss** measured against a ping target (Cloudflare `1.1.1.1` by default), sampled every 15 minutes.
 - **Distinct from speed tests:** speed tests measure throughput on demand (`internetSpeedtestResults`, already integrated); Internet Quality is a continuous low-frequency health monitor.
 - **Key semantics (confirmed via app + reverse-engineering):**
@@ -188,7 +188,7 @@ Mirror the existing **speed-test results** service (`SERVICE_GET_SPEED_TEST_RESU
 ## 6. Validation strategy
 
 - `python -m ruff check .` && `python -m ruff format .`
-- `python -m mypy custom_components/firewalla_local`
+- `python -m mypy custom_components/local_firewalla`
 - `python -m pytest tests/ -v`
 - Live pull on the connected dev box to (a) confirm the response schema (Phase 1 gating) and (b) sanity-check sample values / cadence after implementation.
 
@@ -196,8 +196,8 @@ Mirror the existing **speed-test results** service (`SERVICE_GET_SPEED_TEST_RESU
 
 - `docs/REVERSE_ENGINEERING_WORKFLOW.md` — runtime data model (`internalSpeedtestResults`), `networkMonitorData.wanStatus` usage.
 - `plans/completed/NETWORK_MODEL_COMPLETED.md` — WAN interface status source.
-- `custom_components/firewalla_local/api/client.py` — `_extract_speed_test_records`, `async_run_internet_speed_test`, `async_get_wan_events_payload`, `_async_send_local_message_data`.
-- `custom_components/firewalla_local/sensor.py` — `FirewallaWanSpeedTestSensor` per-WAN pattern.
-- `custom_components/firewalla_local/managers/integration_manager.py` — `get_speed_test_results`.
+- `custom_components/local_firewalla/api/client.py` — `_extract_speed_test_records`, `async_run_internet_speed_test`, `async_get_wan_events_payload`, `_async_send_local_message_data`.
+- `custom_components/local_firewalla/sensor.py` — `FirewallaWanSpeedTestSensor` per-WAN pattern.
+- `custom_components/local_firewalla/managers/integration_manager.py` — `get_speed_test_results`.
 - `.tmp/firewalla_protocol_capture.decoded.txt` — the `networkMonitorData` and `events` `ping_RTT`/`ping_lossrate` request captures.
 - Issue #42.

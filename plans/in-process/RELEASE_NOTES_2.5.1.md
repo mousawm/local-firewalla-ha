@@ -1,4 +1,4 @@
-# Firewalla Local 2.5.1
+# Local Firewalla 2.5.1
 
 ## Summary
 
@@ -18,7 +18,7 @@ on every turn. Only a schema object has that attribute, so composing a cross-fie
 *around* the schema rather than inside it produces a tool that raises before the model is
 called, for every conversation rather than for the one tool.
 
-A sibling integration hit that failure. Firewalla Local was audited and is not affected:
+A sibling integration hit that failure. Local Firewalla was audited and is not affected:
 all 39 tools declare `vol.Schema({...})`, none composes a rule at the top level, and none
 casts the type. That audit is now a test,
 `test_every_tool_parameters_expose_a_field_mapping`, which asserts that each registered
@@ -52,7 +52,7 @@ Run on this release commit:
 
 ```bash
 bash ./utils/quick_lint.sh
-python -m mypy custom_components/firewalla_local
+python -m mypy custom_components/local_firewalla
 python -m pytest tests/ -v
 ```
 

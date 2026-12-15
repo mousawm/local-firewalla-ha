@@ -25,11 +25,11 @@ Confirm the branch is created and checked out before touching any code. (Adjust 
 ## Scope — Phase 4.1
 
 1. **Version guard** — split across two modules so `api/` stays clean:
-   - `custom_components/firewalla_local/const.py`: `MIN_LLM_TOOLS_HA_VERSION: Final = (2026, 10)` **only** (a pure tuple — no `homeassistant` import; `const.py` is imported by `api/`).
-   - `custom_components/firewalla_local/helpers/llm_support.py` (new): `llm_tools_supported() -> bool` comparing `(MAJOR_VERSION, MINOR_VERSION)` imported from `homeassistant.const`. `api/` must never import this module.
+   - `custom_components/local_firewalla/const.py`: `MIN_LLM_TOOLS_HA_VERSION: Final = (2026, 10)` **only** (a pure tuple — no `homeassistant` import; `const.py` is imported by `api/`).
+   - `custom_components/local_firewalla/helpers/llm_support.py` (new): `llm_tools_supported() -> bool` comparing `(MAJOR_VERSION, MINOR_VERSION)` imported from `homeassistant.const`. `api/` must never import this module.
 2. **`llm_api.py`** — the API class shell only (**no tools yet**). **NOT `llm.py`**: that filename is HA's integration-platform hook, auto-imported by the `llm` integration outside our guard (verified — `components/llm/__init__.py` registers the `"llm"` platform; `loader.platforms_exists()` discovers it by filename). `llm_api.py` is not auto-imported.
    - `FirewallaLocalAPI(llm.API)` with `async_get_api_instance` returning an empty tool list + the prompt placeholder.
-   - API id strategy: bare `firewalla_local` for the sole entry; `firewalla_local-<slugified title>` beyond, `-<entry_id[:8]>` on slug collision; `name` stays the friendly entry title. Document the chosen id in a comment/docstring.
+   - API id strategy: bare `local_firewalla` for the sole entry; `local_firewalla-<slugified title>` beyond, `-<entry_id[:8]>` on slug collision; `name` stays the friendly entry title. Document the chosen id in a comment/docstring.
    - Keep every `homeassistant.helpers.llm` import **inside** `llm_api.py` (which is itself guard-loaded), so older Core never imports `ToolResult`/`ToolAnnotations`.
 3. **Guarded registration + unload** in `__init__.py`:
    - Register the API in `async_setup_entry` **only inside the `llm_tools_supported()` guard**, importing `llm_api` lazily inside that branch.
@@ -47,7 +47,7 @@ If this handoff conflicts with these, **the plan and docs win**:
 
 1. `docs/MCP_TOOL_REFERENCE.md` (spec — tool shapes, conventions)
 2. `plans/completed/FIREWALLA_LOCAL_MCP_CAPABILITIES_COMPLETED.md` §4.1 (and §3 constraints)
-3. `custom_components/firewalla_local/quality_scale.yaml`, `docs/DEVELOPMENT_STANDARDS.md`
+3. `custom_components/local_firewalla/quality_scale.yaml`, `docs/DEVELOPMENT_STANDARDS.md`
 4. this handoff
 
 ## Non-negotiable guardrails
@@ -84,7 +84,7 @@ If this handoff conflicts with these, **the plan and docs win**:
 ```bash
 python -m ruff check .
 python -m ruff format .
-python -m mypy custom_components/firewalla_local
+python -m mypy custom_components/local_firewalla
 python -m pytest tests/ -v
 ```
 

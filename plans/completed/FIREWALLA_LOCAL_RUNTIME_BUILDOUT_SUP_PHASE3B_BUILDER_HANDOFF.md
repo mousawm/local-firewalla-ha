@@ -83,14 +83,14 @@ Do not start broader platform expansion before steps 1 through 5 are complete.
 
 Create or update:
 
-- `custom_components/firewalla_local/managers/__init__.py`
-- `custom_components/firewalla_local/managers/base_manager.py`
-- `custom_components/firewalla_local/managers/integration_manager.py`
-- `custom_components/firewalla_local/managers/host_manager.py`
-- `custom_components/firewalla_local/managers/rule_manager.py`
-- `custom_components/firewalla_local/entity.py`
-- `custom_components/firewalla_local/__init__.py`
-- `custom_components/firewalla_local/coordinator.py`
+- `custom_components/local_firewalla/managers/__init__.py`
+- `custom_components/local_firewalla/managers/base_manager.py`
+- `custom_components/local_firewalla/managers/integration_manager.py`
+- `custom_components/local_firewalla/managers/host_manager.py`
+- `custom_components/local_firewalla/managers/rule_manager.py`
+- `custom_components/local_firewalla/entity.py`
+- `custom_components/local_firewalla/__init__.py`
+- `custom_components/local_firewalla/coordinator.py`
 - any platform files currently holding manager-owned logic
 
 ### Checklist
@@ -120,9 +120,9 @@ Create or update:
 
 Create or update:
 
-- `custom_components/firewalla_local/coordinator.py`
-- `custom_components/firewalla_local/__init__.py`
-- `custom_components/firewalla_local/config_flow.py`
+- `custom_components/local_firewalla/coordinator.py`
+- `custom_components/local_firewalla/__init__.py`
+- `custom_components/local_firewalla/config_flow.py`
 - any service or helper modules that currently mutate config-entry data directly
 
 ### Checklist
@@ -148,8 +148,8 @@ Create or update:
 
 Create or update:
 
-- `custom_components/firewalla_local/managers/integration_manager.py`
-- `custom_components/firewalla_local/entity.py`
+- `custom_components/local_firewalla/managers/integration_manager.py`
+- `custom_components/local_firewalla/entity.py`
 - relevant platform files such as `switch.py`
 - helper modules only if needed for read-only registry or entity-registry glue
 - tests covering cleanup and unique-ID behavior
@@ -183,11 +183,11 @@ Create or update:
 
 Create or update:
 
-- `custom_components/firewalla_local/managers/rule_manager.py`
-- `custom_components/firewalla_local/models.py`
-- `custom_components/firewalla_local/coordinator.py`
-- `custom_components/firewalla_local/helpers/runtime_inventory.py` or a manager-owned equivalent
-- remove or relocate `custom_components/firewalla_local/runtime_inventory.py`
+- `custom_components/local_firewalla/managers/rule_manager.py`
+- `custom_components/local_firewalla/models.py`
+- `custom_components/local_firewalla/coordinator.py`
+- `custom_components/local_firewalla/helpers/runtime_inventory.py` or a manager-owned equivalent
+- remove or relocate `custom_components/local_firewalla/runtime_inventory.py`
 - any consumers of runtime inventory or raw payload scans
 
 ### Checklist
@@ -219,12 +219,12 @@ Create or update:
 
 Create or update:
 
-- `custom_components/firewalla_local/managers/rule_manager.py`
-- `custom_components/firewalla_local/services.py`
-- `custom_components/firewalla_local/services.yaml`
-- `custom_components/firewalla_local/config_flow.py`
-- `custom_components/firewalla_local/translations/en.json`
-- `custom_components/firewalla_local/quality_scale.yaml`
+- `custom_components/local_firewalla/managers/rule_manager.py`
+- `custom_components/local_firewalla/services.py`
+- `custom_components/local_firewalla/services.yaml`
+- `custom_components/local_firewalla/config_flow.py`
+- `custom_components/local_firewalla/translations/en.json`
+- `custom_components/local_firewalla/quality_scale.yaml`
 - validation tooling for boundary enforcement under `utils/` if needed
 - tests for services, errors, and boundary-sensitive behavior
 
@@ -263,12 +263,12 @@ Create or update:
 
 Use these placement rules without exception unless the user explicitly approves a change:
 
-- protocol-only code: `custom_components/firewalla_local/api/`
-- business orchestration and indexed runtime ownership: `custom_components/firewalla_local/managers/`
-- shared Home Assistant-aware support code: `custom_components/firewalla_local/helpers/`
-- pure helper functions: `custom_components/firewalla_local/utils/`
-- shared entity behavior: `custom_components/firewalla_local/entity.py`
-- coordinator routing and config-entry writes: `custom_components/firewalla_local/coordinator.py`
+- protocol-only code: `custom_components/local_firewalla/api/`
+- business orchestration and indexed runtime ownership: `custom_components/local_firewalla/managers/`
+- shared Home Assistant-aware support code: `custom_components/local_firewalla/helpers/`
+- pure helper functions: `custom_components/local_firewalla/utils/`
+- shared entity behavior: `custom_components/local_firewalla/entity.py`
+- coordinator routing and config-entry writes: `custom_components/local_firewalla/coordinator.py`
 
 If a new file does not clearly belong to one of those categories, stop and ask before introducing it.
 
@@ -278,7 +278,7 @@ Builder must run and report at minimum:
 
 - `python -m ruff check .`
 - `python -m ruff format .`
-- `python -m mypy custom_components/firewalla_local`
+- `python -m mypy custom_components/local_firewalla`
 - `python -m pytest tests/ -v`
 
 Focused tests should also be added or updated for:

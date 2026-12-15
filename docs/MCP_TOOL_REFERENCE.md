@@ -1,4 +1,4 @@
-# Firewalla Local — MCP Tool Reference
+# Local Firewalla — MCP Tool Reference
 
 The authoritative reference for the tools this integration exposes to LLMs and MCP
 clients (via Home Assistant's `mcp_server`). It is also the **spec** the tool
@@ -6,7 +6,7 @@ surface is built and tested against.
 
 - **Audience:** LLM/MCP tool authors, agent developers, and anyone wiring a client
   to this integration. Humans using the Home Assistant UI or service calls should
-  read [`USER_GUIDE.md`](https://github.com/ccpk1/firewalla-local-ha/blob/main/docs/USER_GUIDE.md) instead (which links here for the tool catalog).
+  read [`USER_GUIDE.md`](https://github.com/mousawm/local-firewalla-ha/blob/main/docs/USER_GUIDE.md) instead (which links here for the tool catalog).
 - **Scope:** every available and planned tool. Tools marked *(planned)* do not exist
   yet; this document is the target they are built to.
 - **How to read it:** the [Conventions](#conventions) apply to every tool; each tool
@@ -25,8 +25,8 @@ availability tier is the control that governs it. See
 
 ### Naming
 
-Every tool is named `firewalla_local__<verb>_<noun>`. Control tool names mirror the
-underlying service name (`pause_rule`, `set_host_name`, …). The `firewalla_local__`
+Every tool is named `local_firewalla__<verb>_<noun>`. Control tool names mirror the
+underlying service name (`pause_rule`, `set_host_name`, …). The `local_firewalla__`
 prefix is required (it disambiguates our tools when several LLM APIs are merged).
 
 Naming is **intent-over-CRUD** where that is clearer for an agent: the alarm-block
@@ -59,7 +59,7 @@ host, not a host**, and **`host_id` is not always a MAC** (a VPN peer's id is no
 ### Tool preference
 
 The API prompt asks clients to prefer these purpose-built tools over generic
-`firewalla_local.*` service/action tools another MCP server may expose. Keep this
+`local_firewalla.*` service/action tools another MCP server may expose. Keep this
 instruction in the prompt rather than repeating it in every tool description; the
 preference is advisory because Home Assistant has no precedence mechanism between
 our LLM API and third-party service tools.
@@ -145,7 +145,7 @@ nothing, so the tool reports the outcome):
   "target": { "id": "0C:85:E1:B0:1D:1C", "name": "Kids-iPad" },
   "before": { "enabled": true },
   "after": { "enabled": false },
-  "undo": "firewalla_local__resume_rule(rule_id=\"761\")",
+  "undo": "local_firewalla__resume_rule(rule_id=\"761\")",
   "warnings": []
 }
 ```
@@ -373,7 +373,7 @@ to one host.
 
 Reads that tell you what exists — the first step before any control action.
 
-### `firewalla_local__get_system_overview`
+### `local_firewalla__get_system_overview`
 
 - **Answers:** "How is my network doing?" / "How many hosts are online?" /
   "Which networks, groups and users do I have?"
@@ -410,7 +410,7 @@ Reads that tell you what exists — the first step before any control action.
 - **Annotations:** `read_only=true`, `destructive=false`, `idempotent=true`,
   `open_world=true`.
 
-### `firewalla_local__sync_runtime`
+### `local_firewalla__sync_runtime`
 
 - **Answers:** "Is this data current?" / "Refresh now."
 - **When to use / not:** when the cached snapshot is stale and the answer depends
@@ -430,7 +430,7 @@ Reads that tell you what exists — the first step before any control action.
 - **Annotations:** `read_only=true`, `destructive=false`, `idempotent=true`,
   `open_world=true`.
 
-### `firewalla_local__get_hosts`
+### `local_firewalla__get_hosts`
 
 - **Answers:** "What hosts are on my network?" / "Which hosts have no DHCP
   reservation?" / "What is this host named?"
@@ -490,7 +490,7 @@ Reads that tell you what exists — the first step before any control action.
 - **Availability:** read, default-on.
 - **Annotations:** `read_only=true, destructive=false, idempotent=true, open_world=true.
 
-### `firewalla_local__get_rules`
+### `local_firewalla__get_rules`
 
 - **Answers:** "What firewall rules exist?" / "Which rule controls this person or
   host?" / "Is this rule paused?" — the discovery feed for `pause_rule` /
@@ -579,7 +579,7 @@ Reads that tell you what exists — the first step before any control action.
   name are the same rule.
 - **Annotations:** `read_only=true, destructive=false, idempotent=true, open_world=true` (coordinator-backed) or `true` (live).
 
-### `firewalla_local__get_network_config`
+### `local_firewalla__get_network_config`
 
 - **Answers:** "How is my LAN segmented?" / "What networks/VLANs exist?" / "How is
   DHCP configured on this network?"
@@ -616,7 +616,7 @@ Reads that tell you what exists — the first step before any control action.
 
 Reads that explain what the network is doing and how it is performing.
 
-### `firewalla_local__get_network_usage`
+### `local_firewalla__get_network_usage`
 
 - **Answers:** "What is using the most bandwidth on this network?" / "Who are the
   top talkers?" / "Which apps/categories are using data?"
@@ -629,7 +629,7 @@ Reads that explain what the network is doing and how it is performing.
 - **Availability:** read, default-on.
 - **Annotations:** `read_only=true, destructive=false, idempotent=true, open_world=true.
 
-### `firewalla_local__get_wan_usage`
+### `local_firewalla__get_wan_usage`
 
 - **Answers:** "How much internet data have I used today/this week?"
 - **When to use / not:** WAN/internet totals over time. Defaults to the **day and
@@ -643,7 +643,7 @@ Reads that explain what the network is doing and how it is performing.
 - **Availability:** read, default-on.
 - **Annotations:** `read_only=true, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__get_wan_events`
+### `local_firewalla__get_wan_events`
 
 - **Answers:** "Why did my internet drop?" / "When was the last WAN outage?"
 - **When to use / not:** WAN link events/outages, not usage volume (`get_wan_usage`).
@@ -663,7 +663,7 @@ Reads that explain what the network is doing and how it is performing.
 - **Availability:** read, default-on.
 - **Annotations:** `read_only=true, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__get_time_usage`
+### `local_firewalla__get_time_usage`
 
 - **Answers:** "How much was X online today?" / "How much screen/internet time did a
   person get?"
@@ -682,7 +682,7 @@ Reads that explain what the network is doing and how it is performing.
 - **Availability:** read, default-on.
 - **Annotations:** `read_only=true, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__get_flow_report`
+### `local_firewalla__get_flow_report`
 
 - **Answers:** "What did this host do?" / "What did the kids' group reach?" / "What
   was blocked for this host?" / "Is something talking to a host it shouldn't?"
@@ -719,7 +719,7 @@ Reads that explain what the network is doing and how it is performing.
 - **Availability:** read, default-on.
 - **Annotations:** `read_only=true, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__get_internet_quality`
+### `local_firewalla__get_internet_quality`
 
 - **Answers:** "How good is my internet right now?" / "What is my latency/loss?"
 - **When to use / not:** quality (latency, loss, jitter). For a point-in-time speed
@@ -729,7 +729,7 @@ Reads that explain what the network is doing and how it is performing.
 - **Availability:** read, default-on.
 - **Annotations:** `read_only=true, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__get_live_throughput`
+### `local_firewalla__get_live_throughput`
 
 - **Answers:** "Which device is using the bandwidth right now?" / "How fast is my
   internet right now?" / "How fast is this one device going?"
@@ -789,7 +789,7 @@ Reads that explain what the network is doing and how it is performing.
 - **Availability:** read, default-on.
 - **Annotations:** `read_only=true, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__get_speed_tests`
+### `local_firewalla__get_speed_tests`
 
 - **Answers:** "What were my last speed test results?"
 - **When to use / not:** historical speed-test results. To *run* a test use `run_internet_speed_test`.
@@ -803,7 +803,7 @@ Reads that explain what the network is doing and how it is performing.
 - **Availability:** read, default-on.
 - **Annotations:** `read_only=true, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__get_wireless_status`
+### `local_firewalla__get_wireless_status`
 
 - **Answers:** "Which AP is this host on?" / "How is my WiFi doing?" / "Which SSIDs
   exist?" — the discovery feed for `set_ssid_paused`.
@@ -813,7 +813,7 @@ Reads that explain what the network is doing and how it is performing.
 - **Availability:** read, default-on.
 - **Annotations:** `read_only=true, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__run_internet_speed_test` *(control)*
+### `local_firewalla__run_internet_speed_test` *(control)*
 
 - **Answers:** "Run a speed test now."
 - **When to use / not:** an on-demand measurement that **consumes WAN bandwidth** and
@@ -831,7 +831,7 @@ Reads that explain what the network is doing and how it is performing.
 Control actions on a single host. All resolve a `host` (name or MAC) to one host and
 echo it in `target`. All are reversible except where noted.
 
-### `firewalla_local__set_host_name`
+### `local_firewalla__set_host_name`
 
 - **Answers:** "Rename this host to something meaningful."
 - **When to use / not:** cosmetic rename. Not DNS hostname (`set_host_dns_hostname`) or type (`set_host_device_type`).
@@ -840,7 +840,7 @@ echo it in `target`. All are reversible except where noted.
 - **Reversibility & undo:** trivially reversible — `undo` sets the previous name back.
 - **Annotations:** `read_only=false, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__set_host_dhcp_reservation`
+### `local_firewalla__set_host_dhcp_reservation`
 - **Answers:** "Give this host a fixed IP." / "Reserve IPs for every host without one."
 - **When to use / not:** the standout host workflow. Paired with `get_hosts` (see `ip_assignment.mode`). Strong built-in validation (conflict / in-use / invalid / out-of-range / network-ambiguous) rejects bad writes with an actionable message.
 - **Inputs:** `host` (name/MAC), `mode` (`static`/`dynamic`), `reserved_ipv4`, `network_name`/`network_uuid` (when ambiguous).
@@ -848,7 +848,7 @@ echo it in `target`. All are reversible except where noted.
 - **Reversibility & undo:** reversible — `undo` sets `mode` back to `dynamic`.
 - **Annotations:** `read_only=false, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__set_host_group` / `set_host_user` / `clear_host_group` / `clear_host_user`
+### `local_firewalla__set_host_group` / `set_host_user` / `clear_host_group` / `clear_host_user`
 
 - **Answers:** "Put this host in the IoT group." / "Assign this tablet to Payton." / "Take this host out of its group."
 - **When to use / not:** a host has exactly **one** membership, so a `set_` call
@@ -875,7 +875,7 @@ echo it in `target`. All are reversible except where noted.
 - **Annotations:** `read_only=false, destructive=true, idempotent=true, open_world=true`.
   Registered in the `full` tier with the other destructive tools.
 
-### `firewalla_local__set_host_dns_hostname`
+### `local_firewalla__set_host_dns_hostname`
 
 - **Answers:** "Give this host a stable DNS name."
 - **When to use / not:** can **break name resolution** for the host if wrong. Not the display name (`set_host_name`), which is cosmetic.
@@ -884,7 +884,7 @@ echo it in `target`. All are reversible except where noted.
 - **Reversibility & undo:** reversible but disruptive — `undo` restores the prior hostname.
 - **Annotations:** `read_only=false, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__set_host_device_type`
+### `local_firewalla__set_host_device_type`
 
 - **Answers:** "Classify this host (phone, tablet, tv, …) so reports make sense."
 - **When to use / not:** cosmetic classification.
@@ -893,7 +893,7 @@ echo it in `target`. All are reversible except where noted.
 - **Reversibility & undo:** reversible — `undo` restores the previous type.
 - **Annotations:** `read_only=false, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__set_host_notify_when_next_online` / `set_host_notify_when_next_offline`
+### `local_firewalla__set_host_notify_when_next_online` / `set_host_notify_when_next_offline`
 
 - **Answers:** "Tell me when this host comes online / drops offline."
 - **When to use / not:** notification preferences only; no network effect.
@@ -902,7 +902,7 @@ echo it in `target`. All are reversible except where noted.
 - **Reversibility & undo:** reversible — `undo` flips `enabled` back.
 - **Annotations:** `read_only=false, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__wake_host`
+### `local_firewalla__wake_host`
 
 - **Answers:** "Wake the NAS / the PC (Wake-on-LAN)."
 - **When to use / not:** sends one packet; no persistent state change. **Not idempotent** — each call sends a packet (does not stack, but repeats).
@@ -917,16 +917,16 @@ echo it in `target`. All are reversible except where noted.
 
 Broad access control. Read the blast radius carefully.
 
-### `firewalla_local__pause_rule`
+### `local_firewalla__pause_rule`
 
 - **Answers:** "Pause the rule blocking X." / "Temporarily disable this rule."
 - **When to use / not:** temporary, reversible rule disable. Resolve `rule_id` via `get_rules`. For a permanent change use a rule switch / `delete_rule` (not exposed here). Idempotent — pausing an already-paused rule reports `already_in_state`.
 - **Inputs:** `rule_id` (rule id), `duration` (e.g. `30m`, `4h`, `2d 4h 30m`) **or** `resume_at` (local datetime) — omit both to pause until resumed.
 - **Returns:** action-result (`before`/`after.enabled`, `undo` = `resume_rule`).
-- **Reversibility & undo:** fully reversible — `firewalla_local__resume_rule`.
+- **Reversibility & undo:** fully reversible — `local_firewalla__resume_rule`.
 - **Annotations:** `read_only=false, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__resume_rule`
+### `local_firewalla__resume_rule`
 
 - **Answers:** "Resume the paused rule." / "Undo a pause."
 - **When to use / not:** the `undo` of `pause_rule`. Idempotent — resuming a running rule reports `already_in_state`.
@@ -935,7 +935,7 @@ Broad access control. Read the blast radius carefully.
 - **Reversibility & undo:** reversible (`pause_rule`).
 - **Annotations:** `read_only=false, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__set_ssid_paused`
+### `local_firewalla__set_ssid_paused`
 
 - **Answers:** "Pause the kids' WiFi." / "Pause the guest network."
 - **When to use / not:** pauses/resumes one SSID across all APs. **Wide blast radius** — every client on that SSID disconnects, possibly including the client making the request or the host running Home Assistant. State this before using.
@@ -951,7 +951,7 @@ Broad access control. Read the blast radius carefully.
 
 Read alarms, then act. Keep **mute (silence)** distinct from **block (rule)**.
 
-### `firewalla_local__get_alarms`
+### `local_firewalla__get_alarms`
 
 - **Answers:** "What is happening on my network?" / "What fired recently?"
 - **When to use / not:** the entry point for the alarm workflow. Defaults to the
@@ -975,7 +975,7 @@ Read alarms, then act. Keep **mute (silence)** distinct from **block (rule)**.
 - **Availability:** read, default-on.
 - **Annotations:** `read_only=true, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__mute_alarm`
+### `local_firewalla__mute_alarm`
 
 - **Answers:** "Stop alerting me about this." / "Silence this alarm type / domain / IP."
 - **When to use / not:** creates a **silence** (an exception) so future matching alarms stop alerting — it does **not** block traffic and does **not** remove the alarm. For blocking traffic use `block_alarm_target`; for clearing one alarm use `archive_alarm`. Idempotent (`already_in_state`).
@@ -989,7 +989,7 @@ Read alarms, then act. Keep **mute (silence)** distinct from **block (rule)**.
 - **Annotations:** `read_only=false, destructive=false, idempotent=true, open_world=true`.
 - **Caveats (must state):** scope is **mandatory** — omitting every scope selector would otherwise mean every host, so `all_hosts: true` is required to say that out loud; durations are the app's three fixed values (not free text).
 
-### `firewalla_local__unmute_alarm`
+### `local_firewalla__unmute_alarm`
 
 - **Answers:** "Stop silencing these alarms" / "Undo that mute."
 - **When to use / not:** the undo for `mute_alarm`. Removing a silence only
@@ -1003,7 +1003,7 @@ Read alarms, then act. Keep **mute (silence)** distinct from **block (rule)**.
 - **Annotations:** `read_only=false`, `destructive=false`, `idempotent=true`,
   `open_world=true`.
 
-### `firewalla_local__block_alarm_target`
+### `local_firewalla__block_alarm_target`
 
 - **Answers:** "Block this." / "Block the domain/IP/host that caused this alarm."
 - **When to use / not:** creates a **block rule** for the alarm's target (traffic is actually blocked). It is **not** a mute (that is `mute_alarm`) and does not by itself clear the alarm (though it auto-archives it). Idempotent — blocking an already-blocked target reports `already_in_state`.
@@ -1013,11 +1013,11 @@ Read alarms, then act. Keep **mute (silence)** distinct from **block (rule)**.
   `user_name`, `network_uuid`, `network_name`, or `all_hosts`.
 - **Returns:** action-result (`target` = the created rule id + name, `undo`).
 - **Availability:** control (behind the toggle). *(Planned — a thin facade over `create_rule`.)*
-- **Reversibility & undo:** reversible — `firewalla_local__unblock_alarm_target`. Each block consumes a finite rule slot.
+- **Reversibility & undo:** reversible — `local_firewalla__unblock_alarm_target`. Each block consumes a finite rule slot.
 - **Annotations:** `read_only=false, destructive=false, idempotent=true, open_world=true`.
 - **Caveats (must state):** auto-archives the alarm (archiving is one-way); scope defaults to the alarm's host — override to widen/narrow deliberately.
 
-### `firewalla_local__unblock_alarm_target`
+### `local_firewalla__unblock_alarm_target`
 
 - **Answers:** "Unblock this." / "Remove the block I added for this alarm."
 - **When to use / not:** the `undo` of `block_alarm_target` — removes **only the rule created for that alarm**. Not general rule deletion.
@@ -1027,7 +1027,7 @@ Read alarms, then act. Keep **mute (silence)** distinct from **block (rule)**.
 - **Reversibility & undo:** reversible (`block_alarm_target`).
 - **Annotations:** `read_only=false, destructive=false, idempotent=true, open_world=true`.
 
-### `firewalla_local__archive_alarm`
+### `local_firewalla__archive_alarm`
 
 - **Answers:** "Dismiss this alarm." / "Clear it from the active list."
 - **When to use / not:** archives **one** alarm — dismisses it but keeps the record (unlike delete, which is not exposed). It does **not** stop future matching alarms (that is `mute_alarm`). Normal dismiss operation; there is no un-archive if you change your mind.
@@ -1085,5 +1085,5 @@ and deliberately not built on:
 
 *This document is the authoritative tool-surface record and the spec the
 implementation and contract tests are built against. It is linked from
-[`USER_GUIDE.md`](https://github.com/ccpk1/firewalla-local-ha/blob/main/docs/USER_GUIDE.md); keep it in sync as tools land (the pinned
+[`USER_GUIDE.md`](https://github.com/mousawm/local-firewalla-ha/blob/main/docs/USER_GUIDE.md); keep it in sync as tools land (the pinned
 tool-name set test enforces the catalog).*

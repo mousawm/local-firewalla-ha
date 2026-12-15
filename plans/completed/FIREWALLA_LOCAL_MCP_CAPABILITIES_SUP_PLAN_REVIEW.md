@@ -26,7 +26,7 @@ Validated against `/workspaces/core`:
 - **`vol.Schema` for tool parameters, never `probatio`** — correct. `probatio` does not exist pre-2026.10; the `install_as_voluptuous()` shim makes `vol.Schema/Required/Optional/In` resolve on both sides. The version-gate + no-eager-import + AST test design in §4.1 is sound and is the right way to protect the 2025.10→2026.9 base.
 - **Delegate-to-services is the right backend.** Core's own `ActionTool` (`helpers/llm.py:733`) is literally this pattern: build args → call the service → wrap the result. Our read services already return `JsonObjectType` and are `SupportsResponse.ONLY`, so read tools are thin. Keep this.
 - **Tier C exclusion** (`delete_host`, `delete_alarm`, bulk commands) is sound: MCP has no confirmation channel and no reliable success signal for those.
-- **Option B (owned `llm.API`)**, read-default-on + single control select, bare-`firewalla_local` id: all good decisions, unchanged.
+- **Option B (owned `llm.API`)**, read-default-on + single control select, bare-`local_firewalla` id: all good decisions, unchanged.
 
 ## Part 2 — Findings and recommendations (priority order)
 
@@ -100,7 +100,7 @@ This also makes the planned **idempotency pre-check** observable: return `alread
 
 ### P4 — Notes (no design change)
 
-- **Prefix enforcement is on the `llm.py` platform path, not the owned-API path.** `_async_report_tool_issues` (`components/llm/__init__.py:100-128`) checks `f"{domain}__"` for tools from the `async_get_tools` platform hook. For Option B the prefix is a *convention*, not platform-enforced — keep `firewalla_local__` (it is right and future-proofs an Option A layer), but fix the stated rationale in §"Tool contract". Also note `MergedAPI`/`NamespacedTool` (`helpers/llm.py:420, 490`) prepends `namespace__` when the user picks **"All LLM APIs"** in `mcp_server`, so externally our tools can appear double-prefixed — account for this in the contract test (assert on the un-namespaced name).
+- **Prefix enforcement is on the `llm.py` platform path, not the owned-API path.** `_async_report_tool_issues` (`components/llm/__init__.py:100-128`) checks `f"{domain}__"` for tools from the `async_get_tools` platform hook. For Option B the prefix is a *convention*, not platform-enforced — keep `local_firewalla__` (it is right and future-proofs an Option A layer), but fix the stated rationale in §"Tool contract". Also note `MergedAPI`/`NamespacedTool` (`helpers/llm.py:420, 490`) prepends `namespace__` when the user picks **"All LLM APIs"** in `mcp_server`, so externally our tools can appear double-prefixed — account for this in the contract test (assert on the un-namespaced name).
 - **The prompt fragment is served as an MCP Prompt.** `mcp_server.server.handle_list_prompts` / `handle_get_prompt` expose `llm_api.api_prompt` as a first-class, client-fetchable MCP Prompt. This raises the value of the contract-derived prompt in Phase 4.4 — it is user/agent-visible, not just injected context.
 
 ## Part 3 — Prioritized recommendation list

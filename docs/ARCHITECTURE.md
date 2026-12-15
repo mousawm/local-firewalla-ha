@@ -1,17 +1,17 @@
-# Firewalla Local architecture
+# Local Firewalla architecture
 
 ## Purpose
 
-This document defines the durable architecture contract for the Firewalla Local Home Assistant integration.
+This document defines the durable architecture contract for the Local Firewalla Home Assistant integration.
 
 It describes how the repository is built, where responsibilities belong, and which constraints must remain true as the integration grows.
 
 ## Product naming
 
-- GitHub repository name: `firewalla-local-ha`
-- Home Assistant UI name: `Firewalla Local`
-- Home Assistant integration domain: `firewalla_local`
-- Home Assistant package path: `custom_components/firewalla_local/`
+- GitHub repository name: `local-firewalla-ha`
+- Home Assistant UI name: `Local Firewalla`
+- Home Assistant integration domain: `local_firewalla`
+- Home Assistant package path: `custom_components/local_firewalla/`
 
 ## Mission
 
@@ -55,7 +55,7 @@ Use terms consistently across code, documentation, diagnostics, and review.
 | --- | --- |
 | Device | The physical Firewalla box represented in the Home Assistant device registry |
 | Config entry | The Home Assistant configuration record for one paired Firewalla box |
-| Domain | The Home Assistant integration domain `firewalla_local` only |
+| Domain | The Home Assistant integration domain `local_firewalla` only |
 | Rule | A normalized Firewalla policy rule from runtime data |
 | Item type / record type | A Firewalla data category such as a rule, tag, host, or network profile |
 | Host | One Firewalla endpoint or client record from runtime data; never a Home Assistant device registry record |
@@ -297,27 +297,27 @@ The integration is built as a small layered system with explicit ownership and c
 
 The runtime should converge on named directories with clear ownership:
 
-- `custom_components/firewalla_local/api/`
+- `custom_components/local_firewalla/api/`
 	- `client.py`
 	- `auth.py`
 	- `crypto.py`
 	- `exceptions.py`
 	- `models.py` when protocol-only structures justify it
-- `custom_components/firewalla_local/managers/`
+- `custom_components/local_firewalla/managers/`
 	- `__init__.py`
 	- `base_manager.py`
 	- `integration_manager.py`
 	- `host_manager.py`
 	- `rule_manager.py`
 	- additional manager files only when a separate orchestration boundary is justified
-- `custom_components/firewalla_local/helpers/`
+- `custom_components/local_firewalla/helpers/`
 	- `entity_helpers.py`
 	- `service_helpers.py`
 	- `runtime_inventory.py` if inventory reporting remains a read-only helper over manager-owned registry data
 	- additional Home Assistant-aware helper modules only when shared runtime glue clearly belongs outside a manager or platform file
-- `custom_components/firewalla_local/utils/`
+- `custom_components/local_firewalla/utils/`
 	- pure utility modules such as duration parsing or other framework-independent helpers
-- `custom_components/firewalla_local/`
+- `custom_components/local_firewalla/`
 	- `coordinator.py`
 	- `entity.py`
 	- `models.py`
@@ -339,7 +339,7 @@ The runtime should converge on named directories with clear ownership:
 
 ### Architectural rules
 
-- `custom_components/firewalla_local/api/` is the only protocol boundary
+- `custom_components/local_firewalla/api/` is the only protocol boundary
 - nothing in `api/` may import `homeassistant.*`
 - the coordinator is primarily a router and refresh orchestrator, not a business-logic owner
 - the coordinator may schedule refreshes, track availability, own config-entry writes, and hand raw or normalized refresh inputs to the manager layer
@@ -362,7 +362,7 @@ The runtime should converge on named directories with clear ownership:
 
 ### API boundary
 
-Files under `custom_components/firewalla_local/api/` own:
+Files under `custom_components/local_firewalla/api/` own:
 
 - key generation
 - PEM serialization and signing
@@ -399,7 +399,7 @@ The coordinator is also the owner of config-entry writes because config-entry mu
 
 ### Manager boundary
 
-Manager modules under `custom_components/firewalla_local/managers/` own:
+Manager modules under `custom_components/local_firewalla/managers/` own:
 
 - rule-template matching
 - normalized registry construction and indexing
@@ -429,7 +429,7 @@ Cross-manager rules:
 
 ### Helper boundary
 
-Helper modules under `custom_components/firewalla_local/helpers/` own shared Home Assistant-aware support code such as:
+Helper modules under `custom_components/local_firewalla/helpers/` own shared Home Assistant-aware support code such as:
 
 - entity lookup helpers
 - service-input normalization helpers
@@ -440,7 +440,7 @@ Helpers may depend on Home Assistant, but they must not become business-logic ow
 
 ### Utility boundary
 
-Utility modules under `custom_components/firewalla_local/utils/` own pure framework-independent helpers such as:
+Utility modules under `custom_components/local_firewalla/utils/` own pure framework-independent helpers such as:
 
 - duration parsing
 - value normalization helpers
@@ -632,7 +632,7 @@ to the box it was created for.
 
 - each tool injects its own entry id into the backing service call, so a tool call
  cannot target another box and the model never passes an entry identifier
-- the API id is `firewalla_local-<config entry id>`. The entry id is assigned by
+- the API id is `local_firewalla-<config entry id>`. The entry id is assigned by
  Home Assistant, never reissued, and unaffected by a rename or by a sibling
  entry, so the id cannot move; it is both the MCP URL and the value `mcp_server`
  stores to select an API
@@ -801,7 +801,7 @@ Switch-enabled rule policy:
 
 Shared entity rules:
 
-- `custom_components/firewalla_local/entity.py` is a required core file for the first multi-platform runtime buildout
+- `custom_components/local_firewalla/entity.py` is a required core file for the first multi-platform runtime buildout
 - the shared base entity should provide typed coordinator and manager access, common `DeviceInfo`, and common availability behavior
 - shared entity behavior should be centralized rather than repeated across platform files when the same availability or identity logic appears more than once
 

@@ -1,0 +1,479 @@
+"""Websocket commands, services and the sidebar panel for the controls.
+
+The panel is a single JavaScript module served from this package. It talks to
+Home Assistant only through the websocket commands below, so it needs no token
+and follows Home Assistant's own admin check.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.components import panel_custom, websocket_api
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+
+from ..const import DOMAIN, LOGGER
+from .catalog import (
+    BLOCK_TILES,
+    BLOCK_TILES_BY_KEY,
+    POLICY_TOGGLES,
+    POLICY_TOGGLES_BY_KEY,
+    TIMER_PRESETS,
+    TargetKind,
+)
+from .manager import FirewallaControlManager
+from .model import ControlTarget
+
+PANEL_URL_PATH = "local-firewalla"
+PANEL_ELEMENT = "local-firewalla-panel"
+PANEL_STATIC_URL = "/local_firewalla_static"
+PANEL_TITLE = "Firewalla"
+PANEL_ICON = "mdi:wall-fire"
+_PANEL_VERSION = "3.0.0"
+_DATA_SETUP_DONE = f"{DOMAIN}_controls_setup_done"
+
+SERVICE_BLOCK = "block"
+SERVICE_UNBLOCK = "unblock"
+SERVICE_SET_TOGGLE = "set_toggle"
+SERVICE_LIST_TARGETS = "list_control_targets"
+
+
+# --- lookup ----------------------------------------------------------------
+
+
+def _managers(hass: HomeAssistant) -> dict[str, tuple[Any, FirewallaControlManager]]:
+    found: dict[str, tuple[Any, FirewallaControlManager]] = {}
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.state is not ConfigEntryState.LOADED:
+            continue
+        runtime = getattr(entry, "runtime_data", None)
+        manager = getattr(runtime, "control_manager", None)
+        if manager is not None:
+            found[entry.entry_id] = (entry, manager)
+    return found
+
+
+def _manager_for(hass: HomeAssistant, entry_id: str | None) -> FirewallaControlManager:
+    managers = _managers(hass)
+    if entry_id:
+        if entry_id not in managers:
+            raise HomeAssistantError(f"No loaded Firewalla box with id {entry_id}")
+        return managers[entry_id][1]
+    if len(managers) == 1:
+        return next(iter(managers.values()))[1]
+    if not managers:
+        raise HomeAssistantError("No Firewalla box is loaded")
+    raise HomeAssistantError("Several Firewalla boxes are loaded; pass entry_id")
+
+
+def resolve_target(
+    hass: HomeAssistant, query: str, entry_id: str | None = None
+) -> tuple[FirewallaControlManager, ControlTarget]:
+    """Find a target by key, MAC, IP, `kind:id` or name (case-insensitive)."""
+    wanted = query.strip().lower()
+    candidates = (
+        [(entry_id, _manager_for(hass, entry_id))]
+        if entry_id
+        else [(eid, pair[1]) for eid, pair in _managers(hass).items()]
+    )
+    matches: list[tuple[FirewallaControlManager, ControlTarget]] = []
+    for _eid, manager in candidates:
+        for target in manager.snapshot.targets.values():
+            keys = {
+                target.unique_key.lower(),
+                f"{target.kind.value}:{target.target_id}".lower(),
+                target.target_id.lower(),
+                (target.ip or "").lower(),
+            }
+            if wanted in keys:
+                return manager, target
+            if target.name.lower() == wanted:
+                matches.append((manager, target))
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise ServiceValidationError(
+            f"'{query}' matches several targets; use kind:id, e.g. group:5 or a MAC"
+        )
+    raise ServiceValidationError(
+        f"No Firewalla device, group, user or network '{query}'"
+    )
+
+
+def _normalize_block(block: str, manager: FirewallaControlManager) -> str:
+    block = block.strip()
+    lowered = block.lower()
+    if lowered in BLOCK_TILES_BY_KEY:
+        return lowered
+    for tile in BLOCK_TILES:
+        if tile.label.lower() == lowered or tile.rule_target == lowered:
+            return tile.key
+    app_id = lowered[4:] if lowered.startswith("app:") else lowered
+    for known_id, label in manager.snapshot.apps.items():
+        if app_id in (known_id.lower(), label.lower()):
+            return f"app:{known_id}"
+    if lowered.startswith("app:"):
+        return f"app:{app_id}"
+    raise ServiceValidationError(
+        f"Unknown block '{block}'. Use a tile ({', '.join(BLOCK_TILES_BY_KEY)}) "
+        "or an app id such as youtube"
+    )
+
+
+def _until_ts(value: Any) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.timestamp()
+    return cv.datetime(value).timestamp()
+
+
+# --- services ----------------------------------------------------------------
+
+
+_TARGET_SCHEMA = {
+    vol.Required("target"): cv.string,
+    vol.Optional("entry_id"): cv.string,
+}
+
+
+async def _handle_block(call: ServiceCall) -> None:
+    manager, target = resolve_target(
+        call.hass, call.data["target"], call.data.get("entry_id")
+    )
+    block = _normalize_block(call.data["block"], manager)
+    minutes = call.data.get("minutes")
+    until = _until_ts(call.data.get("until"))
+    await manager.async_block(
+        target.unique_key,
+        block,
+        minutes=minutes,
+        until=until,
+        use_timer_choice=minutes is None
+        and until is None
+        and not call.data.get("always", False),
+    )
+
+
+async def _handle_unblock(call: ServiceCall) -> None:
+    manager, target = resolve_target(
+        call.hass, call.data["target"], call.data.get("entry_id")
+    )
+    block = _normalize_block(call.data["block"], manager)
+    await manager.async_unblock(target.unique_key, block)
+
+
+async def _handle_set_toggle(call: ServiceCall) -> None:
+    manager, target = resolve_target(
+        call.hass, call.data["target"], call.data.get("entry_id")
+    )
+    toggle = call.data["toggle"]
+    if toggle not in POLICY_TOGGLES_BY_KEY:
+        raise ServiceValidationError(
+            f"Unknown toggle '{toggle}'. Use one of {', '.join(POLICY_TOGGLES_BY_KEY)}"
+        )
+    await manager.async_set_toggle(
+        target.unique_key, toggle, call.data["on"], minutes=call.data.get("minutes")
+    )
+
+
+async def _handle_list(call: ServiceCall) -> dict[str, Any]:
+    result: dict[str, Any] = {"boxes": []}
+    for entry_id, (entry, manager) in _managers(call.hass).items():
+        snapshot = manager.snapshot
+        result["boxes"].append(
+            {
+                "entry_id": entry_id,
+                "title": entry.title,
+                "apps": snapshot.apps,
+                "targets": [
+                    {
+                        "target": f"{t.kind.value}:{t.target_id}",
+                        "name": t.name,
+                        "blocked": [k for k, s in t.tiles.items() if s.blocked]
+                        + [f"app:{k}" for k, s in t.apps.items() if s.blocked],
+                        "toggles": t.toggles,
+                    }
+                    for t in snapshot.targets.values()
+                ],
+            }
+        )
+    return result
+
+
+@callback
+def _async_register_services(hass: HomeAssistant) -> None:
+    if hass.services.has_service(DOMAIN, SERVICE_BLOCK):
+        return
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_BLOCK,
+        _handle_block,
+        schema=vol.Schema(
+            {
+                **_TARGET_SCHEMA,
+                vol.Required("block"): cv.string,
+                vol.Exclusive("minutes", "duration"): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=60 * 24 * 30)
+                ),
+                vol.Exclusive("until", "duration"): cv.datetime,
+                vol.Exclusive("always", "duration"): cv.boolean,
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_UNBLOCK,
+        _handle_unblock,
+        schema=vol.Schema({**_TARGET_SCHEMA, vol.Required("block"): cv.string}),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_TOGGLE,
+        _handle_set_toggle,
+        schema=vol.Schema(
+            {
+                **_TARGET_SCHEMA,
+                vol.Required("toggle"): cv.string,
+                vol.Required("on"): cv.boolean,
+                vol.Optional("minutes"): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=60 * 24 * 30)
+                ),
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LIST_TARGETS,
+        _handle_list,
+        schema=vol.Schema({}),
+        supports_response=SupportsResponse.ONLY,
+    )
+
+
+# --- websocket ---------------------------------------------------------------
+
+
+def _entry_view(entry: Any, manager: FirewallaControlManager) -> dict[str, Any]:
+    snapshot = manager.snapshot
+    coordinator = entry.runtime_data.coordinator
+    data = coordinator.data
+    alarms: list[dict[str, Any]] = []
+    if data is not None:
+        for alarm in sorted(data.alarms, key=lambda a: a.fired_at or 0, reverse=True)[
+            :30
+        ]:
+            alarms.append(
+                {
+                    "id": alarm.alarm_id,
+                    "type": alarm.alarm_type,
+                    "message": alarm.message,
+                    "device": alarm.device_name,
+                    "remote": alarm.remote_host or alarm.remote_ip,
+                    "category": alarm.remote_category,
+                    "fired_at": alarm.fired_at,
+                }
+            )
+    targets = sorted(snapshot.targets.values(), key=lambda t: t.name.lower())
+    devices = [t for t in targets if t.kind is TargetKind.DEVICE]
+    return {
+        "entry_id": entry.entry_id,
+        "title": entry.title,
+        "updated_at": (
+            coordinator.last_runtime_data_updated_at.timestamp()
+            if getattr(coordinator, "last_runtime_data_updated_at", None)
+            else None
+        ),
+        "summary": {
+            "devices": len(devices),
+            "online": sum(1 for t in devices if t.online),
+            "offline": sum(1 for t in devices if not t.online),
+            "rules": snapshot.rule_count,
+            "active_alarms": data.active_alarm_count if data is not None else 0,
+        },
+        "apps": snapshot.apps,
+        "alarms": alarms,
+        "targets": [
+            {**t.as_dict(), "timer": manager.timer_choice(t.unique_key)}
+            for t in targets
+        ],
+    }
+
+
+def _catalog_view() -> dict[str, Any]:
+    return {
+        "tiles": [
+            {"key": t.key, "label": t.label, "icon": t.icon, "primary": t.primary}
+            for t in BLOCK_TILES
+        ],
+        "toggles": [
+            {
+                "key": t.key,
+                "label": t.label,
+                "icon": t.icon,
+                "kinds": [k.value for k in t.kinds],
+            }
+            for t in POLICY_TOGGLES
+        ],
+        "timers": [
+            {"key": p.key, "label": p.label, "minutes": p.minutes}
+            for p in TIMER_PRESETS
+        ],
+    }
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/controls/state"})
+@callback
+def _ws_state(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    connection.send_result(
+        msg["id"],
+        {
+            "catalog": _catalog_view(),
+            "boxes": [
+                _entry_view(entry, manager)
+                for entry, manager in _managers(hass).values()
+            ],
+        },
+    )
+
+
+def _ws_error(connection: Any, msg: dict[str, Any], err: Exception) -> None:
+    LOGGER.warning("Firewalla control failed: %s", err)
+    connection.send_error(msg["id"], "firewalla_control_failed", str(err))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/controls/block",
+        vol.Required("entry_id"): str,
+        vol.Required("target"): str,
+        vol.Required("block"): str,
+        vol.Optional("minutes"): vol.Any(None, vol.Coerce(int)),
+        vol.Optional("until"): vol.Any(None, vol.Coerce(float)),
+    }
+)
+@websocket_api.async_response
+async def _ws_block(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    try:
+        manager = _manager_for(hass, msg["entry_id"])
+        await manager.async_block(
+            msg["target"],
+            msg["block"],
+            minutes=msg.get("minutes"),
+            until=msg.get("until"),
+            use_timer_choice=False,
+        )
+    except Exception as err:
+        _ws_error(connection, msg, err)
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/controls/unblock",
+        vol.Required("entry_id"): str,
+        vol.Required("target"): str,
+        vol.Required("block"): str,
+    }
+)
+@websocket_api.async_response
+async def _ws_unblock(
+    hass: HomeAssistant, connection: Any, msg: dict[str, Any]
+) -> None:
+    try:
+        manager = _manager_for(hass, msg["entry_id"])
+        await manager.async_unblock(msg["target"], msg["block"])
+    except Exception as err:
+        _ws_error(connection, msg, err)
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/controls/toggle",
+        vol.Required("entry_id"): str,
+        vol.Required("target"): str,
+        vol.Required("toggle"): str,
+        vol.Required("on"): bool,
+        vol.Optional("minutes"): vol.Any(None, vol.Coerce(int)),
+    }
+)
+@websocket_api.async_response
+async def _ws_toggle(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    try:
+        manager = _manager_for(hass, msg["entry_id"])
+        await manager.async_set_toggle(
+            msg["target"], msg["toggle"], msg["on"], minutes=msg.get("minutes")
+        )
+    except Exception as err:
+        _ws_error(connection, msg, err)
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/controls/refresh",
+        vol.Required("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def _ws_refresh(
+    hass: HomeAssistant, connection: Any, msg: dict[str, Any]
+) -> None:
+    try:
+        entry = _managers(hass)[msg["entry_id"]][0]
+        await entry.runtime_data.coordinator.async_refresh()
+    except Exception as err:
+        _ws_error(connection, msg, err)
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+async def async_setup_controls_api(hass: HomeAssistant) -> None:
+    """Register services, websocket commands and the panel once per hass."""
+    if hass.data.get(_DATA_SETUP_DONE):
+        return
+    hass.data[_DATA_SETUP_DONE] = True
+    _async_register_services(hass)
+    if "websocket_api" in hass.config.components:
+        for handler in (_ws_state, _ws_block, _ws_unblock, _ws_toggle, _ws_refresh):
+            websocket_api.async_register_command(hass, handler)
+
+    if "frontend" not in hass.config.components or getattr(hass, "http", None) is None:
+        LOGGER.debug("Frontend not loaded; the Firewalla sidebar panel is skipped")
+        return
+    frontend_dir = Path(__file__).parent.parent / "frontend"
+    if not (frontend_dir / "local-firewalla-panel.js").is_file():
+        LOGGER.warning("Firewalla panel files are missing; the sidebar panel is off")
+        return
+    try:
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(PANEL_STATIC_URL, str(frontend_dir), False)]
+        )
+        await panel_custom.async_register_panel(
+            hass,
+            webcomponent_name=PANEL_ELEMENT,
+            frontend_url_path=PANEL_URL_PATH,
+            module_url=f"{PANEL_STATIC_URL}/local-firewalla-panel.js?v={_PANEL_VERSION}",
+            sidebar_title=PANEL_TITLE,
+            sidebar_icon=PANEL_ICON,
+            require_admin=True,
+            config={},
+        )
+    except Exception:
+        LOGGER.exception("Could not register the Firewalla sidebar panel")

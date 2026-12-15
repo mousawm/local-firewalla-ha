@@ -1,4 +1,4 @@
-# Firewalla Local 2.5.3
+# Local Firewalla 2.5.3
 
 2.5.3 closes the redaction gaps left in the diagnostics added by 2.5.2.
 Upgrading needs no config entry change and no repairing.

@@ -1,4 +1,4 @@
-# Firewalla Local pairing audit
+# Local Firewalla pairing audit
 
 ## Purpose
 
