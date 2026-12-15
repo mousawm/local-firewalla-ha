@@ -1303,3 +1303,203 @@ async def test_rule_services(hass: HomeAssistant) -> None:
                 },
                 blocking=True,
             )
+
+
+# --- Disturb, rule names and the Controls page -------------------------------------
+
+
+def _disturb_payload() -> dict[str, Any]:
+    payload = _rules_payload()
+    payload["policyRules"] += [
+        {
+            "pid": "50",
+            "action": "disturb",
+            "type": "category",
+            "target": "TLX-dt-tiktok",
+            "app_name": "tiktok",
+            "disturbLevel": "high",
+            "disturbMethod": "{}",
+            "scope": [TV],
+            "_name": "TV TikTok",
+        },
+        {
+            "pid": "51",
+            "action": "block",
+            "type": "category",
+            "target": "nrd",
+        },
+    ]
+    payload["policy"]["adblock_ext"] = {
+        "userconfig": {"ads": "on", "ads-adv": "off"},
+        "fastmode": True,
+    }
+    payload["runtimeFeatures"] = {
+        "region_blocking_tld": True,
+        "bypass_prevention": True,
+    }
+    payload["hosts"][0]["policy"]["bypass_prevention"] = True
+    return payload
+
+
+def test_disturb_and_names_in_the_rules_list() -> None:
+    payload = _disturb_payload()
+    snap = build_control_snapshot(payload, now=NOW)
+    rules = {r.rule_id: r for r in build_rule_entries(payload, snap, now=NOW)}
+    tiktok = rules["50"]
+    assert (tiktok.action, tiktok.target_type, tiktok.target) == (
+        "disturb",
+        "app",
+        "tiktok",
+    )
+    assert (tiktok.disturb_level, tiktok.name) == ("high", "TV TikTok")
+    assert tiktok.disturb_method is None
+    assert tiktok.as_dict()["name"] == "TV TikTok"
+    assert rules["40"].disturb_level is None
+    # A Disturb rule is never a block tile.
+    tv_tiktok = snap.find(TargetKind.DEVICE, TV).apps.get("tiktok")
+    assert tv_tiktok is None or not tv_tiktok.blocked
+
+
+def test_disturb_payloads() -> None:
+    base = {
+        "target_type": "app",
+        "value": "youtube",
+        "scope_kind": TargetKind.DEVICE,
+        "scope_mac": TV,
+        "scope_tags": [],
+    }
+    rule = build_rule_payload(action="disturb", name=" Slow YouTube ", **base)
+    assert (rule["action"], rule["target"], rule["app_name"]) == (
+        "disturb",
+        "TLX-dt-youtube",
+        "youtube",
+    )
+    assert (rule["disturbLevel"], rule["disturbMethod"], rule["_name"]) == (
+        "moderate",
+        {},
+        "Slow YouTube",
+    )
+    rule = build_rule_payload(
+        action="disturb",
+        disturb_level="custom",
+        disturb_method={"rateLimit": 512, "dropPacketRate": 10, "increaseLatency": 0},
+        **base,
+    )
+    assert rule["disturbMethod"] == {"rateLimit": 512, "dropPacketRate": 10}
+    for bad in (
+        {"disturb_level": "furious"},
+        {"disturb_level": "custom"},
+        {"disturb_level": "custom", "disturb_method": {"dropPacketRate": 101}},
+    ):
+        with pytest.raises(RuleError):
+            build_rule_payload(action="disturb", **(base | bad))
+    with pytest.raises(RuleError):
+        build_rule_payload(
+            action="disturb", **(base | {"target_type": "country", "value": "RU"})
+        )
+
+
+async def test_change_a_rule_to_and_from_disturb() -> None:
+    client = _FakeClient()
+    manager = FirewallaControlManager(_FakeCoordinator(_disturb_payload()), client)
+
+    await manager.async_update_rule("12", action="disturb", disturb_level="high")
+    update = client.updated[-1]
+    assert (update["action"], update["target"], update["disturbLevel"]) == (
+        "disturb",
+        "TLX-dt-youtube",
+        "high",
+    )
+    await manager.async_update_rule("50", action="block")
+    update = client.updated[-1]
+    assert (update["action"], update["target"], update["disturbLevel"]) == (
+        "block",
+        "TLX-fw-tiktok",
+        "",
+    )
+    await manager.async_update_rule(
+        "50", disturb_level="custom", disturb_method={"increaseLatency": 300}
+    )
+    assert client.updated[-1]["disturbMethod"] == {"increaseLatency": 300}
+    assert "action" not in client.updated[-1]
+    await manager.async_update_rule("40", name=" School ", notes="x")
+    assert (client.updated[-1]["_name"], client.updated[-1]["notes"]) == ("School", "x")
+    with pytest.raises(FirewallaControlError):
+        await manager.async_update_rule("41", action="disturb")  # a country
+
+    rule_id = await manager.async_add_rule(
+        action="disturb",
+        match="internet",
+        value="",
+        scope=_key(manager, TargetKind.DEVICE, TV),
+        name="Slow TV",
+    )
+    assert rule_id == "99"
+    created = client.created[-1]
+    assert (
+        created["type"],
+        created["target"],
+        created["_name"],
+        created["disturbLevel"],
+    ) == (
+        "mac",
+        TV,
+        "Slow TV",
+        "moderate",
+    )
+
+
+async def test_controls_page_items() -> None:
+    client = _FakeClient()
+    manager = FirewallaControlManager(_FakeCoordinator(_disturb_payload()), client)
+    box = manager.snapshot.find(TargetKind.BOX, "box")
+    tv = manager.snapshot.find(TargetKind.DEVICE, TV)
+
+    # Threat filtering tiles are on the box only.
+    assert (
+        box.tiles["new_domains"].blocked and not box.tiles["lookalike_domains"].blocked
+    )
+    assert "new_domains" not in tv.tiles
+    await manager.async_block("box_box", "lookalike_domains", use_timer_choice=False)
+    assert (client.created[-1]["type"], client.created[-1]["target"]) == (
+        "category",
+        "lookalike_domain",
+    )
+    # Block Regional TLDs is a box feature switch.
+    assert box.toggles["regional_tlds"] is True
+    assert "regional_tlds" not in tv.toggles
+    await manager.async_set_toggle("box_box", "regional_tlds", False)
+    assert client.features[-1] == ("region_blocking_tld", False)
+    # Bypass Prevention: feature on the box, own setting on the TV.
+    assert box.toggles["bypass_prevention"] is True
+    assert (
+        tv.toggles["bypass_prevention"],
+        tv.toggle_sources["bypass_prevention"],
+    ) == (
+        True,
+        "own",
+    )
+    await manager.async_set_toggle(
+        _key(manager, TargetKind.DEVICE, TV), "bypass_prevention", False
+    )
+    assert client.policies[-1] == (TV, {"bypass_prevention": None})
+
+    # Ad Block mode keeps the rest of the config.
+    assert manager.adblock_mode == "default"
+    await manager.async_set_adblock_mode("strict")
+    assert client.policies[-1] == (
+        "0.0.0.0",
+        {
+            "adblock_ext": {
+                "userconfig": {"ads": "on", "ads-adv": "on"},
+                "fastmode": True,
+            }
+        },
+    )
+
+
+async def test_adblock_mode_needs_the_app_first() -> None:
+    manager, _, _ = _manager()
+    assert manager.adblock_mode is None
+    with pytest.raises(FirewallaControlError):
+        await manager.async_set_adblock_mode("strict")

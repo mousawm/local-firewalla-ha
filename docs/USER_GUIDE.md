@@ -390,6 +390,8 @@ Services added after 1.0.0:
 - `local_firewalla.add_rule`
 - `local_firewalla.set_rule_schedule`
 - `local_firewalla.list_rules`
+- `local_firewalla.update_rule`
+- `local_firewalla.set_adblock_mode`
 
 ## Installation
 

@@ -16,6 +16,7 @@ on the coordinator's latest init payload and writes through the API client:
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
 from datetime import timedelta
@@ -47,6 +48,9 @@ from .model import (
     build_toggle_value,
 )
 from .rules import (
+    DISTURB_MATCHES,
+    DISTURB_TARGET_PREFIX,
+    RULE_ACTIONS,
     SCHEDULE_ALWAYS,
     SCHEDULE_ONCE,
     RuleEntry,
@@ -54,6 +58,7 @@ from .rules import (
     RuleSchedule,
     build_rule_entries,
     build_rule_payload,
+    disturb_fields,
     schedule_fields,
 )
 
@@ -292,7 +297,7 @@ class FirewallaControlManager:
         if (
             target.kind is TargetKind.BOX
             and toggle.feature
-            and toggle.feature in self.snapshot.features
+            and (toggle.feature in self.snapshot.features or not toggle.policy_key)
         ):
             # The app's main switch for the feature, on its own page.
             await self._client.async_set_feature(toggle.feature, turn_on)
@@ -473,6 +478,9 @@ class FirewallaControlManager:
         schedule: RuleSchedule | None = None,
         minutes: int | None = None,
         notes: str | None = None,
+        name: str | None = None,
+        disturb_level: str | None = None,
+        disturb_method: dict[str, Any] | None = None,
     ) -> str | None:
         """Create a rule like the app's New Rule form; `scope` None = all."""
         target = self.require_target(scope) if scope else None
@@ -488,6 +496,9 @@ class FirewallaControlManager:
                 schedule=schedule,
                 minutes=minutes,
                 notes=notes,
+                name=name,
+                disturb_level=disturb_level,
+                disturb_method=disturb_method,
             )
         except RuleError as err:
             raise FirewallaControlError(str(err)) from err
@@ -518,16 +529,45 @@ class FirewallaControlManager:
         *,
         action: str | None = None,
         notes: str | None = None,
+        name: str | None = None,
+        disturb_level: str | None = None,
+        disturb_method: dict[str, Any] | None = None,
     ) -> None:
-        """Change a rule's action (allow / block) or notes."""
+        """Change a rule's action, Disturb level, name or notes."""
         rule = self.require_rule(rule_id)
         value: dict[str, Any] = {"pid": rule.rule_id, "updatedTime": time.time()}
-        if action is not None:
-            if not rule.editable or action not in ("allow", "block"):
+        new_action = action or rule.action
+        if action is not None and action != rule.action:
+            if not rule.editable or action not in RULE_ACTIONS:
                 raise FirewallaControlError("That rule's action cannot be changed")
+            if action == "disturb" and rule.target_type not in DISTURB_MATCHES:
+                raise FirewallaControlError(
+                    f"Disturb works on {', '.join(DISTURB_MATCHES)}"
+                )
             value["action"] = action
+            if rule.target_type == "app":
+                prefix = (
+                    DISTURB_TARGET_PREFIX
+                    if action == "disturb"
+                    else APP_RULE_TARGET_PREFIX
+                )
+                value["target"] = f"{prefix}{rule.target}"
+            if action != "disturb":
+                value["disturbLevel"] = ""
+                value["disturbMethod"] = {}
+        if new_action == "disturb" and (
+            disturb_level is not None or action == "disturb"
+        ):
+            try:
+                value.update(
+                    disturb_fields(disturb_level or rule.disturb_level, disturb_method)
+                )
+            except RuleError as err:
+                raise FirewallaControlError(str(err)) from err
         if notes is not None:
             value["notes"] = notes.strip()
+        if name is not None:
+            value["_name"] = name.strip()
         await self._client.async_update_rule_raw(value)
         await self._coordinator.async_request_refresh()
 
@@ -552,4 +592,40 @@ class FirewallaControlManager:
         """Delete a rule."""
         rule = self.require_rule(rule_id)
         await self._client.async_delete_rule(rule.rule_id)
+        await self._coordinator.async_request_refresh()
+
+    # --- Ad Block mode -------------------------------------------------------------
+
+    def _adblock_ext(self) -> dict[str, Any]:
+        box = self.snapshot.find(TargetKind.BOX, "box")
+        ext: Any = box.policy.get("adblock_ext") if box else None
+        if isinstance(ext, str) and ext.strip():
+            try:
+                ext = json.loads(ext)
+            except ValueError:
+                ext = None
+        return dict(ext) if isinstance(ext, dict) else {}
+
+    @property
+    def adblock_mode(self) -> str | None:
+        """Return the Ad Block mode, "default" or "strict"; None if unknown."""
+        config = self._adblock_ext().get("userconfig")
+        if not isinstance(config, dict) or not config:
+            return None
+        return "strict" if config.get("ads-adv") == "on" else "default"
+
+    async def async_set_adblock_mode(self, mode: str) -> None:
+        """Switch Ad Block between Default and Strict, as on the app's page."""
+        if mode not in ("default", "strict"):
+            raise FirewallaControlError("Ad Block mode is default or strict")
+        ext = self._adblock_ext()
+        config = ext.get("userconfig")
+        if not isinstance(config, dict) or not config:
+            # The filter lists come from the box's cloud config; without the
+            # app's first choice the right list names are not known here.
+            raise FirewallaControlError(
+                "Pick an Ad Block mode once in the Firewalla app first"
+            )
+        ext["userconfig"] = {**config, "ads-adv": "on" if mode == "strict" else "off"}
+        await self._client.async_set_target_policy("0.0.0.0", {"adblock_ext": ext})
         await self._coordinator.async_request_refresh()

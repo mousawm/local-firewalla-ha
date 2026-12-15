@@ -25,6 +25,9 @@ from Home Assistant:
 | **Monitoring** (device), **pause all rules** (box) | switches |
 | **Rules page** (allow / block a domain, IP, network, country, category, app or the Internet, on any device, group, user, network or all devices) | panel Rules page, `add_rule`, `list_rules`, the existing `pause_rule` / `resume_rule` / `delete_rule` |
 | **Schedules** ("Active Time": Always, Every Day, Every Week, One Time) | on new rules, on any rule (`set_rule_schedule`), and on blocks (`block` with `schedule`) |
+| **Disturb** (Annoying, Super Annoying or Custom speed / packet loss / delay, on an app, domain, IP, network or the Internet) | panel Rules page, `add_rule` / `update_rule` with `action: disturb` |
+| **Rule names** | the Name field on new rules and "Name & Notes" on any rule, `name` in `add_rule` / `update_rule` |
+| **Controls page**: Advanced Threat Filtering (Lookalike/Punycode, Newly Registered Domains), Region Blocking with Block Regional TLDs, Bypass Prevention, Ad Block mode (Default / Strict) | panel Controls page; box switches for the threat filters and Regional TLDs, a Bypass Prevention switch on every target, `set_adblock_mode` |
 | **Time Limits** (a daily allowance for the Internet or an app, then blocked until midnight) | `number.<target>_<limit>_daily_limit` (minutes, 0 = no limit), `sensor.<target>_<limit>_time_used_today`, `switch.<target>_<limit>_time_limit` (off = paused), `button.<target>_<limit>_extra_30_minutes` |
 | Device, group and user pages | a **Firewalla** sidebar panel styled like the app |
 
@@ -78,6 +81,24 @@ category rules (`games`, `social`, `av`, `porn`, `gamble`, `violence`, `drugs`, 
 `mac` rules for Internet. Timed blocks carry `expire` and remove themselves. Toggles write the box's policy keys (`adblock`, `safeSearch`,
 `family`, `doh`, `unbound`, `monitor`, `isolation`, `acl` + `aclTimer`). Turning a block off deletes the target's own rule; a block that comes
 from a group shows as *Group On* and is turned off on the group.
+
+Disturb rules use the box's own levels: `moderate` is the app's Annoying and `high` is Super Annoying (the box reads the limits from its cloud config). `custom` takes `rate_limit` (kbps), `packet_loss` (%) and `delay` (ms). Example:
+
+```yaml
+action: local_firewalla.add_rule
+data:
+  action: disturb
+  match: app
+  value: tiktok
+  scope: user_7
+  name: Slow TikTok after 9
+  disturb_level: high
+  schedule: daily
+  start: "21:00"
+  end: "07:00"
+```
+
+Ad Block mode can only be switched after it has been set once in the Firewalla app, because the app writes the filter list names the first time.
 
 Schedules are stored the way the app stores them: Every Day and Every Week are a `cronTime` (`M H * * days`, in the box's time zone)
 plus a `duration` in seconds; One Time is `idleTs` (start; the rule waits paused until then) and `expireTs` (end), and the rule removes

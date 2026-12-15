@@ -14,6 +14,7 @@ Fields set to "" are deleted by the box, which is how a schedule is cleared.
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from collections.abc import Mapping
@@ -44,7 +45,18 @@ RULE_TARGET_TYPES: dict[str, str] = {
     "app": "category",
     "internet": "mac",
 }
-RULE_ACTIONS = ("block", "allow")
+RULE_ACTIONS = ("block", "allow", "disturb")
+# Disturb slows traffic down instead of blocking it. The app's "Annoying" and
+# "Super Annoying" are these levels; the box looks the limits up in its cloud
+# config. "custom" sends `disturbMethod` (kbps, % packets dropped, ms added).
+DISTURB_LEVELS: dict[str, str] = {
+    "moderate": "Annoying",
+    "high": "Super Annoying",
+    "custom": "Custom",
+}
+DISTURB_TARGET_PREFIX = "TLX-dt-"
+# Disturb works on apps, domains, IPs and the Internet in the app.
+DISTURB_MATCHES = ("app", "domain", "ip", "network", "internet")
 RULE_DIRECTIONS = ("bidirection", "outbound", "inbound")
 
 _TIME = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
@@ -239,6 +251,9 @@ class RuleEntry:
     hits: int
     last_hit: float | None
     editable: bool
+    name: str = ""
+    disturb_level: str | None = None
+    disturb_method: dict[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return the rule for the panel and services."""
@@ -258,6 +273,9 @@ class RuleEntry:
             "hits": self.hits,
             "last_hit": self.last_hit,
             "editable": self.editable,
+            "name": self.name,
+            "disturb_level": self.disturb_level,
+            "disturb_method": self.disturb_method,
         }
 
 
@@ -267,9 +285,10 @@ def _target_of(
     """Return (target type, target, label) in the app's terms."""
     rule_type = str(rule.get("type") or "")
     target = str(rule.get("target") or "")
-    if rule_type == "category" and target.startswith(APP_RULE_TARGET_PREFIX):
-        app = str(rule.get("app_name") or "") or target[len(APP_RULE_TARGET_PREFIX) :]
-        return "app", app, apps.get(app, app.replace("_", " ").title())
+    for prefix in (APP_RULE_TARGET_PREFIX, DISTURB_TARGET_PREFIX):
+        if rule_type == "category" and target.startswith(prefix):
+            app = str(rule.get("app_name") or "") or target[len(prefix) :]
+            return "app", app, apps.get(app, app.replace("_", " ").title())
     if rule_type == "category":
         return "category", target, _CATEGORY_LABELS.get(target, target.title())
     if rule_type == "mac":
@@ -331,6 +350,12 @@ def build_rule_entries(
             if refs:
                 scope_label = refs[0]
         end = _rule_end(rule)
+        method = rule.get("disturbMethod")
+        if isinstance(method, str) and method.strip():
+            try:
+                method = json.loads(method)
+            except ValueError:
+                method = None
         hits = _as_float(rule.get("hitCount"))
         last_hit = _as_float(rule.get("lastHitTs"))
         if last_hit and last_hit > 1e12:
@@ -358,6 +383,15 @@ def build_rule_entries(
                 editable=action in RULE_ACTIONS
                 and target_type in RULE_TARGET_TYPES
                 and not rule.get("appTimeUsage"),
+                name=str(rule.get("_name") or ""),
+                disturb_level=(
+                    str(rule.get("disturbLevel") or "moderate")
+                    if action == "disturb"
+                    else None
+                ),
+                disturb_method=dict(method)
+                if isinstance(method, Mapping) and method
+                else None,
             )
         )
     entries.sort(
@@ -382,10 +416,15 @@ def build_rule_payload(
     schedule: RuleSchedule | None = None,
     minutes: int | None = None,
     notes: str | None = None,
+    name: str | None = None,
+    disturb_level: str | None = None,
+    disturb_method: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return the rule the app's New Rule form would create."""
     if action not in RULE_ACTIONS:
         raise RuleError(f"Action must be one of {', '.join(RULE_ACTIONS)}")
+    if action == "disturb" and target_type not in DISTURB_MATCHES:
+        raise RuleError(f"Disturb works on {', '.join(DISTURB_MATCHES)}")
     if target_type not in RULE_TARGET_TYPES:
         raise RuleError(
             f"Match must be one of {', '.join(RULE_TARGET_TYPES)}, not {target_type}"
@@ -428,8 +467,13 @@ def build_rule_payload(
     if payload["direction"] not in RULE_DIRECTIONS:
         raise RuleError(f"Direction must be one of {', '.join(RULE_DIRECTIONS)}")
     if target_type == "app":
-        payload["target"] = f"{APP_RULE_TARGET_PREFIX}{value}"
+        prefix = (
+            DISTURB_TARGET_PREFIX if action == "disturb" else APP_RULE_TARGET_PREFIX
+        )
+        payload["target"] = f"{prefix}{value}"
         payload["app_name"] = value
+    if action == "disturb":
+        payload.update(disturb_fields(disturb_level, disturb_method))
     if target_type == "domain":
         payload["dnsmasq_only"] = False
 
@@ -453,4 +497,36 @@ def build_rule_payload(
         payload["autoDeleteWhenExpires"] = "1"
     if notes:
         payload["notes"] = notes.strip()
+    if name and name.strip():
+        payload["_name"] = name.strip()
     return payload
+
+
+def disturb_fields(
+    level: str | None, method: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """Return `disturbLevel` / `disturbMethod` for a Disturb rule."""
+    level = level or "moderate"
+    if level not in DISTURB_LEVELS:
+        raise RuleError(f"Disturb level must be one of {', '.join(DISTURB_LEVELS)}")
+    if level != "custom":
+        return {"disturbLevel": level, "disturbMethod": {}}
+    method = method or {}
+    try:
+        rate = int(method.get("rateLimit", 0))
+        drop = int(method.get("dropPacketRate", 0))
+        latency = int(method.get("increaseLatency", 0))
+    except (TypeError, ValueError) as err:
+        raise RuleError("Custom Disturb needs whole numbers") from err
+    if not 0 <= drop <= 100 or rate < 0 or latency < 0:
+        raise RuleError("Packet loss is 0-100 %; speed and delay cannot be negative")
+    if not (rate or drop or latency):
+        raise RuleError("Set a speed limit, packet loss or delay")
+    fields: dict[str, Any] = {}
+    if rate:
+        fields["rateLimit"] = rate
+    if drop:
+        fields["dropPacketRate"] = drop
+    if latency:
+        fields["increaseLatency"] = latency
+    return {"disturbLevel": "custom", "disturbMethod": fields}

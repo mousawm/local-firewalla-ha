@@ -39,6 +39,8 @@ class BlockTile:
     rule_target: str
     # The app puts the first four on the device page and the rest under "More".
     primary: bool = True
+    # Controls page items that apply to every device (threat filtering).
+    box_only: bool = False
 
 
 # Order follows the app: the Internet row, then the content rows.
@@ -60,6 +62,25 @@ BLOCK_TILES: Final[tuple[BlockTile, ...]] = (
     BlockTile("p2p", "P2P", "mdi:swap-horizontal-bold", "category", "p2p", False),
     BlockTile("shopping", "Shopping", "mdi:cart-off", "category", "shopping", False),
     BlockTile("vpn_sites", "VPN Sites", "mdi:vpn", "category", "vpn", False),
+    # Controls > Advanced Threat Filtering: box-wide category blocks.
+    BlockTile(
+        "lookalike_domains",
+        "Lookalike/Punycode Domains",
+        "mdi:spellcheck",
+        "category",
+        "lookalike_domain",
+        False,
+        box_only=True,
+    ),
+    BlockTile(
+        "new_domains",
+        "Newly Registered Domains",
+        "mdi:new-box",
+        "category",
+        "nrd",
+        False,
+        box_only=True,
+    ),
 )
 BLOCK_TILES_BY_KEY: Final = {tile.key: tile for tile in BLOCK_TILES}
 
@@ -263,6 +284,26 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         PolicyShape.BOOL,
         (TargetKind.BOX,),
         default=True,
+    ),
+    PolicyToggle(
+        "bypass_prevention",
+        "Bypass Prevention",
+        "mdi:shield-lock",
+        "bypass_prevention",
+        PolicyShape.BOOL,
+        _ALL,
+        inherits=True,
+        feature="bypass_prevention",
+    ),
+    # Controls > Region Blocking > Block Regional TLDs: a box feature only.
+    PolicyToggle(
+        "regional_tlds",
+        "Block Regional TLDs",
+        "mdi:earth-off",
+        "",
+        PolicyShape.BOOL,
+        (TargetKind.BOX,),
+        feature="region_blocking_tld",
     ),
 )
 POLICY_TOGGLES_BY_KEY: Final = {toggle.key: toggle for toggle in POLICY_TOGGLES}

@@ -2830,7 +2830,7 @@
       "fields": {
         "action": {
           "name": "Action",
-          "description": "Allow or block."
+          "description": "Allow, block or disturb (slow down)."
         },
         "match": {
           "name": "Match",
@@ -2883,6 +2883,26 @@
         "entry_id": {
           "name": "Config entry ID (Optional)",
           "description": "Only needed with more than one Firewalla box."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Shown as the rule's title in the app."
+        },
+        "disturb_level": {
+          "name": "Disturb level",
+          "description": "For disturb: moderate (the app's Annoying), high (Super Annoying) or custom."
+        },
+        "rate_limit": {
+          "name": "Speed limit (kbps)",
+          "description": "Custom Disturb: limit the speed to this many kbps."
+        },
+        "packet_loss": {
+          "name": "Packet loss (%)",
+          "description": "Custom Disturb: drop this share of packets."
+        },
+        "delay": {
+          "name": "Added delay (ms)",
+          "description": "Custom Disturb: add this much latency."
         }
       }
     },
@@ -2927,6 +2947,62 @@
     "list_rules": {
       "name": "List rules",
       "description": "Return every rule like the app's Rules page: action, what it matches, who it applies to, schedule, paused, hits."
+    },
+    "update_rule": {
+      "name": "Update rule",
+      "description": "Change a rule's action (block, allow, disturb), Disturb level, name or notes.",
+      "fields": {
+        "rule_id": {
+          "name": "Rule ID",
+          "description": "The rule's id, from list rules."
+        },
+        "action": {
+          "name": "Action",
+          "description": "Block, allow or disturb."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Shown as the rule's title in the app."
+        },
+        "notes": {
+          "name": "Notes",
+          "description": "Shown with the rule in the app."
+        },
+        "disturb_level": {
+          "name": "Disturb level",
+          "description": "For disturb: moderate (the app's Annoying), high (Super Annoying) or custom."
+        },
+        "rate_limit": {
+          "name": "Speed limit (kbps)",
+          "description": "Custom Disturb: limit the speed to this many kbps."
+        },
+        "packet_loss": {
+          "name": "Packet loss (%)",
+          "description": "Custom Disturb: drop this share of packets."
+        },
+        "delay": {
+          "name": "Added delay (ms)",
+          "description": "Custom Disturb: add this much latency."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "set_adblock_mode": {
+      "name": "Set Ad Block mode",
+      "description": "Switch Ad Block between Default and Strict, like the Mode row on the app's Ad Block page.",
+      "fields": {
+        "mode": {
+          "name": "Mode",
+          "description": "default or strict."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
     }
   }
 }

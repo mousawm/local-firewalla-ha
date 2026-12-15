@@ -313,6 +313,18 @@ const STYLE = `
   .row .ico.block { color: var(--fw-red); }
   .row.paused .title, .row.paused .ico { opacity: 0.55; }
   .pill.green { background: rgba(48,164,108,0.16); color: var(--fw-green); }
+  .pill.yellow { background: rgba(245,183,0,0.16); color: #f5b700; }
+  .row .ico.disturb { color: #f5b700; }
+  .switch-row { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-top: 1px solid var(--fw-line); width: 100%;
+    background: none; border-left: 0; border-right: 0; border-bottom: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .switch-row .main { flex: 1; min-width: 0; }
+  .switch-row .title { font-size: 17px; }
+  .switch-row .sub { color: var(--fw-dim); font-size: 14px; margin-top: 3px; }
+  .knob { width: 46px; height: 28px; border-radius: 14px; background: #3a3a40; position: relative; flex: none; transition: background .15s; }
+  .knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .knob.on { background: var(--fw-blue); }
+  .knob.on::after { left: 21px; }
+  .card-desc { color: var(--fw-dim); font-size: 14px; padding: 0 20px 10px; }
   .picker textarea {
     background: var(--fw-card-2); color: var(--fw-text); border: 1px solid var(--fw-line);
     border-radius: 10px; padding: 10px 12px; font: inherit; min-height: 64px; resize: vertical;
@@ -531,6 +543,9 @@ class LocalFirewallaPanel extends HTMLElement {
       } else if (v.page === "rules") {
         title = `Rules (${(box.rules || []).length})`;
         body = this._rulesPage();
+      } else if (v.page === "controls") {
+        title = "Controls";
+        body = this._controlsPage();
       } else if (v.page === "box") {
         title = "Protect";
         body = this._targetPage(box.targets.find((t) => t.kind === "box"));
@@ -555,6 +570,7 @@ class LocalFirewallaPanel extends HTMLElement {
           ${nav("rules", "mdi:shield-check-outline", "Rules")}
           <div class="nav-section">Features</div>
           ${nav("box", "mdi:shield-half-full", "Protect")}
+          ${nav("controls", "mdi:tune-variant", "Controls")}
         </nav>
         <main class="${this._busy ? "busy" : ""}">
           <div class="topbar">
@@ -578,7 +594,7 @@ class LocalFirewallaPanel extends HTMLElement {
     const tab = (page, label) =>
       `<button class="${this._view.page === page ? "on" : ""}" data-nav="${page}">${label}</button>`;
     return `<div class="content" style="padding-bottom:0"><div class="segments">
-      ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("rules", "Rules")}${tab("box", "Protect")}
+      ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("rules", "Rules")}${tab("box", "Protect")}${tab("controls", "Controls")}
     </div></div>`;
   }
 
@@ -972,8 +988,14 @@ class LocalFirewallaPanel extends HTMLElement {
     }[r.target_type] || "mdi:shield";
   }
 
+  _actionLabel(r) {
+    if (r.action === "disturb") return (this._state.catalog.disturb_levels || {})[r.disturb_level] || "Disturb";
+    return r.action === "allow" ? "Allow" : r.action === "block" ? "Block" : r.action;
+  }
+
   _ruleSub(r, withScope) {
     const bits = [];
+    if (r.name) bits.push(r.target_label || r.target);
     if (withScope) bits.push(r.scope_label);
     if (r.schedule.mode !== "always") bits.push(r.schedule.mode === "once" && r.schedule.end_at
       ? `Until ${clock(r.schedule.end_at)}` : r.schedule.label);
@@ -985,12 +1007,15 @@ class LocalFirewallaPanel extends HTMLElement {
   }
 
   _ruleRow(r, withScope) {
-    const verb = r.action === "allow" ? "Allow" : r.action === "block" ? "Block" : r.action;
+    const verb = r.action === "disturb" ? "Disturb" : this._actionLabel(r);
+    const cls = r.action === "allow" ? "allow" : r.action === "disturb" ? "disturb" : "block";
+    const icon = r.action === "allow" ? "mdi:check-circle-outline" : r.action === "disturb" ? "mdi:emoticon-angry-outline" : "mdi:cancel";
+    const pill = r.action === "allow" ? "green" : r.action === "disturb" ? "yellow" : "red";
     return `
       <button class="row ${r.paused ? "paused" : ""}" data-rule="${esc(r.id)}">
-        <div class="ico ${r.action === "allow" ? "allow" : "block"}"><ha-icon icon="${r.action === "allow" ? "mdi:check-circle-outline" : "mdi:cancel"}"></ha-icon></div>
+        <div class="ico ${cls}"><ha-icon icon="${icon}"></ha-icon></div>
         <div class="main">
-          <div class="title">${esc(r.target_label || r.target)}<span class="pill ${r.action === "allow" ? "green" : "red"}">${esc(verb)}</span></div>
+          <div class="title">${esc(r.name || r.target_label || r.target)}<span class="pill ${pill}">${esc(verb)}</span></div>
           <div class="sub">${esc(this._ruleSub(r, withScope))}</div>
         </div>
         <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon>
@@ -1001,7 +1026,7 @@ class LocalFirewallaPanel extends HTMLElement {
     const rules = this._box.rules || [];
     const q = (this._ruleQuery || "").trim().toLowerCase();
     const shown = rules.filter((r) => !q ||
-      [r.target_label, r.target, r.scope_label, r.notes].some((x) => (x || "").toLowerCase().includes(q)));
+      [r.name, r.target_label, r.target, r.scope_label, r.notes].some((x) => (x || "").toLowerCase().includes(q)));
     const groups = new Map();
     for (const r of shown) {
       if (!groups.has(r.scope_label)) groups.set(r.scope_label, []);
@@ -1014,7 +1039,8 @@ class LocalFirewallaPanel extends HTMLElement {
       <div class="card"><div class="stats">
         <div class="stat"><div class="label">Rules</div><div class="value">${rules.length}</div></div>
         <div class="stat"><div class="label">Allow</div><div class="value green">${allows}</div></div>
-        <div class="stat"><div class="label">Block</div><div class="value red">${rules.length - allows}</div></div>
+        <div class="stat"><div class="label">Block</div><div class="value red">${rules.filter((r) => r.action === "block").length}</div></div>
+        <div class="stat"><div class="label">Disturb</div><div class="value">${rules.filter((r) => r.action === "disturb").length}</div></div>
         <div class="stat"><div class="label">Paused</div><div class="value">${rules.filter((r) => r.paused).length}</div></div>
       </div></div>
       <div class="card"><button class="more-btn" data-rule-new="">Add Rule</button></div>
@@ -1061,8 +1087,9 @@ class LocalFirewallaPanel extends HTMLElement {
     if (!r) return;
     this._sheet = {
       kind: "rule", ruleId: id, mode: "menu", icon: this._ruleIcon(r),
-      title: `${r.action === "allow" ? "Allow" : "Block"} ${r.target_label || r.target}`,
+      title: r.name || `${r.action === "allow" ? "Allow" : r.action === "disturb" ? "Disturb" : "Block"} ${r.target_label || r.target}`,
       sub: this._ruleSub(r, true), sched: this._newSchedule(r.schedule),
+      dist: { level: r.disturb_level || "moderate", ...(r.disturb_method || {}) },
     };
     this._render();
   }
@@ -1071,8 +1098,9 @@ class LocalFirewallaPanel extends HTMLElement {
     this._sheet = {
       kind: "newrule", icon: "mdi:shield-plus-outline", title: "New Rule",
       sub: "Allow or block, always, for a while or on a schedule",
-      form: { action: "block", match: "domain", value: "", scope: scope || "", notes: "", minutes: "" },
+      form: { action: "block", match: "domain", value: "", scope: scope || "", notes: "", minutes: "", name: "" },
       sched: this._newSchedule(null),
+      dist: { level: "moderate" },
     };
     this._render();
   }
@@ -1108,7 +1136,19 @@ class LocalFirewallaPanel extends HTMLElement {
       return `<div class="picker">${this._scheduleEditor(s.sched)}
         <button class="sheet-btn solo" data-rule-act="schedule">Save Schedule</button></div>`;
     }
+    if (s.mode === "name") {
+      return `<div class="picker">
+        <label for="r-name">Name</label><input id="r-name" value="${esc(r.name)}" placeholder="Optional">
+        <label for="r-notes">Notes</label><textarea id="r-notes">${esc(r.notes)}</textarea>
+        <button class="sheet-btn solo" data-rule-act="rename">Save</button></div>`;
+    }
+    if (s.mode === "disturb") {
+      return `<div class="picker">${this._disturbEditor(s.dist)}
+        <button class="sheet-btn solo" data-rule-act="disturb">Disturb</button></div>`;
+    }
     const info = `
+      ${r.name ? `<div class="kv"><span class="k">Name</span><span class="v">${esc(r.name)}</span></div>` : ""}
+      <div class="kv"><span class="k">Action</span><span class="v">${esc(this._actionLabel(r))}</span></div>
       <div class="kv"><span class="k">Applies to</span><span class="v">${esc(r.scope_label)}</span></div>
       <div class="kv"><span class="k">Matches</span><span class="v">${esc(r.target_type)} · ${esc(r.target || "—")}</span></div>
       <div class="kv"><span class="k">Active time</span><span class="v">${esc(r.schedule.label)}</span></div>
@@ -1125,8 +1165,35 @@ class LocalFirewallaPanel extends HTMLElement {
       ${info}
       ${pause}
       ${r.editable ? `<button class="sheet-btn solo" data-sheet-mode="schedule">Change Active Time</button>
-        <button class="sheet-btn solo" data-rule-act="flip">${r.action === "allow" ? "Change to Block" : "Change to Allow"}</button>` : ""}
+        <div class="group-btns">
+          ${r.action !== "block" ? `<button class="sheet-btn" data-rule-act="to-block">Change to Block</button>` : ""}
+          ${r.action !== "allow" ? `<button class="sheet-btn" data-rule-act="to-allow">Change to Allow</button>` : ""}
+          ${["app", "domain", "ip", "network", "internet"].includes(r.target_type)
+            ? `<button class="sheet-btn" data-rule-act="disturb-mode">${r.action === "disturb" ? "Change Disturb Level" : "Change to Disturb"}</button>` : ""}
+        </div>` : ""}
+      <button class="sheet-btn solo" data-sheet-mode="name">Name &amp; Notes</button>
       <button class="sheet-btn solo red" data-rule-act="delete">Delete Rule</button>`;
+  }
+
+  _disturbEditor(d) {
+    const levels = this._state.catalog.disturb_levels || { moderate: "Annoying", high: "Super Annoying", custom: "Custom" };
+    return `
+      <label>Disturb level</label>
+      <div class="segments" style="margin:0">${Object.entries(levels).map(([k, v]) =>
+        `<button class="${d.level === k ? "on" : ""}" data-dlevel="${k}">${esc(v)}</button>`).join("")}</div>
+      ${d.level === "custom" ? `
+        <label for="d-rate">Speed limit (kbps)</label><input id="d-rate" type="number" min="0" data-dm="rateLimit" value="${esc(d.rateLimit ?? "")}">
+        <div class="two">
+          <div><label for="d-drop">Packet loss (%)</label><input id="d-drop" type="number" min="0" max="100" data-dm="dropPacketRate" value="${esc(d.dropPacketRate ?? "")}"></div>
+          <div><label for="d-lat">Added delay (ms)</label><input id="d-lat" type="number" min="0" data-dm="increaseLatency" value="${esc(d.increaseLatency ?? "")}"></div>
+        </div>` : `<div class="note" style="padding:0">Slows the traffic down instead of blocking it, so it becomes annoying to use.</div>`}`;
+  }
+
+  _disturbPayload(d) {
+    if (d.level !== "custom") return { disturb_level: d.level, disturb_method: null };
+    const m = {};
+    for (const k of ["rateLimit", "dropPacketRate", "increaseLatency"]) if (Number(d[k]) > 0) m[k] = Number(d[k]);
+    return { disturb_level: "custom", disturb_method: m };
   }
 
   _newRuleBody(s) {
@@ -1150,9 +1217,11 @@ class LocalFirewallaPanel extends HTMLElement {
         <div class="segments" style="margin:0">
           <button class="${f.action === "block" ? "on" : ""}" data-faction="block">Block</button>
           <button class="${f.action === "allow" ? "on" : ""}" data-faction="allow">Allow</button>
+          <button class="${f.action === "disturb" ? "on" : ""}" data-faction="disturb">Disturb</button>
         </div>
+        ${f.action === "disturb" ? this._disturbEditor(s.dist) : ""}
         <label>Matching</label>
-        <select data-fmatch="1">${Object.entries(matches).map(([k, v]) => `<option value="${k}" ${f.match === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <select data-fmatch="1">${Object.entries(matches).filter(([k]) => f.action !== "disturb" || ["app", "domain", "ip", "network", "internet"].includes(k)).map(([k, v]) => `<option value="${k}" ${f.match === k ? "selected" : ""}>${v}</option>`).join("")}</select>
         ${valueField}
         <label>On</label>
         <select data-f="scope">
@@ -1162,6 +1231,8 @@ class LocalFirewallaPanel extends HTMLElement {
         ${this._scheduleEditor(s.sched)}
         ${s.sched.mode === "always" ? `<label for="f-min">Only for (minutes, optional)</label>
           <input id="f-min" type="number" min="1" max="43200" data-f="minutes" value="${esc(f.minutes)}">` : ""}
+        <label>Name</label>
+        <input data-f="name" value="${esc(f.name || "")}" placeholder="Optional; shown as the rule's title">
         <label>Notes</label>
         <textarea data-f="notes">${esc(f.notes)}</textarea>
         <button class="sheet-btn solo" data-rule-save="1">Save Rule</button>
@@ -1179,6 +1250,14 @@ class LocalFirewallaPanel extends HTMLElement {
     const r = this._rule(s.ruleId);
     if (!r) return;
     const base = { type: `${DOMAIN}/controls/rule`, rule_id: r.id };
+    if (act === "disturb-mode") { s.mode = "disturb"; return this._render(); }
+    if (act === "rename") {
+      s.newName = this.shadowRoot.getElementById("r-name").value;
+      s.newNotes = this.shadowRoot.getElementById("r-notes").value;
+    }
+    if (act === "disturb" && s.dist.level === "custom" && !Object.keys(this._disturbPayload(s.dist).disturb_method).length) {
+      return this._flash("Set a speed limit, packet loss or delay", true);
+    }
     if (act === "schedule") {
       if (s.sched.mode === "weekly" && !s.sched.days.length) return this._flash("Pick at least one day", true);
       this._sheet = null;
@@ -1188,9 +1267,15 @@ class LocalFirewallaPanel extends HTMLElement {
     if (act === "pause") return this._call({ ...base, action: "pause", minutes: minutes || null }, minutes ? `Rule paused for ${mins(minutes)}` : "Rule paused");
     if (act === "resume") return this._call({ ...base, action: "resume" }, "Rule resumed");
     if (act === "delete") return this._call({ ...base, action: "delete" }, "Rule deleted");
-    if (act === "flip") {
-      const action = r.action === "allow" ? "block" : "allow";
+    if (act === "to-block" || act === "to-allow") {
+      const action = act.slice(3);
       return this._call({ ...base, action: "update", rule: { action } }, `Rule changed to ${action}`);
+    }
+    if (act === "disturb") {
+      return this._call({ ...base, action: "update", rule: { action: "disturb", ...this._disturbPayload(s.dist) } }, "Disturb saved");
+    }
+    if (act === "rename") {
+      return this._call({ ...base, action: "update", rule: { name: s.newName, notes: s.newNotes } }, "Rule saved");
     }
   }
 
@@ -1202,6 +1287,9 @@ class LocalFirewallaPanel extends HTMLElement {
     if (f.match !== "internet" && !String(f.value).trim()) return this._flash("Say what the rule matches", true);
     if (f.match === "internet" && !f.scope) return this._flash("An Internet rule needs a device, group, user or network", true);
     if (s.sched.mode === "weekly" && !s.sched.days.length) return this._flash("Pick at least one day", true);
+    if (f.action === "disturb" && s.dist.level === "custom" && !Object.keys(this._disturbPayload(s.dist).disturb_method).length) {
+      return this._flash("Set a speed limit, packet loss or delay", true);
+    }
     let value = f.value;
     if (f.match === "category") {
       const tile = this._state.catalog.tiles.find((x) => x.key === f.value);
@@ -1210,10 +1298,75 @@ class LocalFirewallaPanel extends HTMLElement {
     this._sheet = null;
     this._call({
       type: `${DOMAIN}/controls/rule`, action: "add",
-      rule: { action: f.action, match: f.match, value, scope: f.scope || null, notes: f.notes || null },
+      rule: {
+        action: f.action, match: f.match, value, scope: f.scope || null, notes: f.notes || null, name: f.name || null,
+        ...(f.action === "disturb" ? this._disturbPayload(s.dist) : {}),
+      },
       schedule: this._schedulePayload(s.sched),
       minutes: s.sched.mode === "always" && Number(f.minutes) > 0 ? Number(f.minutes) : null,
     }, "Rule added");
+  }
+
+  _controlsPage() {
+    const box = this._box.targets.find((t) => t.kind === "box");
+    if (!box) return `<div class="empty">Not available.</div>`;
+    const cat = this._state.catalog;
+    const row = (title, sub, on, data) => `
+      <button class="switch-row" ${data} data-on="${on ? "1" : "0"}">
+        <div class="main"><div class="title">${esc(title)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
+        <div class="knob ${on ? "on" : ""}"></div>
+      </button>`;
+    const threat = cat.tiles.filter((x) => x.key in box.tiles && ["lookalike_domains", "new_domains"].includes(x.key));
+    const regions = (this._box.rules || []).filter((r) => r.target_type === "country" && !r.scope && r.action === "block");
+    const toggle = (key) => key in box.toggles;
+    const devicesWith = (key) => this._box.targets.filter((t) => t.kind !== "box" && t.toggles[key] && (t.toggle_sources || {})[key] === "own").length;
+    const mode = this._box.adblock_mode;
+    return `
+      <div class="card">
+        <div class="card-title"><span>Advanced Threat Filtering</span></div>
+        <div class="card-desc">Block traffic to and from dangerous sites. Applies to all devices.</div>
+        ${threat.map((x) => row(x.label, "", box.tiles[x.key].blocked, `data-ctl-block="${x.key}"`)).join("")}
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Region Blocking</span></div>
+        <div class="card-desc">Block traffic to and from specific countries. Applies to all devices.</div>
+        ${toggle("regional_tlds") ? row("Block Regional TLDs", "Extends region blocks to domain endings.", box.toggles.regional_tlds, `data-ctl-toggle="regional_tlds"`) : ""}
+        ${regions.map((r) => `
+          <button class="row" data-rule="${esc(r.id)}">
+            <div class="ico block"><ha-icon icon="mdi:flag-off-outline"></ha-icon></div>
+            <div class="main"><div class="title">${esc(r.target_label)}</div><div class="sub">${esc(this._ruleSub(r, false))}</div></div>
+            <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon>
+          </button>`).join("")}
+        <div class="picker" style="padding:12px 20px">
+          <div style="display:flex;gap:10px;align-items:center"><input id="region" maxlength="2" placeholder="Country code, e.g. RU" style="flex:1;min-width:0">
+          <button class="sheet-btn" data-region-add="1" style="flex:none;width:auto;padding:0 18px">Add Region</button></div>
+        </div>
+      </div>
+
+      ${toggle("bypass_prevention") ? `
+      <div class="card">
+        <div class="card-title"><span>Bypass Prevention</span></div>
+        <div class="card-desc">Stop devices from using VPNs, encrypted DNS or relays to get around your filters. Applies to the devices that have it on (${devicesWith("bypass_prevention")} set on their own page).</div>
+        ${row("Bypass Prevention", "", box.toggles.bypass_prevention, `data-ctl-toggle="bypass_prevention"`)}
+      </div>` : ""}
+
+      ${toggle("ad_block") ? `
+      <div class="card">
+        <div class="card-title"><span>Ad Block</span></div>
+        <div class="card-desc">Block pop-up and embedded ads in browsers and apps.</div>
+        ${row("Ad Block", "", box.toggles.ad_block, `data-ctl-toggle="ad_block"`)}
+        ${mode ? `<div class="picker" style="padding:12px 20px"><label>Mode</label>
+          <div class="segments" style="margin:0">
+            <button class="${mode === "default" ? "on" : ""}" data-adblock-mode="default">Default</button>
+            <button class="${mode === "strict" ? "on" : ""}" data-adblock-mode="strict">Strict</button>
+          </div></div>` : ""}
+      </div>` : ""}
+
+      <div class="card">
+        <div class="card-title"><span>Network-wide protection</span></div>
+        ${this._toggleCircles(box)}
+      </div>`;
   }
 
   _alarmsPage() {
@@ -1480,7 +1633,47 @@ class LocalFirewallaPanel extends HTMLElement {
       el.addEventListener("change", update);
     });
     root.querySelectorAll("[data-faction]").forEach((el) =>
-      el.addEventListener("click", () => { this._sheet.form.action = el.dataset.faction; this._render(); }));
+      el.addEventListener("click", () => {
+        const f = this._sheet.form;
+        f.action = el.dataset.faction;
+        if (f.action === "disturb" && !["app", "domain", "ip", "network", "internet"].includes(f.match)) {
+          Object.assign(f, { match: "app", value: "" });
+        }
+        this._render();
+      }));
+    root.querySelectorAll("[data-dlevel]").forEach((el) =>
+      el.addEventListener("click", () => { this._sheet.dist.level = el.dataset.dlevel; this._render(); }));
+    root.querySelectorAll("[data-dm]").forEach((el) =>
+      el.addEventListener("input", () => { this._sheet.dist[el.dataset.dm] = el.value; }));
+    root.querySelectorAll("[data-ctl-block]").forEach((el) =>
+      el.addEventListener("click", () => {
+        const box = this._box.targets.find((t) => t.kind === "box");
+        const key = el.dataset.ctlBlock;
+        const tile = this._state.catalog.tiles.find((x) => x.key === key);
+        const on = el.dataset.on === "1";
+        this._call(on
+          ? { type: `${DOMAIN}/controls/unblock`, target: box.key, block: key }
+          : { type: `${DOMAIN}/controls/block`, target: box.key, block: key, minutes: null, until: null },
+          `${tile?.label || key} ${on ? "off" : "on"}`);
+      }));
+    root.querySelectorAll("[data-ctl-toggle]").forEach((el) =>
+      el.addEventListener("click", () => {
+        const box = this._box.targets.find((t) => t.kind === "box");
+        const key = el.dataset.ctlToggle;
+        const on = el.dataset.on !== "1";
+        const label = (this._state.catalog.toggles.find((x) => x.key === key) || {}).label || key;
+        this._call({ type: `${DOMAIN}/controls/toggle`, target: box.key, toggle: key, on, minutes: null }, `${label} ${on ? "on" : "off"}`);
+      }));
+    root.querySelectorAll("[data-adblock-mode]").forEach((el) =>
+      el.addEventListener("click", () => this._call(
+        { type: `${DOMAIN}/controls/rule`, action: "adblock_mode", rule: { mode: el.dataset.adblockMode } },
+        `Ad Block mode: ${el.dataset.adblockMode}`)));
+    root.querySelector("[data-region-add]")?.addEventListener("click", () => {
+      const code = (this.shadowRoot.getElementById("region").value || "").trim().toUpperCase();
+      if (!/^[A-Z]{2}$/.test(code)) return this._flash("Use a two-letter country code like RU", true);
+      this._call({ type: `${DOMAIN}/controls/rule`, action: "add", rule: { action: "block", match: "country", value: code, scope: null } },
+        `${code} blocked`);
+    });
     root.querySelector("[data-fmatch]")?.addEventListener("change", (ev) => {
       Object.assign(this._sheet.form, { match: ev.target.value, value: "" });
       this._render();

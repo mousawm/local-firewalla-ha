@@ -781,14 +781,17 @@ def _inherit_toggles(
     the box policy.
     """
     for toggle in POLICY_TOGGLES:
-        if not toggle.inherits or toggle.key not in target.toggles:
+        if toggle.key not in target.toggles:
             continue
         feature_on = features.get(toggle.feature) if toggle.feature else None
         if target.kind is TargetKind.BOX:
-            target.all_devices[toggle.key] = target.toggles[toggle.key]
-            if feature_on is not None:
-                target.toggles[toggle.key] = feature_on
+            if toggle.inherits:
+                target.all_devices[toggle.key] = target.toggles[toggle.key]
+            if feature_on is not None or (toggle.feature and not toggle.policy_key):
+                target.toggles[toggle.key] = bool(feature_on)
                 target.toggle_sources[toggle.key] = "feature"
+            continue
+        if not toggle.inherits:
             continue
         if feature_on is False:
             target.toggles[toggle.key] = False
@@ -866,4 +869,4 @@ def _merge_limit(target: ControlTarget, view: _RuleView, inherited: bool) -> Non
 def _tiles_for(target: ControlTarget) -> list[BlockTile]:
     if target.kind is TargetKind.BOX:
         return [tile for tile in BLOCK_TILES if tile.key != "internet"]
-    return list(BLOCK_TILES)
+    return [tile for tile in BLOCK_TILES if not tile.box_only]

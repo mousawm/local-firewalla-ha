@@ -2398,9 +2398,9 @@ add_rule:
       example: block
       selector:
         select:
-          options: [block, allow]
+          options: [block, allow, disturb]
       name: Action
-      description: Allow or block.
+      description: Allow, block or disturb (slow down).
     match:
       required: true
       example: domain
@@ -2486,6 +2486,46 @@ add_rule:
         datetime:
       name: End at
       description: "Once: when it ends; the rule then removes itself."
+    name:
+      required: false
+      selector:
+        text:
+      name: Name
+      description: Shown as the rule's title in the app.
+    disturb_level:
+      required: false
+      selector:
+        select:
+          options: [moderate, high, custom]
+      name: Disturb level
+      description: "For disturb: moderate (the app's Annoying), high (Super Annoying) or custom."
+    rate_limit:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          unit_of_measurement: kbps
+      name: Speed limit (kbps)
+      description: "Custom Disturb: limit the speed to this many kbps."
+    packet_loss:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+      name: Packet loss (%)
+      description: "Custom Disturb: drop this share of packets."
+    delay:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 10000
+          unit_of_measurement: ms
+      name: Added delay (ms)
+      description: "Custom Disturb: add this much latency."
     entry_id:
       required: false
       selector:
@@ -2555,3 +2595,91 @@ set_rule_schedule:
 list_rules:
   name: List rules
   description: "Return every rule like the app's Rules page: action, what it matches, who it applies to, schedule, paused, hits."
+
+update_rule:
+  name: Update rule
+  description: Change a rule's action (block, allow, disturb), Disturb level, name or notes.
+  fields:
+    rule_id:
+      required: true
+      selector:
+        text:
+      name: Rule ID
+      description: The rule's id, from list rules.
+    action:
+      required: false
+      selector:
+        select:
+          options: [block, allow, disturb]
+      name: Action
+      description: Block, allow or disturb.
+    name:
+      required: false
+      selector:
+        text:
+      name: Name
+      description: Shown as the rule's title in the app.
+    notes:
+      required: false
+      selector:
+        text:
+      name: Notes
+      description: Shown with the rule in the app.
+    disturb_level:
+      required: false
+      selector:
+        select:
+          options: [moderate, high, custom]
+      name: Disturb level
+      description: "For disturb: moderate (the app's Annoying), high (Super Annoying) or custom."
+    rate_limit:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          unit_of_measurement: kbps
+      name: Speed limit (kbps)
+      description: "Custom Disturb: limit the speed to this many kbps."
+    packet_loss:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+      name: Packet loss (%)
+      description: "Custom Disturb: drop this share of packets."
+    delay:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 10000
+          unit_of_measurement: ms
+      name: Added delay (ms)
+      description: "Custom Disturb: add this much latency."
+    entry_id:
+      required: false
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Only needed with more than one Firewalla box.
+
+set_adblock_mode:
+  name: Set Ad Block mode
+  description: Switch Ad Block between Default and Strict, like the Mode row on the app's Ad Block page.
+  fields:
+    mode:
+      required: true
+      selector:
+        select:
+          options: [default, strict]
+      name: Mode
+      description: default or strict.
+    entry_id:
+      required: false
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Only needed with more than one Firewalla box.

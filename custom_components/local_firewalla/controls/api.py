@@ -43,6 +43,7 @@ from .catalog import (
 from .manager import FirewallaControlManager
 from .model import ControlTarget
 from .rules import (
+    DISTURB_LEVELS,
     RULE_ACTIONS,
     RULE_DIRECTIONS,
     RULE_TARGET_TYPES,
@@ -58,7 +59,7 @@ PANEL_ELEMENT = "local-firewalla-panel"
 PANEL_STATIC_URL = "/local_firewalla_static"
 PANEL_TITLE = "Firewalla"
 PANEL_ICON = "mdi:wall-fire"
-_PANEL_VERSION = "3.2.0"
+_PANEL_VERSION = "3.3.0"
 _DATA_SETUP_DONE = f"{DOMAIN}_controls_setup_done"
 
 SERVICE_BLOCK = "block"
@@ -70,6 +71,8 @@ SERVICE_ADD_EXTRA_TIME = "add_extra_time"
 SERVICE_ADD_RULE = "add_rule"
 SERVICE_SET_RULE_SCHEDULE = "set_rule_schedule"
 SERVICE_LIST_RULES = "list_rules"
+SERVICE_UPDATE_RULE = "update_rule"
+SERVICE_SET_ADBLOCK_MODE = "set_adblock_mode"
 
 
 # --- lookup ----------------------------------------------------------------
@@ -201,6 +204,27 @@ def _schedule_from_call(data: dict[str, Any]) -> RuleSchedule | None:
         raise ServiceValidationError(str(err)) from err
 
 
+def _disturb_method(data: dict[str, Any]) -> dict[str, Any] | None:
+    method = {
+        key: data[field]
+        for field, key in (
+            ("rate_limit", "rateLimit"),
+            ("packet_loss", "dropPacketRate"),
+            ("delay", "increaseLatency"),
+        )
+        if data.get(field) is not None
+    }
+    return method or None
+
+
+_DISTURB_SCHEMA = {
+    vol.Optional("disturb_level"): vol.In(tuple(DISTURB_LEVELS)),
+    vol.Optional("rate_limit"): vol.All(vol.Coerce(int), vol.Range(min=0)),
+    vol.Optional("packet_loss"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
+    vol.Optional("delay"): vol.All(vol.Coerce(int), vol.Range(min=0)),
+}
+
+
 _SCHEDULE_SCHEMA = {
     vol.Optional("schedule"): vol.In(SCHEDULE_MODES),
     vol.Optional("start"): cv.time,
@@ -309,8 +333,30 @@ async def _handle_add_rule(call: ServiceCall) -> dict[str, Any]:
         schedule=_schedule_from_call(call.data),
         minutes=call.data.get("minutes"),
         notes=call.data.get("notes"),
+        name=call.data.get("name"),
+        disturb_level=call.data.get("disturb_level"),
+        disturb_method=_disturb_method(call.data),
     )
     return {"rule_id": rule_id}
+
+
+async def _handle_update_rule(call: ServiceCall) -> None:
+    manager = _manager_for(call.hass, call.data.get("entry_id"))
+    method = _disturb_method(call.data)
+    level = call.data.get("disturb_level") or ("custom" if method else None)
+    await manager.async_update_rule(
+        str(call.data["rule_id"]),
+        action=call.data.get("action"),
+        notes=call.data.get("notes"),
+        name=call.data.get("name"),
+        disturb_level=level,
+        disturb_method=method,
+    )
+
+
+async def _handle_set_adblock_mode(call: ServiceCall) -> None:
+    manager = _manager_for(call.hass, call.data.get("entry_id"))
+    await manager.async_set_adblock_mode(call.data["mode"])
 
 
 async def _handle_set_rule_schedule(call: ServiceCall) -> None:
@@ -397,10 +443,38 @@ def _async_register_services(hass: HomeAssistant) -> None:
                     vol.Coerce(int), vol.Range(min=1, max=60 * 24 * 30)
                 ),
                 vol.Optional("notes"): cv.string,
+                vol.Optional("name"): cv.string,
+                **_DISTURB_SCHEMA,
                 **_SCHEDULE_SCHEMA,
             }
         ),
         supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_UPDATE_RULE,
+        _handle_update_rule,
+        schema=vol.Schema(
+            {
+                vol.Required("rule_id"): cv.string,
+                vol.Optional("entry_id"): cv.string,
+                vol.Optional("action"): vol.In(RULE_ACTIONS),
+                vol.Optional("name"): cv.string,
+                vol.Optional("notes"): cv.string,
+                **_DISTURB_SCHEMA,
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_ADBLOCK_MODE,
+        _handle_set_adblock_mode,
+        schema=vol.Schema(
+            {
+                vol.Required("mode"): vol.In(("default", "strict")),
+                vol.Optional("entry_id"): cv.string,
+            }
+        ),
     )
     hass.services.async_register(
         DOMAIN,
@@ -522,6 +596,7 @@ def _entry_view(entry: Any, manager: FirewallaControlManager) -> dict[str, Any]:
         "apps": snapshot.apps,
         "alarms": alarms,
         "rules": [rule.as_dict() for rule in manager.rules],
+        "adblock_mode": manager.adblock_mode,
         "targets": [
             {**t.as_dict(), "timer": manager.timer_choice(t.unique_key)}
             for t in targets
@@ -557,6 +632,7 @@ def _catalog_view() -> dict[str, Any]:
         ],
         "time_limit_presets": list(TIME_LIMIT_PRESETS),
         "rule_matches": list(RULE_TARGET_TYPES),
+        "disturb_levels": DISTURB_LEVELS,
         "weekdays": list(WEEKDAYS),
     }
 
@@ -588,7 +664,7 @@ def _ws_error(connection: Any, msg: dict[str, Any], err: Exception) -> None:
         vol.Required("type"): f"{DOMAIN}/controls/rule",
         vol.Required("entry_id"): str,
         vol.Required("action"): vol.In(
-            ("add", "schedule", "pause", "resume", "delete", "update")
+            ("add", "schedule", "pause", "resume", "delete", "update", "adblock_mode")
         ),
         vol.Optional("rule_id"): str,
         vol.Optional("rule"): dict,
@@ -618,6 +694,9 @@ async def _ws_rule(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) ->
                 schedule=schedule,
                 minutes=msg.get("minutes"),
                 notes=rule.get("notes") or None,
+                name=rule.get("name") or None,
+                disturb_level=rule.get("disturb_level") or None,
+                disturb_method=rule.get("disturb_method") or None,
             )
         elif action == "schedule":
             await manager.async_set_rule_schedule(rule_id, schedule)
@@ -627,10 +706,18 @@ async def _ws_rule(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) ->
             await manager.async_resume_rule(rule_id)
         elif action == "delete":
             await manager.async_delete_rule(rule_id)
+        elif action == "adblock_mode":
+            mode = str((msg.get("rule") or {}).get("mode"))
+            await manager.async_set_adblock_mode(mode)
         else:
             rule = msg.get("rule") or {}
             await manager.async_update_rule(
-                rule_id, action=rule.get("action"), notes=rule.get("notes")
+                rule_id,
+                action=rule.get("action"),
+                notes=rule.get("notes"),
+                name=rule.get("name"),
+                disturb_level=rule.get("disturb_level"),
+                disturb_method=rule.get("disturb_method"),
             )
     except Exception as err:
         _ws_error(connection, msg, err)

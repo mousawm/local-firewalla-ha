@@ -1314,6 +1314,8 @@ async def test_setup_multiple_entries_registers_domain_services_once(
             (DOMAIN, "add_rule"),
             (DOMAIN, "set_rule_schedule"),
             (DOMAIN, "list_rules"),
+            (DOMAIN, "update_rule"),
+            (DOMAIN, "set_adblock_mode"),
         ]
     )
     assert set(hass.services.async_services()[DOMAIN]) == {
@@ -1326,6 +1328,8 @@ async def test_setup_multiple_entries_registers_domain_services_once(
         "add_rule",
         "set_rule_schedule",
         "list_rules",
+        "update_rule",
+        "set_adblock_mode",
         SERVICE_ARCHIVE_ALARMS,
         SERVICE_DELETE_ALARMS,
         SERVICE_GET_FLOW_REPORT,
