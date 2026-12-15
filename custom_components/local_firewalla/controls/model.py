@@ -136,6 +136,9 @@ class ControlTarget:
     tiles: dict[str, BlockState] = field(default_factory=dict)
     apps: dict[str, BlockState] = field(default_factory=dict)
     toggles: dict[str, bool] = field(default_factory=dict)
+    # Where each toggle's state comes from: "own", "group", "network", "box"
+    # or "default" (only inheriting toggles can be anything but "own").
+    toggle_sources: dict[str, str] = field(default_factory=dict)
     # Daily time limits keyed by "internet" or an app id.
     time_limits: dict[str, TimeLimitState] = field(default_factory=dict)
     # Device-only details shown on the app's device page.
@@ -145,6 +148,8 @@ class ControlTarget:
     last_active: float | None = None
     device_type: str | None = None
     group_names: list[str] = field(default_factory=list)
+    # The device's network profile uuid.
+    network_id: str | None = None
     member_count: int | None = None
     emergency_until: float | None = None
 
@@ -165,6 +170,7 @@ class ControlTarget:
             "tiles": {key: state.as_dict() for key, state in self.tiles.items()},
             "apps": {key: state.as_dict() for key, state in self.apps.items()},
             "toggles": dict(self.toggles),
+            "toggle_sources": dict(self.toggle_sources),
             "time_limits": (
                 {key: limit.as_dict(now) for key, limit in self.time_limits.items()}
                 if self.kind in TIME_LIMIT_KINDS
@@ -259,15 +265,41 @@ def read_toggle(policy: Mapping[str, Any], toggle: PolicyToggle) -> bool:
     return (not raw_on) if toggle.inverted else raw_on
 
 
+def read_own_setting(policy: Mapping[str, Any], toggle: PolicyToggle) -> bool | None:
+    """Return an inheriting toggle's own setting below the box.
+
+    True is on, False is explicitly off (`null` on the box), None is "no
+    setting of its own" (`false` or nothing), which follows the wider scope.
+    """
+    if toggle.policy_key not in policy:
+        return None
+    value = policy[toggle.policy_key]
+    if toggle.shape is PolicyShape.STATE:
+        if not isinstance(value, Mapping) or "state" not in value:
+            return None
+        value = value["state"]
+    if value is None:
+        return False
+    return True if _truthy(value) else None
+
+
 def build_toggle_value(
-    policy: Mapping[str, Any], toggle: PolicyToggle, turn_on: bool
+    policy: Mapping[str, Any],
+    toggle: PolicyToggle,
+    turn_on: bool,
+    *,
+    below_box: bool = False,
 ) -> Any:
     """Return the policy value that turns a toggle on or off.
 
     The current value's shape is kept, so whatever else the box stored next to
-    the flag (a DoH server list, a Safe Search platform list) survives.
+    the flag (a DoH server list, a Safe Search platform list) survives. Below
+    the box an inheriting toggle is turned off with `null` ("explicitly off"):
+    `false` would only mean "inherit", and a group or the box could keep it on.
     """
-    raw_on = (not turn_on) if toggle.inverted else turn_on
+    raw_on: bool | None = (not turn_on) if toggle.inverted else turn_on
+    if toggle.inherits and below_box and not raw_on:
+        raw_on = None
     current = policy.get(toggle.policy_key)
     if toggle.shape is PolicyShape.STATE:
         value = dict(current) if isinstance(current, Mapping) else {}
@@ -520,12 +552,23 @@ def _host_name(host: Mapping[str, Any]) -> str:
     return "Unknown device"
 
 
+# How the box names each kind of tag in a policy (`tags: [...]`) and in a
+# rule (`tag: ["userTag:3"]`): groups, users, device-type tags, Wi-Fi tags.
+TAG_RULE_PREFIXES: dict[str, str] = {
+    "tags": "tag:",
+    "userTags": "userTag:",
+    "deviceTags": "deviceTag:",
+    "ssidTags": "ssidTag:",
+}
+
+
 def _host_tags(policy: Mapping[str, Any]) -> list[str]:
-    refs: list[str] = []
-    for key in ("tags", "userTags"):
-        for uid in _as_list(policy.get(key)):
-            refs.append(f"tag:{uid}")
-    return refs
+    """Return a policy's tag memberships as rule refs (`tag:5`, `userTag:7`)."""
+    return [
+        f"{prefix}{uid}"
+        for key, prefix in TAG_RULE_PREFIXES.items()
+        for uid in _as_list(policy.get(key))
+    ]
 
 
 def build_control_snapshot(
@@ -566,19 +609,30 @@ def build_control_snapshot(
     users = _tags_section(payload, "userTags")
     networks = payload.get("networkProfiles")
 
-    # A user's rules are written against the user's backing group tag.
+    # A user may have an affiliated device group; older rules for the user
+    # were written on that group (`tag:<group>`), the box's own form is
+    # `userTag:<user>`. Both count as the user's.
     user_backing: dict[str, str] = {}
     for uid, tag in users.items():
-        backing = tag.get("affiliatedTag") or uid
-        user_backing[uid] = str(backing)
-    backing_ids = set(user_backing.values())
+        if tag.get("affiliatedTag"):
+            user_backing[uid] = str(tag["affiliatedTag"])
+    backing_owner = {group: user for user, group in user_backing.items()}
+
+    # Every tag's own policy, by rule ref, for inherited toggles and nesting.
+    tag_policies: dict[str, Mapping[str, Any]] = {}
+    for key, prefix in TAG_RULE_PREFIXES.items():
+        for uid, tag in _tags_section(payload, key).items():
+            policy = tag.get("policy")
+            tag_policies[f"{prefix}{uid}"] = (
+                policy if isinstance(policy, Mapping) else {}
+            )
 
     group_names: dict[str, str] = {}
     for uid, tag in groups.items():
+        if uid in backing_owner:
+            continue  # shown as the user, not as a group
         name = str(tag.get("name") or f"Group {uid}")
         group_names[f"tag:{uid}"] = name
-        if uid in backing_ids:
-            continue  # shown as the user, not as a group
         policy = tag.get("policy")
         targets.append(
             ControlTarget(
@@ -593,9 +647,9 @@ def build_control_snapshot(
 
     for uid, tag in users.items():
         name = str(tag.get("name") or f"User {uid}")
-        group_names[f"tag:{uid}"] = name
+        group_names[f"userTag:{uid}"] = name
         policy = tag.get("policy")
-        backing = user_backing[uid]
+        backing = user_backing.get(uid)
         targets.append(
             ControlTarget(
                 kind=TargetKind.USER,
@@ -603,9 +657,8 @@ def build_control_snapshot(
                 name=name,
                 policy_target=f"tag:{uid}",
                 policy=dict(policy) if isinstance(policy, Mapping) else {},
-                # The backing tag first: that is what the app writes rules on.
-                rule_tags=[f"tag:{backing}"]
-                + ([f"tag:{uid}"] if backing != uid else []),
+                # New rules use the box's own form, listed first.
+                rule_tags=[f"userTag:{uid}"] + ([f"tag:{backing}"] if backing else []),
             )
         )
 
@@ -627,7 +680,6 @@ def build_control_snapshot(
             )
 
     hosts = payload.get("hosts")
-    member_counts: dict[str, int] = {}
     for host in hosts if isinstance(hosts, list) else []:
         if not isinstance(host, Mapping):
             continue
@@ -637,15 +689,20 @@ def build_control_snapshot(
         policy = host.get("policy")
         policy = dict(policy) if isinstance(policy, Mapping) else {}
         parent_tags = _host_tags(policy)
-        # A device in a user also gets the user's backing-tag rules.
-        for uid in _as_list(policy.get("userTags")):
-            if uid in user_backing:
-                parent_tags.append(f"tag:{user_backing[uid]}")
+        # Groups can sit inside users, and a user's affiliated group stands
+        # for the user: both bring the user's rules and settings along.
+        for ref in list(parent_tags):
+            parent_tags.extend(_host_tags(tag_policies.get(ref, {})))
+            if ref.startswith("tag:") and ref[4:] in backing_owner:
+                parent_tags.append(f"userTag:{backing_owner[ref[4:]]}")
+        for ref in list(parent_tags):
+            if ref.startswith("userTag:") and ref[8:] in user_backing:
+                parent_tags.append(f"tag:{user_backing[ref[8:]]}")
         intf = host.get("intf")
-        if isinstance(intf, str) and intf:
-            parent_tags.append(f"intf:{intf}")
-        for ref in parent_tags:
-            member_counts[ref] = member_counts.get(ref, 0) + 1
+        network_id = intf if isinstance(intf, str) and intf else None
+        if network_id:
+            parent_tags.append(f"intf:{network_id}")
+        parent_tags = sorted(set(parent_tags))
         last_active = _as_float(
             host.get("lastActiveTimestamp") or host.get("lastActive")
         )
@@ -667,26 +724,79 @@ def build_control_snapshot(
                 policy_target=mac,
                 policy=policy,
                 rule_scope=[mac],
-                parent_tags=sorted(set(parent_tags)),
+                parent_tags=parent_tags,
+                network_id=network_id,
                 ip=str(host.get("ip")) if host.get("ip") else None,
                 mac=mac,
                 last_active=last_active,
                 online=(last_active is not None and now - last_active <= online_window),
                 device_type=device_type,
-                group_names=[
-                    group_names[ref] for ref in _host_tags(policy) if ref in group_names
-                ],
+                group_names=sorted(
+                    {group_names[ref] for ref in parent_tags if ref in group_names}
+                ),
                 emergency_until=emergency_until,
             )
         )
 
+    devices = [t for t in targets if t.kind is TargetKind.DEVICE]
+    network_policies = {
+        t.target_id: t.policy for t in targets if t.kind is TargetKind.NETWORK
+    }
+    box = targets[0]
     for target in targets:
-        for ref in target.rule_tags:
-            if ref in member_counts:
-                target.member_count = (target.member_count or 0) + member_counts[ref]
+        if target.rule_tags:
+            refs = set(target.rule_tags)
+            target.member_count = sum(1 for d in devices if refs & set(d.parent_tags))
         _fill_states(target, rules, snapshot.apps)
+        _inherit_toggles(target, box.policy, network_policies, tag_policies)
         snapshot.targets[target.unique_key] = target
     return snapshot
+
+
+def _inherit_toggles(
+    target: ControlTarget,
+    box_policy: Mapping[str, Any],
+    network_policies: Mapping[str, Mapping[str, Any]],
+    tag_policies: Mapping[str, Mapping[str, Any]],
+) -> None:
+    """Resolve inheriting toggles the way the box applies them.
+
+    A device follows its own setting, then its groups and users, then its
+    network, then the box; groups, users and networks follow the box.
+    """
+    if target.kind is TargetKind.BOX:
+        return
+    for toggle in POLICY_TOGGLES:
+        if not toggle.inherits or toggle.key not in target.toggles:
+            continue
+        chain: list[tuple[str, list[Mapping[str, Any]]]] = [("own", [target.policy])]
+        if target.kind is TargetKind.DEVICE:
+            chain.append(
+                (
+                    "group",
+                    [
+                        tag_policies[ref]
+                        for ref in target.parent_tags
+                        if ref in tag_policies
+                    ],
+                )
+            )
+            network_id = target.network_id
+            if network_id is not None and network_id in network_policies:
+                chain.append(("network", [network_policies[network_id]]))
+        on, source = False, "default"
+        for level, policies in chain:
+            settings = [read_own_setting(p, toggle) for p in policies]
+            if True in settings:
+                on, source = True, level
+                break
+            if False in settings:
+                on, source = False, level
+                break
+        else:
+            on, source = read_toggle(box_policy, toggle), "box"
+        target.toggles[toggle.key] = on
+        target.toggle_sources[toggle.key] = source
 
 
 def _fill_states(
@@ -714,6 +824,7 @@ def _fill_states(
         for toggle in POLICY_TOGGLES
         if target.kind in toggle.kinds
     }
+    target.toggle_sources = dict.fromkeys(target.toggles, "own")
 
 
 def _merge_limit(target: ControlTarget, view: _RuleView, inherited: bool) -> None:

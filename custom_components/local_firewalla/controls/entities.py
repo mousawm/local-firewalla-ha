@@ -320,17 +320,19 @@ class FirewallaToggleSwitch(FirewallaControlEntity, SwitchEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return when a timed Emergency Access ends."""
+        """Return where the state comes from, and when Emergency Access ends."""
         target = self.control_target
-        if (
-            target is None
-            or self._toggle_key != "emergency_access"
-            or not target.emergency_until
-        ):
+        if target is None:
             return {}
-        return {
-            "ends_at": datetime.fromtimestamp(target.emergency_until, UTC).isoformat()
-        }
+        attributes: dict[str, Any] = {}
+        if POLICY_TOGGLES_BY_KEY[self._toggle_key].inherits:
+            # "own", or inherited from a "group", the "network" or the "box".
+            attributes["source"] = target.toggle_sources.get(self._toggle_key, "own")
+        if self._toggle_key == "emergency_access" and target.emergency_until:
+            attributes["ends_at"] = datetime.fromtimestamp(
+                target.emergency_until, UTC
+            ).isoformat()
+        return attributes
 
     def _timer_minutes(self) -> int | None:
         return TIMER_PRESETS_BY_KEY[

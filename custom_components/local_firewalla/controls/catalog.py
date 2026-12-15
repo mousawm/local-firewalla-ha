@@ -141,6 +141,11 @@ class PolicyToggle:
     # When on means "the protection is off", e.g. Emergency Access is `acl: false`.
     inverted: bool = False
     default: bool = False
+    # Below the box these are three-state, and a target without its own value
+    # follows its group, network and finally the box, as the app shows it
+    # ("Group On"). The box's DNS plugins read `true` as on, `null` as
+    # explicitly off and `false` (or nothing) as "inherit".
+    inherits: bool = False
 
 
 _ALL: Final = (
@@ -165,6 +170,7 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         "adblock",
         PolicyShape.BOOL,
         _ALL,
+        inherits=True,
     ),
     PolicyToggle(
         "safe_search",
@@ -173,6 +179,7 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         "safeSearch",
         PolicyShape.STATE,
         _ALL,
+        inherits=True,
     ),
     PolicyToggle(
         "family_protect",
@@ -181,6 +188,7 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         "family",
         PolicyShape.BOOL,
         _ALL,
+        inherits=True,
     ),
     PolicyToggle(
         "dns_over_https",
@@ -189,9 +197,16 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         "doh",
         PolicyShape.STATE,
         _ALL,
+        inherits=True,
     ),
     PolicyToggle(
-        "unbound", "Unbound DNS", "mdi:dns", "unbound", PolicyShape.STATE, _ALL
+        "unbound",
+        "Unbound DNS",
+        "mdi:dns",
+        "unbound",
+        PolicyShape.STATE,
+        _ALL,
+        inherits=True,
     ),
     PolicyToggle(
         "monitoring",

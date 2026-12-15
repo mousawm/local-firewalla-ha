@@ -910,8 +910,14 @@ class LocalFirewallaPanel extends HTMLElement {
       <button class="tile ${t.toggles[x.key] ? "on" : ""}" data-toggle="${x.key}" data-target="${esc(t.key)}" data-on="${t.toggles[x.key] ? 1 : 0}">
         <div class="circle"><ha-icon icon="${x.icon}"></ha-icon></div>
         <div class="t-label">${esc(x.label)}</div>
-        <div class="t-state">${t.toggles[x.key] ? "On" : "Off"}</div>
+        <div class="t-state">${this._toggleState(t, x.key)}</div>
       </button>`).join("")}</div>`;
+  }
+
+  _toggleState(t, key) {
+    if (!t.toggles[key]) return "Off";
+    const src = (t.toggle_sources || {})[key];
+    return src === "group" ? "Group On" : src === "network" ? "Network On" : "On";
   }
 
   _switchRows(t) {

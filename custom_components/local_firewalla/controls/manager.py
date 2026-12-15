@@ -248,7 +248,12 @@ class FirewallaControlManager:
                 f"{toggle_key} is not available on {target.name}"
             )
         value: dict[str, Any] = {
-            toggle.policy_key: build_toggle_value(target.policy, toggle, turn_on)
+            toggle.policy_key: build_toggle_value(
+                target.policy,
+                toggle,
+                turn_on,
+                below_box=target.kind is not TargetKind.BOX,
+            )
         }
         if toggle.policy_key == "acl":
             acl_off = value["acl"] is False

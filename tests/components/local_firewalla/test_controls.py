@@ -376,7 +376,8 @@ async def test_block_user_app_uses_backing_tag_and_timer_choice() -> None:
     rule = client.created[0]
     assert rule["target"] == "TLX-fw-tiktok"
     assert rule["app_name"] == "tiktok"
-    assert rule["tag"] == ["tag:8"]
+    # The box's own form for a user's rules.
+    assert rule["tag"] == ["userTag:7"]
     assert rule["expire"] == "3600"
 
 
@@ -726,3 +727,110 @@ def _snapshot() -> FirewallaRuntimeSnapshot:
             ),
         ),
     )
+
+
+# --- inherited settings and tag forms ---------------------------------------------
+
+
+def _inheritance_payload() -> dict[str, Any]:
+    payload = _payload()
+    hosts = payload["hosts"]
+    # The TV's group turns Safe Search on; "false" on the group means unset.
+    payload["tags"]["5"]["policy"].update(
+        {"safeSearch": {"state": True}, "family": False}
+    )
+    # The phone turned Ad Block explicitly off (null) under a box that has it on.
+    hosts[1]["policy"]["adblock"] = None
+    # A third device only sits in the user's affiliated group.
+    hosts.append(
+        {
+            "mac": "AA:BB:CC:00:00:03",
+            "name": "Areen tablet",
+            "lastActiveTimestamp": NOW,
+            "policy": {"tags": ["8"], "unbound": {"state": False}},
+        }
+    )
+    # A porn block written the box's way for the user.
+    payload["policyRules"].append(
+        {
+            "pid": "30",
+            "action": "block",
+            "type": "category",
+            "target": "porn",
+            "tag": ["userTag:7"],
+        }
+    )
+    return payload
+
+
+def test_toggles_follow_group_network_and_box() -> None:
+    snap = build_control_snapshot(_inheritance_payload(), now=NOW)
+    tv = snap.find(TargetKind.DEVICE, TV)
+    phone = snap.find(TargetKind.DEVICE, PHONE)
+    tablet = snap.find(TargetKind.DEVICE, "AA:BB:CC:00:00:03")
+    iot = snap.find(TargetKind.GROUP, "5")
+    lan = snap.find(TargetKind.NETWORK, "net-1")
+
+    # Ad Block is on for the whole box, so devices without a setting have it.
+    assert (tv.toggles["ad_block"], tv.toggle_sources["ad_block"]) == (True, "box")
+    assert (iot.toggles["ad_block"], iot.toggle_sources["ad_block"]) == (True, "box")
+    # ... unless they turned it off themselves.
+    assert (phone.toggles["ad_block"], phone.toggle_sources["ad_block"]) == (
+        False,
+        "own",
+    )
+    # From the group, and from the network.
+    assert (tv.toggles["safe_search"], tv.toggle_sources["safe_search"]) == (
+        True,
+        "group",
+    )
+    assert (tv.toggles["dns_over_https"], tv.toggle_sources["dns_over_https"]) == (
+        True,
+        "network",
+    )
+    assert lan.toggle_sources["dns_over_https"] == "own"
+    # `false` is "no setting": the group's family false falls through to the box.
+    assert iot.toggles["family_protect"] is False
+    assert iot.toggle_sources["family_protect"] == "box"
+    assert tablet.toggles["unbound"] is False
+    assert tablet.toggle_sources["unbound"] == "box"
+    # Non-inheriting toggles always report their own state.
+    assert tv.toggle_sources["monitoring"] == "own"
+    assert tv.as_dict(NOW)["toggle_sources"]["safe_search"] == "group"
+
+
+def test_user_rules_in_every_form() -> None:
+    snap = build_control_snapshot(_inheritance_payload(), now=NOW)
+    areen = snap.find(TargetKind.USER, "7")
+    phone = snap.find(TargetKind.DEVICE, PHONE)
+    tablet = snap.find(TargetKind.DEVICE, "AA:BB:CC:00:00:03")
+
+    # `userTag:7` (the box's form) and `tag:8` (the user's affiliated group).
+    assert areen.tiles["porn"].blocked and not areen.tiles["porn"].inherited
+    assert areen.apps["youtube"].blocked
+    # Devices of the user, whichever way they joined, inherit both.
+    for device in (phone, tablet):
+        assert device.tiles["porn"].blocked and device.tiles["porn"].inherited
+        assert device.apps["youtube"].blocked and device.apps["youtube"].inherited
+        assert device.group_names == ["areen"]
+    assert areen.member_count == 2
+
+
+async def test_turning_an_inherited_toggle_off_writes_null() -> None:
+    client = _FakeClient()
+    coordinator = _FakeCoordinator(_inheritance_payload())
+    manager = FirewallaControlManager(coordinator, client)
+    tv = _key(manager, TargetKind.DEVICE, TV)
+
+    await manager.async_set_toggle(tv, "ad_block", False)
+    assert client.policies[-1] == (TV, {"adblock": None})
+    await manager.async_set_toggle(tv, "safe_search", False)
+    assert client.policies[-1] == (TV, {"safeSearch": {"state": None}})
+    await manager.async_set_toggle(tv, "ad_block", True)
+    assert client.policies[-1] == (TV, {"adblock": True})
+    # On the box, off is plain false.
+    await manager.async_set_toggle("box_box", "ad_block", False)
+    assert client.policies[-1] == ("0.0.0.0", {"adblock": False})
+    # Non-inheriting toggles keep plain booleans below the box.
+    await manager.async_set_toggle(tv, "monitoring", False)
+    assert client.policies[-1] == (TV, {"monitor": False})
