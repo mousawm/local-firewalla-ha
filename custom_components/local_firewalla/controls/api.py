@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime
+from datetime import time as dt_time
 from pathlib import Path
 from typing import Any
 
@@ -41,13 +42,23 @@ from .catalog import (
 )
 from .manager import FirewallaControlManager
 from .model import ControlTarget
+from .rules import (
+    RULE_ACTIONS,
+    RULE_DIRECTIONS,
+    RULE_TARGET_TYPES,
+    SCHEDULE_MODES,
+    WEEKDAYS,
+    RuleError,
+    RuleSchedule,
+    parse_schedule,
+)
 
 PANEL_URL_PATH = "local-firewalla"
 PANEL_ELEMENT = "local-firewalla-panel"
 PANEL_STATIC_URL = "/local_firewalla_static"
 PANEL_TITLE = "Firewalla"
 PANEL_ICON = "mdi:wall-fire"
-_PANEL_VERSION = "3.1.2"
+_PANEL_VERSION = "3.2.0"
 _DATA_SETUP_DONE = f"{DOMAIN}_controls_setup_done"
 
 SERVICE_BLOCK = "block"
@@ -56,6 +67,9 @@ SERVICE_SET_TOGGLE = "set_toggle"
 SERVICE_LIST_TARGETS = "list_control_targets"
 SERVICE_SET_TIME_LIMIT = "set_time_limit"
 SERVICE_ADD_EXTRA_TIME = "add_extra_time"
+SERVICE_ADD_RULE = "add_rule"
+SERVICE_SET_RULE_SCHEDULE = "set_rule_schedule"
+SERVICE_LIST_RULES = "list_rules"
 
 
 # --- lookup ----------------------------------------------------------------
@@ -161,6 +175,42 @@ def _until_ts(value: Any) -> float | None:
     return cv.datetime(value).timestamp()
 
 
+def _schedule_from_call(data: dict[str, Any]) -> RuleSchedule | None:
+    """Return the schedule in service data, None when none was given."""
+    mode = data.get("schedule")
+    if mode is None:
+        return None
+    start = data.get("start")
+    end = data.get("end")
+    if isinstance(start, dt_time):
+        start = start.strftime("%H:%M")
+    if isinstance(end, dt_time):
+        end = end.strftime("%H:%M")
+    try:
+        return parse_schedule(
+            {
+                "mode": mode,
+                "start": start,
+                "end": end,
+                "days": data.get("days") or [],
+                "start_at": _until_ts(data.get("start_at")),
+                "end_at": _until_ts(data.get("end_at")),
+            }
+        )
+    except RuleError as err:
+        raise ServiceValidationError(str(err)) from err
+
+
+_SCHEDULE_SCHEMA = {
+    vol.Optional("schedule"): vol.In(SCHEDULE_MODES),
+    vol.Optional("start"): cv.time,
+    vol.Optional("end"): cv.time,
+    vol.Optional("days"): vol.All(cv.ensure_list, [vol.In(WEEKDAYS)]),
+    vol.Optional("start_at"): cv.datetime,
+    vol.Optional("end_at"): cv.datetime,
+}
+
+
 # --- services ----------------------------------------------------------------
 
 
@@ -177,6 +227,9 @@ async def _handle_block(call: ServiceCall) -> None:
     block = _normalize_block(call.data["block"], manager)
     minutes = call.data.get("minutes")
     until = _until_ts(call.data.get("until"))
+    schedule = _schedule_from_call(call.data)
+    if schedule is not None and (minutes or until):
+        raise ServiceValidationError("Use either a schedule or a timer, not both")
     await manager.async_block(
         target.unique_key,
         block,
@@ -184,7 +237,9 @@ async def _handle_block(call: ServiceCall) -> None:
         until=until,
         use_timer_choice=minutes is None
         and until is None
+        and schedule is None
         and not call.data.get("always", False),
+        schedule=schedule,
     )
 
 
@@ -237,6 +292,46 @@ async def _handle_add_extra_time(call: ServiceCall) -> None:
     )
 
 
+async def _handle_add_rule(call: ServiceCall) -> dict[str, Any]:
+    if call.data.get("target"):
+        manager, target = resolve_target(
+            call.hass, call.data["target"], call.data.get("entry_id")
+        )
+        scope: str | None = target.unique_key
+    else:
+        manager, scope = _manager_for(call.hass, call.data.get("entry_id")), None
+    rule_id = await manager.async_add_rule(
+        action=call.data["action"],
+        match=call.data["match"],
+        value=call.data.get("value", ""),
+        scope=scope,
+        direction=call.data.get("direction"),
+        schedule=_schedule_from_call(call.data),
+        minutes=call.data.get("minutes"),
+        notes=call.data.get("notes"),
+    )
+    return {"rule_id": rule_id}
+
+
+async def _handle_set_rule_schedule(call: ServiceCall) -> None:
+    manager = _manager_for(call.hass, call.data.get("entry_id"))
+    schedule = _schedule_from_call(call.data) or RuleSchedule()
+    await manager.async_set_rule_schedule(str(call.data["rule_id"]), schedule)
+
+
+async def _handle_list_rules(call: ServiceCall) -> dict[str, Any]:
+    return {
+        "boxes": [
+            {
+                "entry_id": entry_id,
+                "title": entry.title,
+                "rules": [rule.as_dict() for rule in manager.rules],
+            }
+            for entry_id, (entry, manager) in _managers(call.hass).items()
+        ]
+    }
+
+
 async def _handle_list(call: ServiceCall) -> dict[str, Any]:
     result: dict[str, Any] = {"boxes": []}
     for entry_id, (entry, manager) in _managers(call.hass).items():
@@ -282,8 +377,49 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 ),
                 vol.Exclusive("until", "duration"): cv.datetime,
                 vol.Exclusive("always", "duration"): cv.boolean,
+                **_SCHEDULE_SCHEMA,
             }
         ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ADD_RULE,
+        _handle_add_rule,
+        schema=vol.Schema(
+            {
+                vol.Optional("target"): cv.string,
+                vol.Optional("entry_id"): cv.string,
+                vol.Required("action"): vol.In(RULE_ACTIONS),
+                vol.Required("match"): vol.In(tuple(RULE_TARGET_TYPES)),
+                vol.Optional("value", default=""): cv.string,
+                vol.Optional("direction"): vol.In(RULE_DIRECTIONS),
+                vol.Optional("minutes"): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=60 * 24 * 30)
+                ),
+                vol.Optional("notes"): cv.string,
+                **_SCHEDULE_SCHEMA,
+            }
+        ),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_RULE_SCHEDULE,
+        _handle_set_rule_schedule,
+        schema=vol.Schema(
+            {
+                vol.Required("rule_id"): cv.string,
+                vol.Optional("entry_id"): cv.string,
+                **_SCHEDULE_SCHEMA,
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LIST_RULES,
+        _handle_list_rules,
+        schema=vol.Schema({}),
+        supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(
         DOMAIN,
@@ -385,6 +521,7 @@ def _entry_view(entry: Any, manager: FirewallaControlManager) -> dict[str, Any]:
         },
         "apps": snapshot.apps,
         "alarms": alarms,
+        "rules": [rule.as_dict() for rule in manager.rules],
         "targets": [
             {**t.as_dict(), "timer": manager.timer_choice(t.unique_key)}
             for t in targets
@@ -395,7 +532,14 @@ def _entry_view(entry: Any, manager: FirewallaControlManager) -> dict[str, Any]:
 def _catalog_view() -> dict[str, Any]:
     return {
         "tiles": [
-            {"key": t.key, "label": t.label, "icon": t.icon, "primary": t.primary}
+            {
+                "key": t.key,
+                "label": t.label,
+                "icon": t.icon,
+                "primary": t.primary,
+                "rule_type": t.rule_type,
+                "rule_target": t.rule_target,
+            }
             for t in BLOCK_TILES
         ],
         "toggles": [
@@ -412,6 +556,8 @@ def _catalog_view() -> dict[str, Any]:
             for p in TIMER_PRESETS
         ],
         "time_limit_presets": list(TIME_LIMIT_PRESETS),
+        "rule_matches": list(RULE_TARGET_TYPES),
+        "weekdays": list(WEEKDAYS),
     }
 
 
@@ -439,12 +585,69 @@ def _ws_error(connection: Any, msg: dict[str, Any], err: Exception) -> None:
 @require_admin
 @websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/controls/rule",
+        vol.Required("entry_id"): str,
+        vol.Required("action"): vol.In(
+            ("add", "schedule", "pause", "resume", "delete", "update")
+        ),
+        vol.Optional("rule_id"): str,
+        vol.Optional("rule"): dict,
+        vol.Optional("schedule"): vol.Any(None, dict),
+        vol.Optional("minutes"): vol.Any(None, vol.Coerce(int)),
+    }
+)
+@async_response
+async def _ws_rule(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    try:
+        manager = _manager_for(hass, msg["entry_id"])
+        action = msg["action"]
+        rule_id = str(msg.get("rule_id") or "")
+        result: dict[str, Any] = {"ok": True}
+        try:
+            schedule = parse_schedule(msg.get("schedule"))
+        except RuleError as err:
+            raise HomeAssistantError(str(err)) from err
+        if action == "add":
+            rule = msg.get("rule") or {}
+            result["rule_id"] = await manager.async_add_rule(
+                action=str(rule.get("action") or "block"),
+                match=str(rule.get("match") or ""),
+                value=str(rule.get("value") or ""),
+                scope=rule.get("scope") or None,
+                direction=rule.get("direction") or None,
+                schedule=schedule,
+                minutes=msg.get("minutes"),
+                notes=rule.get("notes") or None,
+            )
+        elif action == "schedule":
+            await manager.async_set_rule_schedule(rule_id, schedule)
+        elif action == "pause":
+            await manager.async_pause_rule(rule_id, minutes=msg.get("minutes"))
+        elif action == "resume":
+            await manager.async_resume_rule(rule_id)
+        elif action == "delete":
+            await manager.async_delete_rule(rule_id)
+        else:
+            rule = msg.get("rule") or {}
+            await manager.async_update_rule(
+                rule_id, action=rule.get("action"), notes=rule.get("notes")
+            )
+    except Exception as err:
+        _ws_error(connection, msg, err)
+        return
+    connection.send_result(msg["id"], result)
+
+
+@require_admin
+@websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/controls/block",
         vol.Required("entry_id"): str,
         vol.Required("target"): str,
         vol.Required("block"): str,
         vol.Optional("minutes"): vol.Any(None, vol.Coerce(int)),
         vol.Optional("until"): vol.Any(None, vol.Coerce(float)),
+        vol.Optional("schedule"): vol.Any(None, dict),
     }
 )
 @async_response
@@ -457,6 +660,9 @@ async def _ws_block(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
             minutes=msg.get("minutes"),
             until=msg.get("until"),
             use_timer_choice=False,
+            schedule=parse_schedule(msg.get("schedule"))
+            if msg.get("schedule")
+            else None,
         )
     except Exception as err:
         _ws_error(connection, msg, err)
@@ -582,6 +788,7 @@ async def async_setup_controls_api(hass: HomeAssistant) -> None:
             _ws_unblock,
             _ws_toggle,
             _ws_time_limit,
+            _ws_rule,
             _ws_refresh,
         ):
             websocket_api.async_register_command(hass, handler)

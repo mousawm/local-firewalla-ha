@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -887,3 +889,417 @@ async def test_box_switch_sends_enable_and_disable_feature() -> None:
     # Without runtimeFeatures the box policy is written, as before.
     await manager.async_set_toggle("box_box", "family_protect", True)
     assert client.policies[-1] == ("0.0.0.0", {"family": True})
+
+
+# --- rules and schedules (the app's Rules page) ---------------------------------
+
+from custom_components.local_firewalla.controls.rules import (  # noqa: E402
+    RuleError,
+    build_rule_entries,
+    build_rule_payload,
+    parse_schedule,
+    read_schedule,
+    schedule_fields,
+)
+
+
+def test_schedules_round_trip() -> None:
+    daily = parse_schedule({"mode": "daily", "start": "21:00", "end": "7:00"})
+    fields = schedule_fields(daily)
+    # Overnight: 21:00 to 07:00 is ten hours.
+    assert fields["cronTime"] == "0 21 * * *"
+    assert fields["duration"] == str(10 * 3600)
+    assert fields["idleTs"] == "" and fields["expireTs"] == ""
+    assert read_schedule(fields).as_dict()["label"] == "Every day 21:00-07:00"
+
+    weekly = parse_schedule(
+        {"mode": "weekly", "start": "18:30", "end": "20:00", "days": ["mon", "wed", 5]}
+    )
+    fields = schedule_fields(weekly)
+    assert fields["cronTime"] == "30 18 * * 1,3,5"
+    assert fields["duration"] == "5400"
+    back = read_schedule(fields)
+    assert (back.mode, back.start, back.end, back.days) == (
+        "weekly",
+        "18:30",
+        "20:00",
+        [1, 3, 5],
+    )
+    assert back.as_dict()["label"] == "Mon, Wed, Fri 18:30-20:00"
+    # All seven days is every day.
+    assert (
+        parse_schedule(
+            {"mode": "weekly", "start": "1:00", "end": "2:00", "days": list(range(7))}
+        ).mode
+        == "daily"
+    )
+
+    start = time.time() + 3600
+    once = parse_schedule({"mode": "once", "start_at": start, "end_at": start + 1800})
+    fields = schedule_fields(once)
+    # A future start waits paused until idleTs; the rule deletes itself at the end.
+    assert fields["idleTs"] == str(int(start))
+    assert fields["disabled"] == "1"
+    assert fields["expireTs"] == str(int(start + 1800))
+    assert fields["autoDeleteWhenExpires"] == "1"
+    assert fields["cronTime"] == ""
+    assert read_schedule(fields).mode == "once"
+    # Always clears every schedule field.
+    assert set(schedule_fields(parse_schedule(None)).values()) == {""}
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"mode": "sometimes"},
+        {"mode": "daily", "start": "21:00"},
+        {"mode": "daily", "start": "25:00", "end": "07:00"},
+        {"mode": "daily", "start": "07:00", "end": "7:00"},
+        {"mode": "weekly", "start": "07:00", "end": "08:00", "days": []},
+        {"mode": "weekly", "start": "07:00", "end": "08:00", "days": ["funday"]},
+        {"mode": "once", "start_at": NOW, "end_at": NOW - 1},
+        {"mode": "once", "start_at": 100, "end_at": 200},
+    ],
+)
+def test_bad_schedules(data: dict[str, Any]) -> None:
+    with pytest.raises(RuleError):
+        parse_schedule(data)
+
+
+def _rules_payload() -> dict[str, Any]:
+    payload = _payload()
+    payload["policyRules"] += [
+        {
+            "pid": "40",
+            "action": "allow",
+            "type": "dns",
+            "target": "school.example",
+            "tag": ["userTag:7"],
+            "hitCount": "12",
+            "lastHitTs": str(NOW * 1000),
+            "notes": "homework",
+        },
+        {
+            "pid": "41",
+            "action": "block",
+            "type": "country",
+            "target": "ru",
+            "tag": ["intf:net-1"],
+        },
+        {
+            "pid": "42",
+            "action": "block",
+            "type": "dns",
+            "target": "ads.example",
+            "purpose": "bypass_prevention",
+        },
+    ]
+    return payload
+
+
+def test_rules_list_like_the_app() -> None:
+    payload = _rules_payload()
+    snap = build_control_snapshot(payload, now=NOW)
+    rules = {r.rule_id: r for r in build_rule_entries(payload, snap, now=NOW)}
+
+    assert "42" not in rules  # feature-managed rules are not listed
+    assert [r.rule_id for r in build_rule_entries(payload, snap, now=NOW)][:2] == [
+        "41",
+        "40",
+    ]
+    school = rules["40"]
+    assert (school.action, school.target_type, school.target) == (
+        "allow",
+        "domain",
+        "school.example",
+    )
+    assert school.scope_label == "areen"
+    assert school.scope_key == snap.find(TargetKind.USER, "7").unique_key
+    assert (school.hits, school.last_hit, school.notes) == (12, NOW, "homework")
+    assert rules["41"].scope_label == "LAN 1"
+    assert rules["41"].target_label == "RU"
+    # Category, app, internet, all devices and the backing-tag user form.
+    assert (
+        rules["10"].target_type,
+        rules["10"].target_label,
+        rules["10"].scope_label,
+    ) == (
+        "category",
+        "Gaming",
+        "IOT",
+    )
+    assert (rules["12"].target_type, rules["12"].target, rules["12"].scope_label) == (
+        "app",
+        "youtube",
+        "areen",
+    )
+    assert (rules["11"].target_type, rules["11"].scope_label) == (
+        "internet",
+        "Living room TV",
+    )
+    assert rules["11"].ends_at == NOW + 1200
+    assert rules["15"].scope_key is None and rules["15"].scope_label == "All Devices"
+    assert rules["13"].paused
+    # The scheduled gamble rule shows its schedule.
+    assert rules["16"].schedule.mode != "always"
+    assert rules["40"].as_dict()["schedule"]["label"] == "Always"
+
+
+def test_new_rule_payloads() -> None:
+    def build(**kwargs: Any) -> dict[str, Any]:
+        base = {
+            "action": "block",
+            "target_type": "domain",
+            "value": "x.com",
+            "scope_kind": TargetKind.BOX,
+            "scope_mac": None,
+            "scope_tags": [],
+        }
+        return build_rule_payload(**(base | kwargs))
+
+    rule = build(value="https://Tiktok.com/foo", notes=" no ")
+    assert (rule["type"], rule["target"], rule["direction"]) == (
+        "dns",
+        "tiktok.com",
+        "outbound",
+    )
+    assert rule["scope"] == [] and "tag" not in rule and rule["notes"] == "no"
+    rule = build(
+        action="allow",
+        target_type="ip",
+        value="10.0.0.0/8",
+        scope_kind=TargetKind.DEVICE,
+        scope_mac=TV,
+    )
+    assert (rule["action"], rule["type"], rule["scope"]) == ("allow", "net", [TV])
+    rule = build(
+        target_type="country",
+        value="cn",
+        scope_kind=TargetKind.USER,
+        scope_tags=["userTag:7", "tag:8"],
+    )
+    assert (rule["type"], rule["target"], rule["tag"]) == (
+        "country",
+        "CN",
+        ["userTag:7"],
+    )
+    rule = build(target_type="app", value="youtube")
+    assert (rule["type"], rule["target"], rule["app_name"]) == (
+        "category",
+        "TLX-fw-youtube",
+        "youtube",
+    )
+    rule = build(
+        target_type="internet", value="", scope_kind=TargetKind.DEVICE, scope_mac=TV
+    )
+    assert (rule["type"], rule["target"], rule["scope"]) == ("mac", TV, [])
+    rule = build(
+        target_type="internet",
+        value="",
+        scope_kind=TargetKind.GROUP,
+        scope_tags=["tag:5"],
+    )
+    assert (rule["target"], rule["tag"]) == ("TAG", ["tag:5"])
+    rule = build(
+        schedule=parse_schedule({"mode": "daily", "start": "22:00", "end": "06:00"})
+    )
+    assert (rule["cronTime"], rule["duration"]) == ("0 22 * * *", "28800")
+    assert "idleTs" not in rule and "expire" not in rule
+    rule = build(minutes=30)
+    assert (rule["expire"], rule["autoDeleteWhenExpires"]) == ("1800", "1")
+
+    for bad in (
+        {"action": "maybe"},
+        {"target_type": "port"},
+        {"value": "not a domain"},
+        {"target_type": "country", "value": "USA"},
+        {"target_type": "ip", "value": "evil"},
+        {"target_type": "internet", "value": ""},
+        {
+            "minutes": 5,
+            "schedule": parse_schedule(
+                {"mode": "daily", "start": "1:00", "end": "2:00"}
+            ),
+        },
+    ):
+        with pytest.raises(RuleError):
+            build(**bad)
+
+
+async def test_manager_rule_actions() -> None:
+    client = _FakeClient()
+    coordinator = _FakeCoordinator(_rules_payload())
+    manager = FirewallaControlManager(coordinator, client)
+    iot = _key(manager, TargetKind.GROUP, "5")
+
+    rule_id = await manager.async_add_rule(
+        action="block",
+        match="domain",
+        value="roblox.com",
+        scope=iot,
+        schedule=parse_schedule(
+            {"mode": "weekly", "start": "20:00", "end": "23:00", "days": ["fri", "sat"]}
+        ),
+    )
+    assert rule_id == "99"
+    created = client.created[-1]
+    assert (
+        created["target"],
+        created["tag"],
+        created["cronTime"],
+        created["duration"],
+    ) == (
+        "roblox.com",
+        ["tag:5"],
+        "0 20 * * 5,6",
+        "10800",
+    )
+    with pytest.raises(FirewallaControlError):
+        await manager.async_add_rule(action="block", match="domain", value="bad domain")
+
+    await manager.async_set_rule_schedule(
+        "40", parse_schedule({"mode": "daily", "start": "08:00", "end": "15:00"})
+    )
+    update = client.updated[-1]
+    assert (
+        update["pid"],
+        update["cronTime"],
+        update["duration"],
+        update["expire"],
+    ) == (
+        "40",
+        "0 8 * * *",
+        str(7 * 3600),
+        "",
+    )
+    await manager.async_set_rule_schedule("16", parse_schedule({"mode": "always"}))
+    assert client.updated[-1]["cronTime"] == "" and client.updated[-1]["duration"] == ""
+
+    await manager.async_update_rule("40", action="block", notes="  ")
+    assert (client.updated[-1]["action"], client.updated[-1]["notes"]) == ("block", "")
+    await manager.async_pause_rule("40", minutes=60)
+    await manager.async_resume_rule("13")
+    assert client.paused[-2:] == [("40", True), ("13", False)]
+    await manager.async_delete_rule("41")
+    assert client.deleted[-1] == "41"
+    with pytest.raises(FirewallaControlError):
+        await manager.async_delete_rule("nope")
+    assert coordinator.refreshes == 7
+
+
+async def test_scheduled_block_keeps_the_always_block() -> None:
+    manager, client, _ = _manager()
+    iot = _key(manager, TargetKind.GROUP, "5")
+    await manager.async_block(
+        iot,
+        "social",
+        schedule=parse_schedule({"mode": "daily", "start": "22:00", "end": "07:00"}),
+    )
+    # A scheduled block is an extra rule; nothing is deleted.
+    assert client.deleted == []
+    rule = client.created[-1]
+    assert (rule["target"], rule["tag"], rule["cronTime"], rule["duration"]) == (
+        "social",
+        ["tag:5"],
+        "0 22 * * *",
+        str(9 * 3600),
+    )
+    assert "expire" not in rule
+
+
+async def test_rule_services(hass: HomeAssistant) -> None:
+    """add_rule, set_rule_schedule, list_rules and a scheduled block service."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="license-123",
+        title="Firewalla (192.168.200.1)",
+        data={
+            CONF_LICENSE: "license-123",
+            CONF_HOST: "192.168.200.1",
+            CONF_GID: "gid-123",
+            CONF_EID: "eid-123",
+            CONF_AID: "aid-123",
+            CONF_SYMMETRIC_KEY: "symmetric-key",
+        },
+        options={"control_devices": [], "control_tiles": [], "control_toggles": []},
+    )
+    entry.add_to_hass(hass)
+    client = "custom_components.local_firewalla.api.client.FirewallaApiClient"
+    with (
+        patch(
+            f"{client}.async_get_runtime_init_payload", return_value=_rules_payload()
+        ),
+        patch(f"{client}.build_runtime_snapshot", return_value=_snapshot()),
+        patch(
+            f"{client}.async_create_rule_raw", new=AsyncMock(return_value="77")
+        ) as create,
+        patch(f"{client}.async_update_rule_raw", new=AsyncMock()) as update,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        result = await hass.services.async_call(
+            DOMAIN,
+            "add_rule",
+            {
+                "action": "block",
+                "match": "domain",
+                "value": "roblox.com",
+                "target": "IOT",
+                "schedule": "weekly",
+                "start": "20:00",
+                "end": "22:30",
+                "days": ["sat", "sun"],
+            },
+            blocking=True,
+            return_response=True,
+        )
+        assert result == {"rule_id": "77"}
+        rule = create.await_args.args[0]
+        assert (rule["tag"], rule["cronTime"], rule["duration"]) == (
+            ["tag:5"],
+            "0 20 * * 0,6",
+            "9000",
+        )
+
+        await hass.services.async_call(
+            DOMAIN,
+            "block",
+            {
+                "target": "box",
+                "block": "social",
+                "schedule": "daily",
+                "start": "09:00",
+                "end": "17:00",
+            },
+            blocking=True,
+        )
+        assert create.await_args.args[0]["cronTime"] == "0 9 * * *"
+
+        await hass.services.async_call(
+            DOMAIN, "set_rule_schedule", {"rule_id": "41"}, blocking=True
+        )
+        assert update.await_args.args[0]["pid"] == "41"
+        assert update.await_args.args[0]["cronTime"] == ""
+
+        listed = await hass.services.async_call(
+            DOMAIN, "list_rules", {}, blocking=True, return_response=True
+        )
+        rules = {r["id"]: r for r in listed["boxes"][0]["rules"]}
+        assert rules["40"]["scope_label"] == "areen"
+        assert rules["40"]["action"] == "allow"
+
+        with pytest.raises(ServiceValidationError):
+            await hass.services.async_call(
+                DOMAIN,
+                "add_rule",
+                {
+                    "action": "block",
+                    "match": "domain",
+                    "value": "x.com",
+                    "schedule": "weekly",
+                    "start": "20:00",
+                    "end": "21:00",
+                },
+                blocking=True,
+            )

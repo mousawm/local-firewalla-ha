@@ -23,6 +23,8 @@ from Home Assistant:
 | **VqLAN, Device Isolation** | toggle switches on groups and networks |
 | **Emergency Access** (device) | switch; turns itself off when the block timer runs out |
 | **Monitoring** (device), **pause all rules** (box) | switches |
+| **Rules page** (allow / block a domain, IP, network, country, category, app or the Internet, on any device, group, user, network or all devices) | panel Rules page, `add_rule`, `list_rules`, the existing `pause_rule` / `resume_rule` / `delete_rule` |
+| **Schedules** ("Active Time": Always, Every Day, Every Week, One Time) | on new rules, on any rule (`set_rule_schedule`), and on blocks (`block` with `schedule`) |
 | **Time Limits** (a daily allowance for the Internet or an app, then blocked until midnight) | `number.<target>_<limit>_daily_limit` (minutes, 0 = no limit), `sensor.<target>_<limit>_time_used_today`, `switch.<target>_<limit>_time_limit` (off = paused), `button.<target>_<limit>_extra_30_minutes` |
 | Device, group and user pages | a **Firewalla** sidebar panel styled like the app |
 
@@ -76,6 +78,24 @@ category rules (`games`, `social`, `av`, `porn`, `gamble`, `violence`, `drugs`, 
 `mac` rules for Internet. Timed blocks carry `expire` and remove themselves. Toggles write the box's policy keys (`adblock`, `safeSearch`,
 `family`, `doh`, `unbound`, `monitor`, `isolation`, `acl` + `aclTimer`). Turning a block off deletes the target's own rule; a block that comes
 from a group shows as *Group On* and is turned off on the group.
+
+Schedules are stored the way the app stores them: Every Day and Every Week are a `cronTime` (`M H * * days`, in the box's time zone)
+plus a `duration` in seconds; One Time is `idleTs` (start; the rule waits paused until then) and `expireTs` (end), and the rule removes
+itself afterwards. A scheduled block is its own rule, so it sits next to an always-on block instead of replacing it.
+
+Example, a bedtime Internet block for a user on school nights:
+
+```yaml
+action: local_firewalla.add_rule
+data:
+  action: block
+  match: internet
+  target: areen
+  schedule: weekly
+  days: [sun, mon, tue, wed, thu]
+  start: "22:00"
+  end: "06:30"
+```
 
 Time limits are `app_block` rules with an `appTimeUsage` quota (`quota` minutes per `period` `0 0 * * *`, i.e. per day), exactly as the app
 writes them. The box counts the minutes (`appTimeUsed`) and only blocks once the quota is used. Changing a limit, pausing it or giving extra

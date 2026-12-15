@@ -46,6 +46,16 @@ from .model import (
     build_control_snapshot,
     build_toggle_value,
 )
+from .rules import (
+    SCHEDULE_ALWAYS,
+    SCHEDULE_ONCE,
+    RuleEntry,
+    RuleError,
+    RuleSchedule,
+    build_rule_entries,
+    build_rule_payload,
+    schedule_fields,
+)
 
 if TYPE_CHECKING:
     from ..api import FirewallaApiClient
@@ -69,6 +79,8 @@ class FirewallaControlManager:
         self._client = client
         self._cached_payload: object = None
         self._snapshot = ControlSnapshot()
+        self._rules: list[RuleEntry] = []
+        self._rules_payload: object = None
         # Per-target timer choice for the next block ("Always", "1 hour" ...).
         self._timer_choice: dict[str, str] = {}
         self._listeners: list[Callable[[], None]] = []
@@ -83,6 +95,23 @@ class FirewallaControlManager:
             self._snapshot = build_control_snapshot(payload)
             self._cached_payload = payload
         return self._snapshot
+
+    @property
+    def rules(self) -> list[RuleEntry]:
+        """Return the rules the app's Rules page lists, newest first."""
+        payload = self._coordinator.last_init_payload
+        snapshot = self.snapshot
+        if payload is not self._rules_payload:
+            self._rules = build_rule_entries(payload, snapshot)
+            self._rules_payload = payload
+        return self._rules
+
+    def require_rule(self, rule_id: str) -> RuleEntry:
+        """Return one rule or raise."""
+        for rule in self.rules:
+            if rule.rule_id == str(rule_id):
+                return rule
+        raise FirewallaControlError(f"Rule {rule_id} is not on the box any more")
 
     def target(self, unique_key: str) -> ControlTarget | None:
         """Return one target by its unique key."""
@@ -199,9 +228,22 @@ class FirewallaControlManager:
         minutes: int | None = None,
         until: float | None = None,
         use_timer_choice: bool = True,
+        schedule: RuleSchedule | None = None,
     ) -> None:
-        """Turn one tile or app block on, for a while or always."""
+        """Turn one tile or app block on, for a while, always or on a schedule.
+
+        A scheduled block is a separate rule with active hours; it does not
+        replace the target's always-on block.
+        """
         target = self.require_target(unique_key)
+        if schedule is not None and schedule.mode != SCHEDULE_ALWAYS:
+            payload = self.build_block_payload(target, block_key, None)
+            payload.update(
+                {k: v for k, v in schedule_fields(schedule).items() if v != ""}
+            )
+            await self._client.async_create_rule_raw(payload)
+            await self._coordinator.async_request_refresh()
+            return
         duration = self._minutes_for(target, minutes, until, use_timer_choice)
         state = self._block_state(target, block_key)
         # Replace the target's own rules so a new timer wins over an old one.
@@ -416,4 +458,98 @@ class FirewallaControlManager:
         await self._client.async_update_rule_raw(
             {"pid": limit.rule_id, "appTimeUsage": usage, "updatedTime": time.time()}
         )
+        await self._coordinator.async_request_refresh()
+
+    # --- rules (the app's Rules page) ------------------------------------------
+
+    async def async_add_rule(
+        self,
+        *,
+        action: str,
+        match: str,
+        value: str,
+        scope: str | None = None,
+        direction: str | None = None,
+        schedule: RuleSchedule | None = None,
+        minutes: int | None = None,
+        notes: str | None = None,
+    ) -> str | None:
+        """Create a rule like the app's New Rule form; `scope` None = all."""
+        target = self.require_target(scope) if scope else None
+        try:
+            payload = build_rule_payload(
+                action=action,
+                target_type=match,
+                value=value,
+                scope_kind=target.kind if target else TargetKind.BOX,
+                scope_mac=target.mac if target else None,
+                scope_tags=list(target.rule_tags) if target else [],
+                direction=direction,
+                schedule=schedule,
+                minutes=minutes,
+                notes=notes,
+            )
+        except RuleError as err:
+            raise FirewallaControlError(str(err)) from err
+        LOGGER.debug("Creating Firewalla rule: %s", payload)
+        rule_id = await self._client.async_create_rule_raw(payload)
+        await self._coordinator.async_request_refresh()
+        return rule_id
+
+    async def async_set_rule_schedule(
+        self, rule_id: str, schedule: RuleSchedule
+    ) -> None:
+        """Change when a rule is active (Always clears the schedule)."""
+        rule = self.require_rule(rule_id)
+        value: dict[str, Any] = {"pid": rule.rule_id, **schedule_fields(schedule)}
+        if schedule.mode != SCHEDULE_ALWAYS:
+            # A schedule replaces a timer.
+            value["expire"] = ""
+        if "disabled" not in value and rule.schedule.mode == SCHEDULE_ONCE:
+            # A one-time rule waiting for its start is held paused; release it.
+            value["disabled"] = "0"
+        value["updatedTime"] = time.time()
+        await self._client.async_update_rule_raw(value)
+        await self._coordinator.async_request_refresh()
+
+    async def async_update_rule(
+        self,
+        rule_id: str,
+        *,
+        action: str | None = None,
+        notes: str | None = None,
+    ) -> None:
+        """Change a rule's action (allow / block) or notes."""
+        rule = self.require_rule(rule_id)
+        value: dict[str, Any] = {"pid": rule.rule_id, "updatedTime": time.time()}
+        if action is not None:
+            if not rule.editable or action not in ("allow", "block"):
+                raise FirewallaControlError("That rule's action cannot be changed")
+            value["action"] = action
+        if notes is not None:
+            value["notes"] = notes.strip()
+        await self._client.async_update_rule_raw(value)
+        await self._coordinator.async_request_refresh()
+
+    async def async_pause_rule(
+        self, rule_id: str, *, minutes: int | None = None
+    ) -> None:
+        """Pause a rule, for a while or until resumed."""
+        rule = self.require_rule(rule_id)
+        idle_ts = int(time.time() + minutes * 60) if minutes else None
+        await self._client.async_update_rule_control_only(
+            rule.rule_id, enabled=False, idle_ts=idle_ts
+        )
+        await self._coordinator.async_request_refresh()
+
+    async def async_resume_rule(self, rule_id: str) -> None:
+        """Turn a paused rule back on."""
+        rule = self.require_rule(rule_id)
+        await self._client.async_update_rule_control_only(rule.rule_id, enabled=True)
+        await self._coordinator.async_request_refresh()
+
+    async def async_delete_rule(self, rule_id: str) -> None:
+        """Delete a rule."""
+        rule = self.require_rule(rule_id)
+        await self._client.async_delete_rule(rule.rule_id)
         await self._coordinator.async_request_refresh()

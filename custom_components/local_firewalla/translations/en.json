@@ -2676,7 +2676,7 @@
     },
     "block": {
       "name": "Block (app-style)",
-      "description": "Turn on a block tile or app block for a device, group, user, network or the box. Give minutes or until for a timed block, or always for a permanent one; with none of them the target's Block timer decides.",
+      "description": "Turn on a block tile or app block for a device, group, user, network or the box. Give minutes or until for a timed block, or always for a permanent one; with none of them the target's Block timer decides. Or give a schedule (daily, weekly or once) to block only during those hours.",
       "fields": {
         "target": {
           "name": "Target",
@@ -2701,6 +2701,30 @@
         "entry_id": {
           "name": "Config entry ID (Optional)",
           "description": "Only needed with more than one Firewalla box."
+        },
+        "schedule": {
+          "name": "Schedule",
+          "description": "Active time, like the app: always, daily (every day), weekly (on the days below) or once (between start at and end at)."
+        },
+        "start": {
+          "name": "Start time",
+          "description": "Daily or weekly: when the rule turns on, in the box's time zone."
+        },
+        "end": {
+          "name": "End time",
+          "description": "Daily or weekly: when it turns off. An end before the start runs past midnight."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Weekly: the days it runs."
+        },
+        "start_at": {
+          "name": "Start at",
+          "description": "Once: when it starts."
+        },
+        "end_at": {
+          "name": "End at",
+          "description": "Once: when it ends; the rule then removes itself."
         }
       }
     },
@@ -2799,6 +2823,110 @@
           "description": "Only needed with more than one Firewalla box."
         }
       }
+    },
+    "add_rule": {
+      "name": "Add rule (app-style)",
+      "description": "Create a rule like the app's New Rule form: allow or block a domain, IP, network, country, category, app or the internet, on a device, group, user, network or every device, always, for a while or on a schedule. Returns the new rule id.",
+      "fields": {
+        "action": {
+          "name": "Action",
+          "description": "Allow or block."
+        },
+        "match": {
+          "name": "Match",
+          "description": "What the rule matches."
+        },
+        "value": {
+          "name": "Value",
+          "description": "The domain, IP or network (CIDR), two-letter country code, category (games, social, av, porn ...) or app id. Leave empty for internet."
+        },
+        "target": {
+          "name": "Applies to",
+          "description": "A device MAC or IP, a group, user or network name, `group:5` style id. Leave empty for all devices."
+        },
+        "direction": {
+          "name": "Direction",
+          "description": "bidirection (default; outbound for domains and apps), outbound or inbound."
+        },
+        "minutes": {
+          "name": "For (minutes)",
+          "description": "Only for this many minutes, then the rule removes itself. Not with a schedule."
+        },
+        "notes": {
+          "name": "Notes",
+          "description": "Shown with the rule in the app."
+        },
+        "schedule": {
+          "name": "Schedule",
+          "description": "Active time, like the app: always, daily (every day), weekly (on the days below) or once (between start at and end at)."
+        },
+        "start": {
+          "name": "Start time",
+          "description": "Daily or weekly: when the rule turns on, in the box's time zone."
+        },
+        "end": {
+          "name": "End time",
+          "description": "Daily or weekly: when it turns off. An end before the start runs past midnight."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Weekly: the days it runs."
+        },
+        "start_at": {
+          "name": "Start at",
+          "description": "Once: when it starts."
+        },
+        "end_at": {
+          "name": "End at",
+          "description": "Once: when it ends; the rule then removes itself."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "set_rule_schedule": {
+      "name": "Set rule schedule",
+      "description": "Change when a rule is active. Leave the schedule out, or pick always, to make it always active.",
+      "fields": {
+        "rule_id": {
+          "name": "Rule ID",
+          "description": "The rule's id, from list rules or the rule switch's attributes."
+        },
+        "schedule": {
+          "name": "Schedule",
+          "description": "Active time, like the app: always, daily (every day), weekly (on the days below) or once (between start at and end at)."
+        },
+        "start": {
+          "name": "Start time",
+          "description": "Daily or weekly: when the rule turns on, in the box's time zone."
+        },
+        "end": {
+          "name": "End time",
+          "description": "Daily or weekly: when it turns off. An end before the start runs past midnight."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Weekly: the days it runs."
+        },
+        "start_at": {
+          "name": "Start at",
+          "description": "Once: when it starts."
+        },
+        "end_at": {
+          "name": "End at",
+          "description": "Once: when it ends; the rule then removes itself."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "list_rules": {
+      "name": "List rules",
+      "description": "Return every rule like the app's Rules page: action, what it matches, who it applies to, schedule, paused, hits."
     }
   }
 }

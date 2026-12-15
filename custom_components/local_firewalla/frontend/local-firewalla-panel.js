@@ -309,6 +309,18 @@ const STYLE = `
     padding: 8px 14px; cursor: pointer; font-size: 14px;
   }
   .chip.on { border-color: var(--fw-blue); color: var(--fw-blue); }
+  .row .ico.allow { color: var(--fw-green); }
+  .row .ico.block { color: var(--fw-red); }
+  .row.paused .title, .row.paused .ico { opacity: 0.55; }
+  .pill.green { background: rgba(48,164,108,0.16); color: var(--fw-green); }
+  .picker textarea {
+    background: var(--fw-card-2); color: var(--fw-text); border: 1px solid var(--fw-line);
+    border-radius: 10px; padding: 10px 12px; font: inherit; min-height: 64px; resize: vertical;
+  }
+  .two { display: flex; gap: 10px; }
+  .two > * { flex: 1; min-width: 0; }
+  .two input { width: 100%; box-sizing: border-box; }
+  .scope-title { color: var(--fw-dim); font-size: 14px; padding: 14px 20px 4px; text-transform: uppercase; letter-spacing: 0.04em; }
 
   .toast {
     position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
@@ -516,6 +528,9 @@ class LocalFirewallaPanel extends HTMLElement {
       } else if (v.page === "alarms") {
         title = "Alarms";
         body = this._alarmsPage();
+      } else if (v.page === "rules") {
+        title = `Rules (${(box.rules || []).length})`;
+        body = this._rulesPage();
       } else if (v.page === "box") {
         title = "Protect";
         body = this._targetPage(box.targets.find((t) => t.kind === "box"));
@@ -537,6 +552,7 @@ class LocalFirewallaPanel extends HTMLElement {
           ${nav("home", "mdi:home", "Home")}
           ${nav("devices", "mdi:devices", "Devices")}
           ${nav("alarms", "mdi:bell", "Alarms")}
+          ${nav("rules", "mdi:shield-check-outline", "Rules")}
           <div class="nav-section">Features</div>
           ${nav("box", "mdi:shield-half-full", "Protect")}
         </nav>
@@ -562,7 +578,7 @@ class LocalFirewallaPanel extends HTMLElement {
     const tab = (page, label) =>
       `<button class="${this._view.page === page ? "on" : ""}" data-nav="${page}">${label}</button>`;
     return `<div class="content" style="padding-bottom:0"><div class="segments">
-      ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("box", "Protect")}
+      ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("rules", "Rules")}${tab("box", "Protect")}
     </div></div>`;
   }
 
@@ -719,6 +735,8 @@ class LocalFirewallaPanel extends HTMLElement {
       </div>
 
       ${this._limitsCard(t)}
+
+      ${this._rulesCard(t)}
 
       <div class="card">
         ${this._toggleCircles(t)}
@@ -944,6 +962,260 @@ class LocalFirewallaPanel extends HTMLElement {
       }).join("");
   }
 
+  // ---- rules ----------------------------------------------------------------
+
+  _ruleIcon(r) {
+    if (r.target_type === "app") return APP_ICONS[r.target] || "mdi:application";
+    return {
+      domain: "mdi:web", ip: "mdi:ip-network", network: "mdi:lan", country: "mdi:flag",
+      category: "mdi:shape", internet: "mdi:earth",
+    }[r.target_type] || "mdi:shield";
+  }
+
+  _ruleSub(r, withScope) {
+    const bits = [];
+    if (withScope) bits.push(r.scope_label);
+    if (r.schedule.mode !== "always") bits.push(r.schedule.mode === "once" && r.schedule.end_at
+      ? `Until ${clock(r.schedule.end_at)}` : r.schedule.label);
+    if (r.ends_at && r.schedule.mode === "always") bits.push(`Until ${clock(r.ends_at)}`);
+    if (r.paused) bits.push("Paused");
+    bits.push(r.hits ? `${r.hits.toLocaleString()} hits` : "Never hit");
+    if (r.last_hit) bits.push(ago(r.last_hit));
+    return bits.join(" · ");
+  }
+
+  _ruleRow(r, withScope) {
+    const verb = r.action === "allow" ? "Allow" : r.action === "block" ? "Block" : r.action;
+    return `
+      <button class="row ${r.paused ? "paused" : ""}" data-rule="${esc(r.id)}">
+        <div class="ico ${r.action === "allow" ? "allow" : "block"}"><ha-icon icon="${r.action === "allow" ? "mdi:check-circle-outline" : "mdi:cancel"}"></ha-icon></div>
+        <div class="main">
+          <div class="title">${esc(r.target_label || r.target)}<span class="pill ${r.action === "allow" ? "green" : "red"}">${esc(verb)}</span></div>
+          <div class="sub">${esc(this._ruleSub(r, withScope))}</div>
+        </div>
+        <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon>
+      </button>`;
+  }
+
+  _rulesPage() {
+    const rules = this._box.rules || [];
+    const q = (this._ruleQuery || "").trim().toLowerCase();
+    const shown = rules.filter((r) => !q ||
+      [r.target_label, r.target, r.scope_label, r.notes].some((x) => (x || "").toLowerCase().includes(q)));
+    const groups = new Map();
+    for (const r of shown) {
+      if (!groups.has(r.scope_label)) groups.set(r.scope_label, []);
+      groups.get(r.scope_label).push(r);
+    }
+    const names = [...groups.keys()].sort((a, b) =>
+      a === "All Devices" ? -1 : b === "All Devices" ? 1 : a.localeCompare(b));
+    const allows = rules.filter((r) => r.action === "allow").length;
+    return `
+      <div class="card"><div class="stats">
+        <div class="stat"><div class="label">Rules</div><div class="value">${rules.length}</div></div>
+        <div class="stat"><div class="label">Allow</div><div class="value green">${allows}</div></div>
+        <div class="stat"><div class="label">Block</div><div class="value red">${rules.length - allows}</div></div>
+        <div class="stat"><div class="label">Paused</div><div class="value">${rules.filter((r) => r.paused).length}</div></div>
+      </div></div>
+      <div class="card"><button class="more-btn" data-rule-new="">Add Rule</button></div>
+      <div class="search"><ha-icon icon="mdi:magnify"></ha-icon>
+        <input id="rq" placeholder="Search rules" value="${esc(this._ruleQuery || "")}"></div>
+      ${names.length ? names.map((name) => `
+        <div class="card">
+          <div class="scope-title">${esc(name)}</div>
+          ${groups.get(name).map((r) => this._ruleRow(r, false)).join("")}
+        </div>`).join("") : `<div class="card"><div class="empty">No rules${q ? " match" : ""}.</div></div>`}`;
+  }
+
+  _rulesCard(t) {
+    if (t.kind === "box") return "";
+    const rules = (this._box.rules || []).filter((r) => r.scope === t.key);
+    return `
+      <div class="card">
+        <div class="card-title"><span>Rules</span></div>
+        ${rules.length ? rules.map((r) => this._ruleRow(r, false)).join("")
+          : `<div class="note" style="padding:0 20px 6px">No rules of its own. Rules can allow or block a site, an app, a country or the Internet, always or on a schedule.</div>`}
+        <button class="more-btn" data-rule-new="${esc(t.key)}">Add Rule</button>
+      </div>`;
+  }
+
+  _rule(id) {
+    return (this._box.rules || []).find((r) => r.id === id) || null;
+  }
+
+  _newSchedule(sched) {
+    const sc = sched || { mode: "always" };
+    const hour = (h) => { const d = new Date(Date.now() + h * 3600000); d.setMinutes(0, 0, 0); return d.getTime() / 1000; };
+    return {
+      mode: sc.mode || "always",
+      start: sc.start || "21:00",
+      end: sc.end || "07:00",
+      days: [...(sc.days || [])],
+      start_at: sc.start_at || hour(1),
+      end_at: sc.end_at || hour(2),
+    };
+  }
+
+  _openRuleSheet(id) {
+    const r = this._rule(id);
+    if (!r) return;
+    this._sheet = {
+      kind: "rule", ruleId: id, mode: "menu", icon: this._ruleIcon(r),
+      title: `${r.action === "allow" ? "Allow" : "Block"} ${r.target_label || r.target}`,
+      sub: this._ruleSub(r, true), sched: this._newSchedule(r.schedule),
+    };
+    this._render();
+  }
+
+  _openNewRule(scope) {
+    this._sheet = {
+      kind: "newrule", icon: "mdi:shield-plus-outline", title: "New Rule",
+      sub: "Allow or block, always, for a while or on a schedule",
+      form: { action: "block", match: "domain", value: "", scope: scope || "", notes: "", minutes: "" },
+      sched: this._newSchedule(null),
+    };
+    this._render();
+  }
+
+  _scheduleEditor(sc) {
+    const seg = (mode, label) => `<button class="${sc.mode === mode ? "on" : ""}" data-smode="${mode}">${label}</button>`;
+    const local = (ts) => new Date(ts * 1000 - new Date(ts * 1000).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const days = this._state.catalog.weekdays || ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+    let body = `<div class="note" style="padding:0">Active all the time.</div>`;
+    if (sc.mode === "daily" || sc.mode === "weekly") {
+      body = `
+        ${sc.mode === "weekly" ? `<div class="chips">${days.map((d) => `<button class="chip ${sc.days.includes(d) ? "on" : ""}" data-day="${d}">${d[0].toUpperCase()}${d.slice(1)}</button>`).join("")}</div>` : ""}
+        <div class="two">
+          <div><label for="s-start">From</label><input id="s-start" type="time" value="${esc(sc.start)}" data-sf="start"></div>
+          <div><label for="s-end">To</label><input id="s-end" type="time" value="${esc(sc.end)}" data-sf="end"></div>
+        </div>
+        <div class="note" style="padding:0">In the box's time zone. A "To" before "From" runs past midnight.</div>`;
+    } else if (sc.mode === "once") {
+      body = `
+        <label for="s-sa">Starts</label><input id="s-sa" type="datetime-local" value="${local(sc.start_at)}" data-sts="start_at">
+        <label for="s-ea">Ends</label><input id="s-ea" type="datetime-local" value="${local(sc.end_at)}" data-sts="end_at">`;
+    }
+    return `
+      <label>Active Time</label>
+      <div class="segments" style="margin:0">${seg("always", "Always")}${seg("daily", "Every Day")}${seg("weekly", "Every Week")}${seg("once", "One Time")}</div>
+      ${body}`;
+  }
+
+  _ruleSheetBody(s) {
+    const r = this._rule(s.ruleId);
+    if (!r) return `<div class="empty">This rule is not on the box any more.</div>`;
+    if (s.mode === "schedule") {
+      return `<div class="picker">${this._scheduleEditor(s.sched)}
+        <button class="sheet-btn solo" data-rule-act="schedule">Save Schedule</button></div>`;
+    }
+    const info = `
+      <div class="kv"><span class="k">Applies to</span><span class="v">${esc(r.scope_label)}</span></div>
+      <div class="kv"><span class="k">Matches</span><span class="v">${esc(r.target_type)} · ${esc(r.target || "—")}</span></div>
+      <div class="kv"><span class="k">Active time</span><span class="v">${esc(r.schedule.label)}</span></div>
+      <div class="kv"><span class="k">Direction</span><span class="v">${esc(r.direction)}</span></div>
+      ${r.notes ? `<div class="kv"><span class="k">Notes</span><span class="v">${esc(r.notes)}</span></div>` : ""}`;
+    const pause = r.paused
+      ? `<button class="sheet-btn solo" data-rule-act="resume">Resume Rule</button>`
+      : `<div class="group-btns">
+          <button class="sheet-btn" data-rule-act="pause" data-min="60">Pause for 1 Hour</button>
+          <button class="sheet-btn" data-rule-act="pause" data-min="1440">Pause for 1 Day</button>
+          <button class="sheet-btn" data-rule-act="pause" data-min="0">Pause Until Resumed</button>
+        </div>`;
+    return `
+      ${info}
+      ${pause}
+      ${r.editable ? `<button class="sheet-btn solo" data-sheet-mode="schedule">Change Active Time</button>
+        <button class="sheet-btn solo" data-rule-act="flip">${r.action === "allow" ? "Change to Block" : "Change to Allow"}</button>` : ""}
+      <button class="sheet-btn solo red" data-rule-act="delete">Delete Rule</button>`;
+  }
+
+  _newRuleBody(s) {
+    const f = s.form;
+    const matches = { domain: "Domain", ip: "IP Address", network: "Network (CIDR)", country: "Country",
+      category: "Category", app: "App", internet: "Internet" };
+    const targets = this._box.targets.filter((t) => t.kind !== "box")
+      .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+    const placeholder = { domain: "example.com", ip: "203.0.113.7", network: "203.0.113.0/24", country: "US",
+      category: "games, social, av, porn ...", app: "youtube, tiktok ...", internet: "" }[f.match];
+    const valueField = f.match === "app"
+      ? `<select data-f="value">${Object.entries(this._box.apps).sort((a, b) => a[1].localeCompare(b[1]))
+          .map(([id, name]) => `<option value="${esc(id)}" ${f.value === id ? "selected" : ""}>${esc(name)}</option>`).join("")}</select>`
+      : f.match === "category"
+      ? `<select data-f="value">${this._state.catalog.tiles.filter((x) => x.rule_type === "category")
+          .map((x) => `<option value="${esc(x.key)}" ${f.value === x.key ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</select>`
+      : f.match === "internet" ? "" : `<input data-f="value" value="${esc(f.value)}" placeholder="${esc(placeholder)}">`;
+    return `
+      <div class="picker">
+        <label>Action</label>
+        <div class="segments" style="margin:0">
+          <button class="${f.action === "block" ? "on" : ""}" data-faction="block">Block</button>
+          <button class="${f.action === "allow" ? "on" : ""}" data-faction="allow">Allow</button>
+        </div>
+        <label>Matching</label>
+        <select data-fmatch="1">${Object.entries(matches).map(([k, v]) => `<option value="${k}" ${f.match === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        ${valueField}
+        <label>On</label>
+        <select data-f="scope">
+          <option value="" ${!f.scope ? "selected" : ""}>All Devices</option>
+          ${targets.map((t) => `<option value="${esc(t.key)}" ${f.scope === t.key ? "selected" : ""}>${esc(KIND_LABEL[t.kind])}: ${esc(t.name)}</option>`).join("")}
+        </select>
+        ${this._scheduleEditor(s.sched)}
+        ${s.sched.mode === "always" ? `<label for="f-min">Only for (minutes, optional)</label>
+          <input id="f-min" type="number" min="1" max="43200" data-f="minutes" value="${esc(f.minutes)}">` : ""}
+        <label>Notes</label>
+        <textarea data-f="notes">${esc(f.notes)}</textarea>
+        <button class="sheet-btn solo" data-rule-save="1">Save Rule</button>
+      </div>`;
+  }
+
+  _schedulePayload(sc) {
+    if (sc.mode === "always") return { mode: "always" };
+    if (sc.mode === "once") return { mode: "once", start_at: sc.start_at, end_at: sc.end_at };
+    return { mode: sc.mode, start: sc.start, end: sc.end, days: sc.days };
+  }
+
+  _ruleAction(act, minutes) {
+    const s = this._sheet;
+    const r = this._rule(s.ruleId);
+    if (!r) return;
+    const base = { type: `${DOMAIN}/controls/rule`, rule_id: r.id };
+    if (act === "schedule") {
+      if (s.sched.mode === "weekly" && !s.sched.days.length) return this._flash("Pick at least one day", true);
+      this._sheet = null;
+      return this._call({ ...base, action: "schedule", schedule: this._schedulePayload(s.sched) }, "Schedule saved");
+    }
+    this._sheet = null;
+    if (act === "pause") return this._call({ ...base, action: "pause", minutes: minutes || null }, minutes ? `Rule paused for ${mins(minutes)}` : "Rule paused");
+    if (act === "resume") return this._call({ ...base, action: "resume" }, "Rule resumed");
+    if (act === "delete") return this._call({ ...base, action: "delete" }, "Rule deleted");
+    if (act === "flip") {
+      const action = r.action === "allow" ? "block" : "allow";
+      return this._call({ ...base, action: "update", rule: { action } }, `Rule changed to ${action}`);
+    }
+  }
+
+  _saveNewRule() {
+    const s = this._sheet;
+    const f = s.form;
+    if (f.match === "app" && !f.value) f.value = Object.keys(this._box.apps)[0] || "";
+    if (f.match === "category" && !f.value) f.value = "games";
+    if (f.match !== "internet" && !String(f.value).trim()) return this._flash("Say what the rule matches", true);
+    if (f.match === "internet" && !f.scope) return this._flash("An Internet rule needs a device, group, user or network", true);
+    if (s.sched.mode === "weekly" && !s.sched.days.length) return this._flash("Pick at least one day", true);
+    let value = f.value;
+    if (f.match === "category") {
+      const tile = this._state.catalog.tiles.find((x) => x.key === f.value);
+      value = (tile && tile.rule_target) || f.value;
+    }
+    this._sheet = null;
+    this._call({
+      type: `${DOMAIN}/controls/rule`, action: "add",
+      rule: { action: f.action, match: f.match, value, scope: f.scope || null, notes: f.notes || null },
+      schedule: this._schedulePayload(s.sched),
+      minutes: s.sched.mode === "always" && Number(f.minutes) > 0 ? Number(f.minutes) : null,
+    }, "Rule added");
+  }
+
   _alarmsPage() {
     const alarms = this._box.alarms || [];
     return `<div class="card">${alarms.length ? alarms.map((a) => this._alarmRow(a)).join("") : `<div class="empty">No alarms.</div>`}</div>`;
@@ -991,6 +1263,14 @@ class LocalFirewallaPanel extends HTMLElement {
     let body;
     if (s.kind === "limit") {
       body = this._limitSheetBody(s);
+    } else if (s.kind === "rule") {
+      body = this._ruleSheetBody(s);
+    } else if (s.kind === "newrule") {
+      body = this._newRuleBody(s);
+    } else if (s.kind === "block" && s.mode === "schedule") {
+      if (!s.sched || s.sched.mode === "always") s.sched = this._newSchedule({ mode: "daily" });
+      body = `<div class="picker">${this._scheduleEditor(s.sched)}
+        <button class="sheet-btn solo" data-block-sched="1">Block on This Schedule</button></div>`;
     } else if (s.kind === "toggle") {
       const verb = s.toggle === "rules_active" ? "Pause rules" : "Turn on";
       body = s.mode === "custom" ? this._customPicker(false) : `
@@ -1012,6 +1292,7 @@ class LocalFirewallaPanel extends HTMLElement {
           <button class="sheet-btn" data-sheet-min="60">Block For 1 Hour Instead</button>
           <button class="sheet-btn" data-sheet-mode="custom">Block For…</button>
         </div>
+        <button class="sheet-btn solo" data-sheet-mode="schedule">Also Block on a Schedule…</button>
         ${s.st.ends_at ? `<button class="sheet-btn solo red" data-sheet-min="0">Always Block</button>` : ""}`;
     } else {
       body = `
@@ -1021,10 +1302,13 @@ class LocalFirewallaPanel extends HTMLElement {
           <button class="sheet-btn" data-sheet-mode="custom">Block For…</button>
         </div>
         <button class="sheet-btn solo" data-sheet-mode="until">Block Until…</button>
+        <button class="sheet-btn solo" data-sheet-mode="schedule">Block on a Schedule…</button>
         <button class="sheet-btn solo red" data-sheet-min="0">Always Block</button>`;
     }
     const sub = s.kind === "limit"
       ? this._limitSheetSub(s)
+      : s.kind === "rule" || s.kind === "newrule"
+      ? esc(s.sub || "")
       : s.kind === "toggle"
       ? esc(s.sub || "")
       : s.st?.blocked
@@ -1171,6 +1455,61 @@ class LocalFirewallaPanel extends HTMLElement {
     });
     root.querySelectorAll("[data-limit-act]").forEach((el) =>
       el.addEventListener("click", () => this._limitAction(el.dataset.limitAct, Number(el.dataset.min) || null)));
+    // rules
+    const rq = root.getElementById("rq");
+    if (rq) {
+      rq.addEventListener("input", () => {
+        this._ruleQuery = rq.value;
+        const pos = rq.selectionStart;
+        this._render();
+        const again = this.shadowRoot.getElementById("rq");
+        again.focus();
+        again.setSelectionRange(pos, pos);
+      });
+    }
+    root.querySelectorAll("[data-rule]").forEach((el) =>
+      el.addEventListener("click", () => this._openRuleSheet(el.dataset.rule)));
+    root.querySelectorAll("[data-rule-new]").forEach((el) =>
+      el.addEventListener("click", () => this._openNewRule(el.dataset.ruleNew)));
+    root.querySelectorAll("[data-rule-act]").forEach((el) =>
+      el.addEventListener("click", () => this._ruleAction(el.dataset.ruleAct, Number(el.dataset.min) || null)));
+    root.querySelector("[data-rule-save]")?.addEventListener("click", () => this._saveNewRule());
+    root.querySelectorAll("[data-f]").forEach((el) => {
+      const update = () => { this._sheet.form[el.dataset.f] = el.value; };
+      el.addEventListener("input", update);
+      el.addEventListener("change", update);
+    });
+    root.querySelectorAll("[data-faction]").forEach((el) =>
+      el.addEventListener("click", () => { this._sheet.form.action = el.dataset.faction; this._render(); }));
+    root.querySelector("[data-fmatch]")?.addEventListener("change", (ev) => {
+      Object.assign(this._sheet.form, { match: ev.target.value, value: "" });
+      this._render();
+    });
+    root.querySelectorAll("[data-smode]").forEach((el) =>
+      el.addEventListener("click", () => { this._sheet.sched.mode = el.dataset.smode; this._render(); }));
+    root.querySelectorAll("[data-day]").forEach((el) =>
+      el.addEventListener("click", () => {
+        const days = this._sheet.sched.days;
+        const d = el.dataset.day;
+        this._sheet.sched.days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
+        this._render();
+      }));
+    root.querySelectorAll("[data-sf]").forEach((el) =>
+      el.addEventListener("change", () => { this._sheet.sched[el.dataset.sf] = el.value; }));
+    root.querySelectorAll("[data-sts]").forEach((el) =>
+      el.addEventListener("change", () => {
+        const ts = el.value ? new Date(el.value).getTime() / 1000 : 0;
+        if (ts) this._sheet.sched[el.dataset.sts] = ts;
+      }));
+    root.querySelector("[data-block-sched]")?.addEventListener("click", () => {
+      const s = this._sheet;
+      if (s.sched.mode === "weekly" && !s.sched.days.length) return this._flash("Pick at least one day", true);
+      this._sheet = null;
+      this._call(
+        { type: `${DOMAIN}/controls/block`, target: s.targetKey, block: s.block, schedule: this._schedulePayload(s.sched) },
+        `${s.title} blocked on a schedule`,
+      );
+    });
     root.querySelector("[data-sheet-unblock]")?.addEventListener("click", () => {
       const s = this._sheet;
       this._sheet = null;

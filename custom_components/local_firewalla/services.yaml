@@ -2188,6 +2188,47 @@ block:
         boolean:
       name: Always block
       description: Block until turned off.
+    schedule:
+      required: false
+      selector:
+        select:
+          options: [always, daily, weekly, once]
+      name: Schedule
+      description: "Active time, like the app: always, daily (every day), weekly (on the days below) or once (between start at and end at)."
+    start:
+      required: false
+      example: "21:00"
+      selector:
+        time:
+      name: Start time
+      description: "Daily or weekly: when the rule turns on, in the box's time zone."
+    end:
+      required: false
+      example: "07:00"
+      selector:
+        time:
+      name: End time
+      description: "Daily or weekly: when it turns off. An end before the start runs past midnight."
+    days:
+      required: false
+      selector:
+        select:
+          multiple: true
+          options: [sun, mon, tue, wed, thu, fri, sat]
+      name: Days
+      description: "Weekly: the days it runs."
+    start_at:
+      required: false
+      selector:
+        datetime:
+      name: Start at
+      description: "Once: when it starts."
+    end_at:
+      required: false
+      selector:
+        datetime:
+      name: End at
+      description: "Once: when it ends; the rule then removes itself."
     entry_id:
       required: false
       selector:
@@ -2347,3 +2388,170 @@ add_extra_time:
         text:
       name: Config entry ID (Optional)
       description: Only needed with more than one Firewalla box.
+
+add_rule:
+  name: Add rule (app-style)
+  description: "Create a rule like the app's New Rule form: allow or block a domain, IP, network, country, category, app or the internet, on a device, group, user, network or every device, always, for a while or on a schedule. Returns the new rule id."
+  fields:
+    action:
+      required: true
+      example: block
+      selector:
+        select:
+          options: [block, allow]
+      name: Action
+      description: Allow or block.
+    match:
+      required: true
+      example: domain
+      selector:
+        select:
+          options: [domain, ip, network, country, category, app, internet]
+      name: Match
+      description: What the rule matches.
+    value:
+      required: false
+      example: "tiktok.com"
+      selector:
+        text:
+      name: Value
+      description: The domain, IP or network (CIDR), two-letter country code, category (games, social, av, porn ...) or app id. Leave empty for internet.
+    target:
+      required: false
+      example: "IOT"
+      selector:
+        text:
+      name: Applies to
+      description: A device MAC or IP, a group, user or network name, `group:5` style id. Leave empty for all devices.
+    direction:
+      required: false
+      selector:
+        select:
+          options: [bidirection, outbound, inbound]
+      name: Direction
+      description: bidirection (default; outbound for domains and apps), outbound or inbound.
+    minutes:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 43200
+          unit_of_measurement: min
+      name: For (minutes)
+      description: Only for this many minutes, then the rule removes itself. Not with a schedule.
+    notes:
+      required: false
+      selector:
+        text:
+      name: Notes
+      description: Shown with the rule in the app.
+    schedule:
+      required: false
+      selector:
+        select:
+          options: [always, daily, weekly, once]
+      name: Schedule
+      description: "Active time, like the app: always, daily (every day), weekly (on the days below) or once (between start at and end at)."
+    start:
+      required: false
+      example: "21:00"
+      selector:
+        time:
+      name: Start time
+      description: "Daily or weekly: when the rule turns on, in the box's time zone."
+    end:
+      required: false
+      example: "07:00"
+      selector:
+        time:
+      name: End time
+      description: "Daily or weekly: when it turns off. An end before the start runs past midnight."
+    days:
+      required: false
+      selector:
+        select:
+          multiple: true
+          options: [sun, mon, tue, wed, thu, fri, sat]
+      name: Days
+      description: "Weekly: the days it runs."
+    start_at:
+      required: false
+      selector:
+        datetime:
+      name: Start at
+      description: "Once: when it starts."
+    end_at:
+      required: false
+      selector:
+        datetime:
+      name: End at
+      description: "Once: when it ends; the rule then removes itself."
+    entry_id:
+      required: false
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Only needed with more than one Firewalla box.
+
+set_rule_schedule:
+  name: Set rule schedule
+  description: Change when a rule is active. Leave the schedule out, or pick always, to make it always active.
+  fields:
+    rule_id:
+      required: true
+      example: "123"
+      selector:
+        text:
+      name: Rule ID
+      description: The rule's id, from list rules or the rule switch's attributes.
+    schedule:
+      required: false
+      selector:
+        select:
+          options: [always, daily, weekly, once]
+      name: Schedule
+      description: "Active time, like the app: always, daily (every day), weekly (on the days below) or once (between start at and end at)."
+    start:
+      required: false
+      example: "21:00"
+      selector:
+        time:
+      name: Start time
+      description: "Daily or weekly: when the rule turns on, in the box's time zone."
+    end:
+      required: false
+      example: "07:00"
+      selector:
+        time:
+      name: End time
+      description: "Daily or weekly: when it turns off. An end before the start runs past midnight."
+    days:
+      required: false
+      selector:
+        select:
+          multiple: true
+          options: [sun, mon, tue, wed, thu, fri, sat]
+      name: Days
+      description: "Weekly: the days it runs."
+    start_at:
+      required: false
+      selector:
+        datetime:
+      name: Start at
+      description: "Once: when it starts."
+    end_at:
+      required: false
+      selector:
+        datetime:
+      name: End at
+      description: "Once: when it ends; the rule then removes itself."
+    entry_id:
+      required: false
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Only needed with more than one Firewalla box.
+
+list_rules:
+  name: List rules
+  description: "Return every rule like the app's Rules page: action, what it matches, who it applies to, schedule, paused, hits."
