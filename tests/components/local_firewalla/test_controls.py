@@ -692,7 +692,9 @@ async def test_time_limit_entities(hass: HomeAssistant) -> None:
         number = hass.states.get(ids["internet_quota"])
         assert float(number.state) == 120
         assert number.attributes["used_minutes"] == 45
-        assert hass.states.get(ids["internet_used"]).state == "45"
+        used = hass.states.get(ids["internet_used"])
+        assert used.state == "00:45:00"
+        assert used.attributes["minutes_used"] == 45
         assert hass.states.get(ids["internet_active"]).state == "on"
 
         await hass.services.async_call(
@@ -2271,3 +2273,13 @@ async def test_quarantine_and_data_plan() -> None:
     }
     with pytest.raises(FirewallaControlError):
         await manager.async_set_data_plan(reset_day=40)
+
+
+def test_time_used_is_shown_as_hours_minutes_seconds() -> None:
+    from custom_components.local_firewalla.controls.entities import _hms
+
+    assert _hms(63) == "01:03:00"
+    assert _hms(0) == "00:00:00"
+    assert _hms(None) == "00:00:00"
+    assert _hms(1.5) == "00:01:30"
+    assert _hms(1500) == "25:00:00"

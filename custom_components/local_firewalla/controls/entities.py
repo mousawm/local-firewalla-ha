@@ -25,7 +25,6 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.sensor import (
-    SensorDeviceClass,
     SensorEntity,
     SensorStateClass,
 )
@@ -614,11 +613,11 @@ class FirewallaTimeLimitNumber(FirewallaTimeLimitEntity, NumberEntity):
 
 
 class FirewallaTimeUsedSensor(FirewallaTimeLimitEntity, SensorEntity):
-    """Minutes used today against the limit."""
+    """Time used today against the limit, shown as HH:MM:SS.
 
-    _attr_device_class = SensorDeviceClass.DURATION
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
-    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    The state is text so the dashboard shows `01:03:00` rather than `63m`;
+    `minutes_used` keeps the number for automations and templates.
+    """
 
     def __init__(
         self, entry: FirewallaConfigEntry, target: ControlTarget, limit_key: str
@@ -630,15 +629,24 @@ class FirewallaTimeUsedSensor(FirewallaTimeLimitEntity, SensorEntity):
         self._attr_icon = "mdi:timer-sand"
 
     @property
-    def native_value(self) -> int | None:
-        """Return the minutes used today; unknown while no limit is set."""
+    def native_value(self) -> str | None:
+        """Return the time used today; unknown while no limit is set."""
         limit = self._limit()
-        return None if limit is None else limit.used
+        return None if limit is None else _hms(limit.used)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return the limit and what is left."""
-        return self._limit_attributes()
+        """Return the minutes used, the limit and what is left."""
+        limit = self._limit()
+        used = {"minutes_used": limit.used} if limit is not None else {}
+        return {**used, **self._limit_attributes()}
+
+
+def _hms(minutes: float | None) -> str:
+    """Format minutes as HH:MM:SS, e.g. 63 -> 01:03:00."""
+    total = max(0, round((minutes or 0) * 60))
+    hours, rest = divmod(total, 3600)
+    return f"{hours:02d}:{rest // 60:02d}:{rest % 60:02d}"
 
 
 class FirewallaTimeLimitSwitch(FirewallaTimeLimitEntity, SwitchEntity):
