@@ -1316,6 +1316,9 @@ async def test_setup_multiple_entries_registers_domain_services_once(
             (DOMAIN, "list_rules"),
             (DOMAIN, "update_rule"),
             (DOMAIN, "set_adblock_mode"),
+            (DOMAIN, "set_vpn_client"),
+            (DOMAIN, "set_target_vpn"),
+            (DOMAIN, "list_vpn"),
         ]
     )
     assert set(hass.services.async_services()[DOMAIN]) == {
@@ -1330,6 +1333,9 @@ async def test_setup_multiple_entries_registers_domain_services_once(
         "list_rules",
         "update_rule",
         "set_adblock_mode",
+        "set_vpn_client",
+        "set_target_vpn",
+        "list_vpn",
         SERVICE_ARCHIVE_ALARMS,
         SERVICE_DELETE_ALARMS,
         SERVICE_GET_FLOW_REPORT,

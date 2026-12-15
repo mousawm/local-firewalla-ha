@@ -48,7 +48,7 @@ RULE_TARGET_TYPES: dict[str, str] = {
 RULE_ACTIONS = ("block", "allow", "disturb")
 # Disturb slows traffic down instead of blocking it. The app's "Annoying" and
 # "Super Annoying" are these levels; the box looks the limits up in its cloud
-# config. "custom" sends `disturbMethod` (kbps, % packets dropped, ms added).
+# config. "custom" sends `disturbMethod` (Mbps, % packets dropped, ms added).
 DISTURB_LEVELS: dict[str, str] = {
     "moderate": "Annoying",
     "high": "Super Annoying",
@@ -58,6 +58,22 @@ DISTURB_TARGET_PREFIX = "TLX-dt-"
 # Disturb works on apps, domains, IPs and the Internet in the app.
 DISTURB_MATCHES = ("app", "domain", "ip", "network", "internet")
 RULE_DIRECTIONS = ("bidirection", "outbound", "inbound")
+
+# Smart Queue rules (`action: qos`): the box gives the traffic its own queue
+# with a priority (2 high, 4 medium, 6 low) and an optional speed cap in Mbps
+# (`rateLimit`; the box reads anything above 10240 as no cap), per direction.
+QOS_PRIORITIES: dict[str, int] = {"high": 2, "medium": 4, "low": 6}
+QOS_DIRECTIONS = ("download", "upload")
+QOS_MAX_MBPS = 10240
+# Routes (`action: route`) send traffic out a WAN or a VPN client. `wanUUID` is
+# the WAN's uuid or "VC:<VPN profile id>". A strict ("hard") route blocks the
+# traffic while that exit is down; "soft" falls back to the normal route.
+VPN_WAN_PREFIX = "VC:"
+# What Smart Queue and Routes can match. App rules need the box's own app
+# lists for these actions, which the app has not been seen writing.
+QOS_MATCHES = ("domain", "ip", "network", "category", "internet")
+ROUTE_MATCHES = ("domain", "ip", "network", "category", "internet")
+ALL_ACTIONS = (*RULE_ACTIONS, "qos", "route")
 
 _TIME = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 _DOMAIN = re.compile(
@@ -254,6 +270,8 @@ class RuleEntry:
     name: str = ""
     disturb_level: str | None = None
     disturb_method: dict[str, Any] | None = None
+    qos: dict[str, Any] | None = None
+    route: dict[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return the rule for the panel and services."""
@@ -276,6 +294,8 @@ class RuleEntry:
             "name": self.name,
             "disturb_level": self.disturb_level,
             "disturb_method": self.disturb_method,
+            "qos": self.qos,
+            "route": self.route,
         }
 
 
@@ -312,10 +332,33 @@ def _scope_index(snapshot: ControlSnapshot) -> dict[str, tuple[str, str]]:
     return index
 
 
+def read_qos(rule: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a Smart Queue rule's settings in the app's terms."""
+    number = _as_float(rule.get("priority")) or QOS_PRIORITIES["medium"]
+    priority = min(QOS_PRIORITIES, key=lambda k: abs(QOS_PRIORITIES[k] - number))
+    rate = _as_float(rule.get("rateLimit"))
+    return {
+        "direction": str(rule.get("trafficDirection") or "download"),
+        "priority": priority,
+        "rate_limit": int(rate) if rate and 0 < rate <= QOS_MAX_MBPS else None,
+    }
+
+
+def read_route(rule: Mapping[str, Any], exits: Mapping[str, str]) -> dict[str, Any]:
+    """Return a route's exit (WAN or VPN) and whether it is strict."""
+    via = str(rule.get("wanUUID") or "")
+    return {
+        "via": via,
+        "via_label": exits.get(via, via.removeprefix(VPN_WAN_PREFIX) or "Unknown"),
+        "strict": str(rule.get("routeType") or "hard") == "hard",
+    }
+
+
 def build_rule_entries(
     payload: Mapping[str, Any] | None,
     snapshot: ControlSnapshot,
     now: float | None = None,
+    exits: Mapping[str, str] | None = None,
 ) -> list[RuleEntry]:
     """Return every user-visible rule, newest first."""
     if not payload:
@@ -380,7 +423,7 @@ def build_rule_entries(
                 notes=str(rule.get("notes") or ""),
                 hits=int(hits or 0),
                 last_hit=last_hit,
-                editable=action in RULE_ACTIONS
+                editable=action in ALL_ACTIONS
                 and target_type in RULE_TARGET_TYPES
                 and not rule.get("appTimeUsage"),
                 name=str(rule.get("_name") or ""),
@@ -392,6 +435,8 @@ def build_rule_entries(
                 disturb_method=dict(method)
                 if isinstance(method, Mapping) and method
                 else None,
+                qos=read_qos(rule) if action == "qos" else None,
+                route=read_route(rule, exits or {}) if action == "route" else None,
             )
         )
     entries.sort(
@@ -419,12 +464,18 @@ def build_rule_payload(
     name: str | None = None,
     disturb_level: str | None = None,
     disturb_method: Mapping[str, Any] | None = None,
+    qos: Mapping[str, Any] | None = None,
+    route: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return the rule the app's New Rule form would create."""
-    if action not in RULE_ACTIONS:
-        raise RuleError(f"Action must be one of {', '.join(RULE_ACTIONS)}")
+    if action not in ALL_ACTIONS:
+        raise RuleError(f"Action must be one of {', '.join(ALL_ACTIONS)}")
     if action == "disturb" and target_type not in DISTURB_MATCHES:
         raise RuleError(f"Disturb works on {', '.join(DISTURB_MATCHES)}")
+    if action == "qos" and target_type not in QOS_MATCHES:
+        raise RuleError(f"Smart Queue works on {', '.join(QOS_MATCHES)}")
+    if action == "route" and target_type not in ROUTE_MATCHES:
+        raise RuleError(f"Routes work on {', '.join(ROUTE_MATCHES)}")
     if target_type not in RULE_TARGET_TYPES:
         raise RuleError(
             f"Match must be one of {', '.join(RULE_TARGET_TYPES)}, not {target_type}"
@@ -474,6 +525,12 @@ def build_rule_payload(
         payload["app_name"] = value
     if action == "disturb":
         payload.update(disturb_fields(disturb_level, disturb_method))
+    elif action == "qos":
+        payload.update(qos_fields(qos))
+        payload["direction"] = direction or "bidirection"
+    elif action == "route":
+        payload.update(route_fields(route))
+        payload["direction"] = direction or "outbound"
     if target_type == "domain":
         payload["dnsmasq_only"] = False
 
@@ -502,6 +559,46 @@ def build_rule_payload(
     return payload
 
 
+def qos_fields(qos: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Return the Smart Queue fields of a qos rule."""
+    qos = qos or {}
+    direction = str(qos.get("direction") or "download")
+    if direction not in QOS_DIRECTIONS:
+        raise RuleError(f"Direction must be one of {', '.join(QOS_DIRECTIONS)}")
+    priority = str(qos.get("priority") or "medium")
+    if priority not in QOS_PRIORITIES:
+        raise RuleError(f"Priority must be one of {', '.join(QOS_PRIORITIES)}")
+    fields: dict[str, Any] = {
+        "trafficDirection": direction,
+        "priority": QOS_PRIORITIES[priority],
+    }
+    rate = qos.get("rate_limit")
+    if rate not in (None, "", 0):
+        try:
+            mbps = int(rate)
+        except (TypeError, ValueError) as err:
+            raise RuleError("The speed limit is a whole number of Mbps") from err
+        if not 1 <= mbps <= QOS_MAX_MBPS:
+            raise RuleError(f"The speed limit is 1-{QOS_MAX_MBPS} Mbps")
+        fields["rateLimit"] = mbps
+    elif "rate_limit" in qos:
+        fields["rateLimit"] = ""
+    return fields
+
+
+def route_fields(route: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Return the fields of a route rule."""
+    route = route or {}
+    via = str(route.get("via") or "").strip()
+    if not via:
+        raise RuleError("Pick the WAN or VPN the traffic goes out")
+    strict = route.get("strict")
+    return {
+        "wanUUID": via,
+        "routeType": "soft" if strict is False else "hard",
+    }
+
+
 def disturb_fields(
     level: str | None, method: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -518,6 +615,8 @@ def disturb_fields(
         latency = int(method.get("increaseLatency", 0))
     except (TypeError, ValueError) as err:
         raise RuleError("Custom Disturb needs whole numbers") from err
+    if rate > QOS_MAX_MBPS:
+        raise RuleError(f"The speed limit is at most {QOS_MAX_MBPS} Mbps")
     if not 0 <= drop <= 100 or rate < 0 or latency < 0:
         raise RuleError("Packet loss is 0-100 %; speed and delay cannot be negative")
     if not (rate or drop or latency):

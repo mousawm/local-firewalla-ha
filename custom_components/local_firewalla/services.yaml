@@ -2398,9 +2398,9 @@ add_rule:
       example: block
       selector:
         select:
-          options: [block, allow, disturb]
+          options: [block, allow, disturb, qos, route]
       name: Action
-      description: Allow, block or disturb (slow down).
+      description: Allow, block, disturb (slow down), qos (Smart Queue) or route (send through a WAN or VPN).
     match:
       required: true
       example: domain
@@ -2504,10 +2504,10 @@ add_rule:
       selector:
         number:
           min: 0
-          max: 1000000
-          unit_of_measurement: kbps
-      name: Speed limit (kbps)
-      description: "Custom Disturb: limit the speed to this many kbps."
+          max: 10240
+          unit_of_measurement: Mbps
+      name: Speed limit (Mbps)
+      description: Custom Disturb or Smart Queue speed cap in Mbps.
     packet_loss:
       required: false
       selector:
@@ -2526,6 +2526,32 @@ add_rule:
           unit_of_measurement: ms
       name: Added delay (ms)
       description: "Custom Disturb: add this much latency."
+    priority:
+      required: false
+      selector:
+        select:
+          options: [high, medium, low]
+      name: Priority
+      description: "Smart Queue priority: high, medium or low."
+    traffic_direction:
+      required: false
+      selector:
+        select:
+          options: [download, upload]
+      name: Traffic direction
+      description: "Smart Queue: download or upload."
+    via:
+      required: false
+      selector:
+        text:
+      name: Send through
+      description: "Route: the WAN or VPN client name (or id) the traffic goes out."
+    strict:
+      required: false
+      selector:
+        boolean:
+      name: Strict
+      description: "Route: block the traffic while that WAN or VPN is down (on by default)."
     entry_id:
       required: false
       selector:
@@ -2637,10 +2663,10 @@ update_rule:
       selector:
         number:
           min: 0
-          max: 1000000
-          unit_of_measurement: kbps
-      name: Speed limit (kbps)
-      description: "Custom Disturb: limit the speed to this many kbps."
+          max: 10240
+          unit_of_measurement: Mbps
+      name: Speed limit (Mbps)
+      description: Custom Disturb or Smart Queue speed cap in Mbps.
     packet_loss:
       required: false
       selector:
@@ -2659,6 +2685,32 @@ update_rule:
           unit_of_measurement: ms
       name: Added delay (ms)
       description: "Custom Disturb: add this much latency."
+    priority:
+      required: false
+      selector:
+        select:
+          options: [high, medium, low]
+      name: Priority
+      description: "Smart Queue priority: high, medium or low."
+    traffic_direction:
+      required: false
+      selector:
+        select:
+          options: [download, upload]
+      name: Traffic direction
+      description: "Smart Queue: download or upload."
+    via:
+      required: false
+      selector:
+        text:
+      name: Send through
+      description: "Route: the WAN or VPN client name (or id) the traffic goes out."
+    strict:
+      required: false
+      selector:
+        boolean:
+      name: Strict
+      description: "Route: block the traffic while that WAN or VPN is down (on by default)."
     entry_id:
       required: false
       selector:
@@ -2683,3 +2735,53 @@ set_adblock_mode:
         text:
       name: Config entry ID (Optional)
       description: Only needed with more than one Firewalla box.
+
+set_vpn_client:
+  name: Connect VPN client
+  description: Turn one of the box's VPN client profiles on or off, like its switch on the app's VPN Client page.
+  fields:
+    vpn:
+      required: true
+      selector:
+        text:
+      name: VPN client
+      description: The profile's name or id (see list VPN).
+    connected:
+      required: true
+      selector:
+        boolean:
+      name: Connected
+      description: On to connect, off to disconnect.
+    entry_id:
+      required: false
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Only needed with more than one Firewalla box.
+
+set_target_vpn:
+  name: Use VPN client
+  description: Send a device, group, user or network through a VPN client. Leave the VPN empty to stop.
+  fields:
+    target:
+      required: true
+      selector:
+        text:
+      name: Target
+      description: A device MAC or IP, a group, user or network name, or a `group:5` style id.
+    vpn:
+      required: false
+      selector:
+        text:
+      name: VPN client
+      description: The profile's name or id; empty turns it off.
+    entry_id:
+      required: false
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Only needed with more than one Firewalla box.
+
+list_vpn:
+  name: List VPN
+  description: List the box's VPN client profiles and the WANs and VPNs a route can use.

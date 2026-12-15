@@ -392,6 +392,9 @@ Services added after 1.0.0:
 - `local_firewalla.list_rules`
 - `local_firewalla.update_rule`
 - `local_firewalla.set_adblock_mode`
+- `local_firewalla.set_vpn_client`
+- `local_firewalla.set_target_vpn`
+- `local_firewalla.list_vpn`
 
 ## Installation
 

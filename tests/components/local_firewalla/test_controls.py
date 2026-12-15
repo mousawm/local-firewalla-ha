@@ -1503,3 +1503,352 @@ async def test_adblock_mode_needs_the_app_first() -> None:
     assert manager.adblock_mode is None
     with pytest.raises(FirewallaControlError):
         await manager.async_set_adblock_mode("strict")
+
+
+# --- Smart Queue, Routes and VPN --------------------------------------------------
+
+WAN_UUID = "wan-0001"
+
+
+def _network_payload() -> dict[str, Any]:
+    payload = _rules_payload()
+    payload["policy"]["qos"] = {"state": True, "qdisc": "fq_codel"}
+    payload["policy"]["vpn"] = {"state": False, "externalPort": "1194"}
+    payload["policy"]["vpnClient"] = {
+        "multiClients": [
+            {"type": "wireguard", "state": True, "wireguard": {"profileId": "wg1"}}
+        ]
+    }
+    payload["hosts"][0]["policy"]["qos"] = False
+    payload["hosts"][0]["policy"]["vpnClient"] = {"state": True, "profileId": "wg1"}
+    payload["wgvpnClientProfiles"] = [
+        {
+            "profileId": "wg1",
+            "settings": {"displayName": "Office"},
+            "status": True,
+            "internet": True,
+        }
+    ]
+    payload["ovpnClientProfiles"] = [
+        {"profileId": "ov2", "type": "openvpn", "settings": {}, "status": False}
+    ]
+    payload["policyRules"] += [
+        {
+            "pid": "60",
+            "action": "qos",
+            "type": "category",
+            "target": "games",
+            "trafficDirection": "download",
+            "priority": "2",
+            "scope": [TV],
+        },
+        {
+            "pid": "61",
+            "action": "route",
+            "type": "mac",
+            "target": TV,
+            "wanUUID": "VC:wg1",
+            "routeType": "soft",
+        },
+    ]
+    return payload
+
+
+def _network_manager() -> tuple[FirewallaControlManager, _FakeClient]:
+    client = _FakeClient()
+    manager = FirewallaControlManager(
+        _FakeCoordinator(_network_payload()),
+        client,
+        wans=lambda: [(WAN_UUID, "Fiber")],
+    )
+    return manager, client
+
+
+def test_smart_queue_and_routes_in_the_rules_list() -> None:
+    manager, _ = _network_manager()
+    rules = {r.rule_id: r for r in manager.rules}
+    games = rules["60"]
+    assert (games.action, games.target_type, games.scope_label) == (
+        "qos",
+        "category",
+        "Living room TV",
+    )
+    assert games.qos == {
+        "direction": "download",
+        "priority": "high",
+        "rate_limit": None,
+    }
+    assert games.editable
+    route = rules["61"]
+    assert route.route == {"via": "VC:wg1", "via_label": "Office", "strict": False}
+    assert route.target_type == "internet"
+    assert rules["40"].qos is None and rules["40"].route is None
+
+
+def test_smart_queue_and_route_payloads() -> None:
+    base = {
+        "scope_kind": TargetKind.DEVICE,
+        "scope_mac": TV,
+        "scope_tags": [],
+    }
+    rule = build_rule_payload(
+        action="qos",
+        target_type="category",
+        value="av",
+        qos={"direction": "upload", "priority": "low", "rate_limit": 20},
+        **base,
+    )
+    assert (rule["trafficDirection"], rule["priority"], rule["rateLimit"]) == (
+        "upload",
+        6,
+        20,
+    )
+    assert rule["scope"] == [TV]
+    rule = build_rule_payload(
+        action="route",
+        target_type="internet",
+        value="",
+        route={"via": WAN_UUID},
+        **base,
+    )
+    assert (rule["type"], rule["target"], rule["wanUUID"], rule["routeType"]) == (
+        "mac",
+        TV,
+        WAN_UUID,
+        "hard",
+    )
+    assert rule["direction"] == "outbound"
+    for bad in (
+        {"action": "qos", "target_type": "app", "value": "youtube"},
+        {"action": "qos", "qos": {"priority": "urgent"}},
+        {"action": "qos", "qos": {"rate_limit": 20000}},
+        {"action": "route", "route": {}},
+    ):
+        with pytest.raises(RuleError):
+            build_rule_payload(
+                **({"target_type": "domain", "value": "x.example"} | base | bad)
+            )
+
+
+def test_vpn_clients_and_switches() -> None:
+    manager, _ = _network_manager()
+    clients = {c.profile_id: c for c in manager.vpn_clients}
+    office = clients["wg1"]
+    assert (office.name, office.vpn_type, office.enabled, office.connected) == (
+        "Office",
+        "wireguard",
+        True,
+        True,
+    )
+    assert (clients["ov2"].name, clients["ov2"].enabled) == ("ov2", False)
+    assert [e["name"] for e in manager.exits] == ["Fiber", "Office", "ov2"]
+
+    box = manager.snapshot.find(TargetKind.BOX, "box")
+    tv = manager.snapshot.find(TargetKind.DEVICE, TV)
+    assert box.toggles["smart_queue"] is True and box.toggles["vpn_server"] is False
+    assert tv.toggles["smart_queue_device"] is False
+    phone = manager.snapshot.find(TargetKind.DEVICE, PHONE)
+    assert phone.toggles["smart_queue_device"] is True  # on when unset
+    assert manager.target_vpn(tv.unique_key) == "wg1"
+
+
+async def test_vpn_and_route_actions() -> None:
+    manager, client = _network_manager()
+
+    await manager.async_set_vpn_client("ov2", True)
+    assert client.policies[-1] == (
+        "0.0.0.0",
+        {
+            "vpnClient": {
+                "multiClients": [
+                    {
+                        "type": "wireguard",
+                        "state": True,
+                        "wireguard": {"profileId": "wg1"},
+                    },
+                    {"type": "openvpn", "state": True, "openvpn": {"profileId": "ov2"}},
+                ]
+            }
+        },
+    )
+    await manager.async_set_vpn_client("office", False)
+    assert client.policies[-1][1]["vpnClient"]["multiClients"][0]["state"] is False
+    with pytest.raises(FirewallaControlError):
+        await manager.async_set_vpn_client("nope", True)
+
+    phone = _key(manager, TargetKind.DEVICE, PHONE)
+    await manager.async_set_target_vpn(phone, "Office")
+    assert client.policies[-1] == (
+        PHONE,
+        {"vpnClient": {"state": True, "profileId": "wg1"}},
+    )
+    tv = _key(manager, TargetKind.DEVICE, TV)
+    await manager.async_set_target_vpn(tv, None)
+    assert client.policies[-1] == (
+        TV,
+        {"vpnClient": {"state": False, "profileId": "wg1"}},
+    )
+    with pytest.raises(FirewallaControlError):
+        await manager.async_set_target_vpn(_key(manager, TargetKind.BOX, "box"), "wg1")
+
+    await manager.async_add_rule(
+        action="route",
+        match="domain",
+        value="netflix.com",
+        scope=tv,
+        route={"via": "fiber", "strict": False},
+    )
+    created = client.created[-1]
+    assert (created["wanUUID"], created["routeType"], created["scope"]) == (
+        WAN_UUID,
+        "soft",
+        [TV],
+    )
+    with pytest.raises(FirewallaControlError):
+        await manager.async_add_rule(
+            action="route", match="domain", value="x.example", route={"via": "moon"}
+        )
+
+    await manager.async_update_rule("60", qos={"rate_limit": 50})
+    update = client.updated[-1]
+    assert (update["rateLimit"], update["priority"], update["trafficDirection"]) == (
+        50,
+        2,
+        "download",
+    )
+    await manager.async_update_rule("61", route={"via": "Fiber"})
+    assert client.updated[-1]["wanUUID"] == WAN_UUID
+    assert client.updated[-1]["routeType"] == "soft"
+    with pytest.raises(FirewallaControlError):
+        await manager.async_update_rule("60", action="block")
+    with pytest.raises(FirewallaControlError):
+        await manager.async_update_rule("40", qos={"priority": "low"})
+
+
+async def test_network_services_and_entities(hass: HomeAssistant) -> None:
+    """Smart Queue / route services, VPN services and the VPN entities."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="license-123",
+        title="Firewalla (192.168.200.1)",
+        data={
+            CONF_LICENSE: "license-123",
+            CONF_HOST: "192.168.200.1",
+            CONF_GID: "gid-123",
+            CONF_EID: "eid-123",
+            CONF_AID: "aid-123",
+            CONF_SYMMETRIC_KEY: "symmetric-key",
+        },
+        options={
+            "control_box": True,
+            "control_devices": [TV],
+            "control_tiles": [],
+            "control_toggles": ["smart_queue", "vpn_server"],
+        },
+    )
+    entry.add_to_hass(hass)
+    client = "custom_components.local_firewalla.api.client.FirewallaApiClient"
+    with (
+        patch(
+            f"{client}.async_get_runtime_init_payload",
+            return_value=_network_payload(),
+        ),
+        patch(f"{client}.build_runtime_snapshot", return_value=_snapshot()),
+        patch(
+            f"{client}.async_create_rule_raw", new=AsyncMock(return_value="78")
+        ) as create,
+        patch(f"{client}.async_update_rule_raw", new=AsyncMock()) as update,
+        patch(
+            f"{client}.async_set_target_policy", new=AsyncMock(return_value={})
+        ) as set_policy,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        await hass.services.async_call(
+            DOMAIN,
+            "add_rule",
+            {
+                "action": "qos",
+                "match": "category",
+                "value": "games",
+                "priority": "high",
+                "traffic_direction": "download",
+                "rate_limit": 50,
+            },
+            blocking=True,
+            return_response=True,
+        )
+        rule = create.await_args.args[0]
+        assert (rule["action"], rule["priority"], rule["rateLimit"]) == ("qos", 2, 50)
+        assert "disturbMethod" not in rule
+
+        await hass.services.async_call(
+            DOMAIN,
+            "update_rule",
+            {"rule_id": "61", "via": "Office", "strict": True},
+            blocking=True,
+        )
+        change = update.await_args.args[0]
+        assert (change["wanUUID"], change["routeType"]) == ("VC:wg1", "hard")
+
+        await hass.services.async_call(
+            DOMAIN,
+            "update_rule",
+            {"rule_id": "60", "rate_limit": 30},
+            blocking=True,
+        )
+        change = update.await_args.args[0]
+        assert change["rateLimit"] == 30 and "disturbMethod" not in change
+
+        vpn = await hass.services.async_call(
+            DOMAIN, "list_vpn", {}, blocking=True, return_response=True
+        )
+        box = vpn["boxes"][0]
+        assert [c["name"] for c in box["vpn_clients"]] == ["Office", "ov2"]
+
+        await hass.services.async_call(
+            DOMAIN,
+            "set_target_vpn",
+            {"target": PHONE, "vpn": "Office"},
+            blocking=True,
+        )
+        assert set_policy.await_args.args == (
+            PHONE,
+            {"vpnClient": {"state": True, "profileId": "wg1"}},
+        )
+
+        registry = er.async_get(hass)
+        ids = {
+            e.unique_id: e.entity_id
+            for e in er.async_entries_for_config_entry(registry, entry.entry_id)
+        }
+        switch_id = ids["license-123_control_box_box_vpn_client_wg1"]
+        assert hass.states.get(switch_id).state == "on"
+        assert hass.states.get(switch_id).attributes["connected"] is True
+        tv_key = f"license-123_control_device_{TV.lower().replace(':', '')}_vpn_client"
+        select_id = ids[tv_key]
+        assert hass.states.get(select_id).state == "Office"
+        assert hass.states.get(select_id).attributes["options"] == [
+            "Off",
+            "Office",
+            "ov2",
+        ]
+
+        await hass.services.async_call(
+            "select",
+            "select_option",
+            {"entity_id": select_id, "option": "Off"},
+            blocking=True,
+        )
+        assert set_policy.await_args.args == (
+            TV,
+            {"vpnClient": {"state": False, "profileId": "wg1"}},
+        )
+        await hass.services.async_call(
+            "switch", "turn_off", {"entity_id": switch_id}, blocking=True
+        )
+        sent = set_policy.await_args.args
+        assert sent[0] == "0.0.0.0"
+        assert sent[1]["vpnClient"]["multiClients"][0]["state"] is False
+        assert ids["license-123_control_box_box_toggle_smart_queue"]

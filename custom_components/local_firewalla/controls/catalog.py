@@ -305,6 +305,34 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         (TargetKind.BOX,),
         feature="region_blocking_tld",
     ),
+    # Smart Queue: the box's main switch is `qos: {state, qdisc, ...}`; each
+    # device can opt out with `qos: false` (on when unset).
+    PolicyToggle(
+        "smart_queue",
+        "Smart Queue",
+        "mdi:speedometer",
+        "qos",
+        PolicyShape.STATE,
+        (TargetKind.BOX,),
+    ),
+    PolicyToggle(
+        "smart_queue_device",
+        "Smart Queue",
+        "mdi:speedometer",
+        "qos",
+        PolicyShape.BOOL,
+        (TargetKind.DEVICE,),
+        default=True,
+    ),
+    # The box's OpenVPN server (`vpn: {state, externalPort, ...}`).
+    PolicyToggle(
+        "vpn_server",
+        "VPN Server",
+        "mdi:vpn",
+        "vpn",
+        PolicyShape.STATE,
+        (TargetKind.BOX,),
+    ),
 )
 POLICY_TOGGLES_BY_KEY: Final = {toggle.key: toggle for toggle in POLICY_TOGGLES}
 

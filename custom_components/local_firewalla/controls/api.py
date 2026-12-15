@@ -43,7 +43,11 @@ from .catalog import (
 from .manager import FirewallaControlManager
 from .model import ControlTarget
 from .rules import (
+    ALL_ACTIONS,
     DISTURB_LEVELS,
+    QOS_DIRECTIONS,
+    QOS_MAX_MBPS,
+    QOS_PRIORITIES,
     RULE_ACTIONS,
     RULE_DIRECTIONS,
     RULE_TARGET_TYPES,
@@ -53,13 +57,14 @@ from .rules import (
     RuleSchedule,
     parse_schedule,
 )
+from .vpn import target_vpn
 
 PANEL_URL_PATH = "local-firewalla"
 PANEL_ELEMENT = "local-firewalla-panel"
 PANEL_STATIC_URL = "/local_firewalla_static"
 PANEL_TITLE = "Firewalla"
 PANEL_ICON = "mdi:wall-fire"
-_PANEL_VERSION = "3.3.0"
+_PANEL_VERSION = "3.4.0"
 _DATA_SETUP_DONE = f"{DOMAIN}_controls_setup_done"
 
 SERVICE_BLOCK = "block"
@@ -73,6 +78,9 @@ SERVICE_SET_RULE_SCHEDULE = "set_rule_schedule"
 SERVICE_LIST_RULES = "list_rules"
 SERVICE_UPDATE_RULE = "update_rule"
 SERVICE_SET_ADBLOCK_MODE = "set_adblock_mode"
+SERVICE_SET_VPN_CLIENT = "set_vpn_client"
+SERVICE_SET_TARGET_VPN = "set_target_vpn"
+SERVICE_LIST_VPN = "list_vpn"
 
 
 # --- lookup ----------------------------------------------------------------
@@ -217,9 +225,37 @@ def _disturb_method(data: dict[str, Any]) -> dict[str, Any] | None:
     return method or None
 
 
+def _qos_from_call(data: dict[str, Any]) -> dict[str, Any] | None:
+    qos = {
+        key: data[field]
+        for field, key in (
+            ("traffic_direction", "direction"),
+            ("priority", "priority"),
+            ("rate_limit", "rate_limit"),
+        )
+        if data.get(field) is not None
+    }
+    return qos or None
+
+
+def _route_from_call(data: dict[str, Any]) -> dict[str, Any] | None:
+    route = {key: data[key] for key in ("via", "strict") if data.get(key) is not None}
+    return route or None
+
+
+_QOS_ROUTE_SCHEMA = {
+    vol.Optional("priority"): vol.In(tuple(QOS_PRIORITIES)),
+    vol.Optional("traffic_direction"): vol.In(QOS_DIRECTIONS),
+    vol.Optional("via"): cv.string,
+    vol.Optional("strict"): cv.boolean,
+}
+
+
 _DISTURB_SCHEMA = {
     vol.Optional("disturb_level"): vol.In(tuple(DISTURB_LEVELS)),
-    vol.Optional("rate_limit"): vol.All(vol.Coerce(int), vol.Range(min=0)),
+    vol.Optional("rate_limit"): vol.All(
+        vol.Coerce(int), vol.Range(min=0, max=QOS_MAX_MBPS)
+    ),
     vol.Optional("packet_loss"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
     vol.Optional("delay"): vol.All(vol.Coerce(int), vol.Range(min=0)),
 }
@@ -336,22 +372,54 @@ async def _handle_add_rule(call: ServiceCall) -> dict[str, Any]:
         name=call.data.get("name"),
         disturb_level=call.data.get("disturb_level"),
         disturb_method=_disturb_method(call.data),
+        qos=_qos_from_call(call.data),
+        route=_route_from_call(call.data),
     )
     return {"rule_id": rule_id}
 
 
 async def _handle_update_rule(call: ServiceCall) -> None:
     manager = _manager_for(call.hass, call.data.get("entry_id"))
-    method = _disturb_method(call.data)
+    rule = manager.require_rule(str(call.data["rule_id"]))
+    qos = _qos_from_call(call.data) if rule.action == "qos" else None
+    method = None if qos else _disturb_method(call.data)
     level = call.data.get("disturb_level") or ("custom" if method else None)
     await manager.async_update_rule(
-        str(call.data["rule_id"]),
+        rule.rule_id,
         action=call.data.get("action"),
         notes=call.data.get("notes"),
         name=call.data.get("name"),
         disturb_level=level,
         disturb_method=method,
+        qos=qos,
+        route=_route_from_call(call.data),
     )
+
+
+async def _handle_set_vpn_client(call: ServiceCall) -> None:
+    manager = _manager_for(call.hass, call.data.get("entry_id"))
+    await manager.async_set_vpn_client(call.data["vpn"], call.data["connected"])
+
+
+async def _handle_set_target_vpn(call: ServiceCall) -> None:
+    manager, target = resolve_target(
+        call.hass, call.data["target"], call.data.get("entry_id")
+    )
+    await manager.async_set_target_vpn(target.unique_key, call.data.get("vpn") or None)
+
+
+async def _handle_list_vpn(call: ServiceCall) -> dict[str, Any]:
+    return {
+        "boxes": [
+            {
+                "entry_id": entry_id,
+                "title": entry.title,
+                "vpn_clients": [c.as_dict() for c in manager.vpn_clients],
+                "exits": manager.exits,
+            }
+            for entry_id, (entry, manager) in _managers(call.hass).items()
+        ]
+    }
 
 
 async def _handle_set_adblock_mode(call: ServiceCall) -> None:
@@ -435,7 +503,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
             {
                 vol.Optional("target"): cv.string,
                 vol.Optional("entry_id"): cv.string,
-                vol.Required("action"): vol.In(RULE_ACTIONS),
+                vol.Required("action"): vol.In(ALL_ACTIONS),
                 vol.Required("match"): vol.In(tuple(RULE_TARGET_TYPES)),
                 vol.Optional("value", default=""): cv.string,
                 vol.Optional("direction"): vol.In(RULE_DIRECTIONS),
@@ -445,10 +513,35 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 vol.Optional("notes"): cv.string,
                 vol.Optional("name"): cv.string,
                 **_DISTURB_SCHEMA,
+                **_QOS_ROUTE_SCHEMA,
                 **_SCHEDULE_SCHEMA,
             }
         ),
         supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_VPN_CLIENT,
+        _handle_set_vpn_client,
+        schema=vol.Schema(
+            {
+                vol.Required("vpn"): cv.string,
+                vol.Required("connected"): cv.boolean,
+                vol.Optional("entry_id"): cv.string,
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_TARGET_VPN,
+        _handle_set_target_vpn,
+        schema=vol.Schema({**_TARGET_SCHEMA, vol.Optional("vpn"): cv.string}),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LIST_VPN,
+        _handle_list_vpn,
+        supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(
         DOMAIN,
@@ -462,6 +555,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 vol.Optional("name"): cv.string,
                 vol.Optional("notes"): cv.string,
                 **_DISTURB_SCHEMA,
+                **_QOS_ROUTE_SCHEMA,
             }
         ),
     )
@@ -597,8 +691,14 @@ def _entry_view(entry: Any, manager: FirewallaControlManager) -> dict[str, Any]:
         "alarms": alarms,
         "rules": [rule.as_dict() for rule in manager.rules],
         "adblock_mode": manager.adblock_mode,
+        "vpn_clients": [c.as_dict() for c in manager.vpn_clients],
+        "exits": manager.exits,
         "targets": [
-            {**t.as_dict(), "timer": manager.timer_choice(t.unique_key)}
+            {
+                **t.as_dict(),
+                "timer": manager.timer_choice(t.unique_key),
+                "vpn": target_vpn(t.policy),
+            }
             for t in targets
         ],
     }
@@ -633,6 +733,7 @@ def _catalog_view() -> dict[str, Any]:
         "time_limit_presets": list(TIME_LIMIT_PRESETS),
         "rule_matches": list(RULE_TARGET_TYPES),
         "disturb_levels": DISTURB_LEVELS,
+        "qos_priorities": list(QOS_PRIORITIES),
         "weekdays": list(WEEKDAYS),
     }
 
@@ -697,6 +798,8 @@ async def _ws_rule(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) ->
                 name=rule.get("name") or None,
                 disturb_level=rule.get("disturb_level") or None,
                 disturb_method=rule.get("disturb_method") or None,
+                qos=rule.get("qos") or None,
+                route=rule.get("route") or None,
             )
         elif action == "schedule":
             await manager.async_set_rule_schedule(rule_id, schedule)
@@ -718,6 +821,8 @@ async def _ws_rule(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) ->
                 name=rule.get("name"),
                 disturb_level=rule.get("disturb_level"),
                 disturb_method=rule.get("disturb_method"),
+                qos=rule.get("qos"),
+                route=rule.get("route"),
             )
     except Exception as err:
         _ws_error(connection, msg, err)
@@ -845,6 +950,34 @@ async def _ws_time_limit(
 @require_admin
 @websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/controls/vpn",
+        vol.Required("entry_id"): str,
+        vol.Required("action"): vol.In(("connect", "disconnect", "use")),
+        vol.Optional("vpn"): vol.Any(None, str),
+        vol.Optional("target"): str,
+    }
+)
+@async_response
+async def _ws_vpn(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    try:
+        manager = _manager_for(hass, msg["entry_id"])
+        if msg["action"] == "use":
+            await manager.async_set_target_vpn(
+                str(msg.get("target") or ""), msg.get("vpn") or None
+            )
+        else:
+            await manager.async_set_vpn_client(
+                str(msg.get("vpn") or ""), msg["action"] == "connect"
+            )
+    except Exception as err:
+        _ws_error(connection, msg, err)
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@require_admin
+@websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/controls/refresh",
         vol.Required("entry_id"): str,
     }
@@ -876,6 +1009,7 @@ async def async_setup_controls_api(hass: HomeAssistant) -> None:
             _ws_toggle,
             _ws_time_limit,
             _ws_rule,
+            _ws_vpn,
             _ws_refresh,
         ):
             websocket_api.async_register_command(hass, handler)

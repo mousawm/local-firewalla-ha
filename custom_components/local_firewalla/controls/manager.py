@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -59,8 +59,11 @@ from .rules import (
     build_rule_entries,
     build_rule_payload,
     disturb_fields,
+    qos_fields,
+    route_fields,
     schedule_fields,
 )
+from .vpn import VpnClient, build_box_vpn_policy, build_vpn_clients, target_vpn
 
 if TYPE_CHECKING:
     from ..api import FirewallaApiClient
@@ -78,10 +81,13 @@ class FirewallaControlManager:
         self,
         coordinator: FirewallaDataUpdateCoordinator,
         client: FirewallaApiClient,
+        wans: Callable[[], Sequence[tuple[str, str]]] | None = None,
     ) -> None:
         """Initialize the manager."""
         self._coordinator = coordinator
         self._client = client
+        # (uuid, name) of each WAN, for routes.
+        self._wans = wans or (lambda: [])
         self._cached_payload: object = None
         self._snapshot = ControlSnapshot()
         self._rules: list[RuleEntry] = []
@@ -107,9 +113,84 @@ class FirewallaControlManager:
         payload = self._coordinator.last_init_payload
         snapshot = self.snapshot
         if payload is not self._rules_payload:
-            self._rules = build_rule_entries(payload, snapshot)
+            self._rules = build_rule_entries(
+                payload, snapshot, exits={e["id"]: e["name"] for e in self.exits}
+            )
             self._rules_payload = payload
         return self._rules
+
+    # --- VPN clients and route exits ------------------------------------------
+
+    def _box_policy(self) -> dict[str, Any]:
+        box = self.snapshot.find(TargetKind.BOX, "box")
+        return dict(box.policy) if box else {}
+
+    @property
+    def vpn_clients(self) -> list[VpnClient]:
+        """Return the box's VPN client profiles."""
+        return build_vpn_clients(
+            self._coordinator.last_init_payload, self._box_policy()
+        )
+
+    def require_vpn_client(self, profile: str) -> VpnClient:
+        """Return a VPN client by profile id or name, or raise."""
+        wanted = profile.strip().casefold()
+        for client in self.vpn_clients:
+            if wanted in (client.profile_id.casefold(), client.name.casefold()):
+                return client
+        names = ", ".join(c.name for c in self.vpn_clients) or "none"
+        raise FirewallaControlError(f"No VPN client '{profile}' (the box has: {names})")
+
+    @property
+    def exits(self) -> list[dict[str, Any]]:
+        """Return where a route can send traffic: each WAN and VPN client."""
+        exits = [
+            {"id": uuid, "name": name, "network_kind": "wan"}
+            for uuid, name in self._wans()
+        ]
+        exits += [
+            {"id": c.exit_id, "name": c.name, "network_kind": "vpn"}
+            for c in self.vpn_clients
+        ]
+        return exits
+
+    def _resolve_exit(self, via: str) -> str:
+        wanted = via.strip().casefold()
+        for exit_ in self.exits:
+            if wanted in (str(exit_["id"]).casefold(), str(exit_["name"]).casefold()):
+                return str(exit_["id"])
+        names = ", ".join(str(e["name"]) for e in self.exits) or "none"
+        raise FirewallaControlError(f"No WAN or VPN '{via}' (choices: {names})")
+
+    def target_vpn(self, unique_key: str) -> str | None:
+        """Return the VPN profile a target is sent through, if any."""
+        return target_vpn(self.require_target(unique_key).policy)
+
+    async def async_set_vpn_client(self, profile: str, enabled: bool) -> None:
+        """Connect or disconnect a VPN client, like its switch in the app."""
+        client = self.require_vpn_client(profile)
+        value = build_box_vpn_policy(self._box_policy(), client, enabled)
+        await self._client.async_set_target_policy("0.0.0.0", {"vpnClient": value})
+        await self._coordinator.async_request_refresh()
+
+    async def async_set_target_vpn(self, unique_key: str, profile: str | None) -> None:
+        """Send a device, group, user or network through a VPN client (None = off)."""
+        target = self.require_target(unique_key)
+        if target.kind is TargetKind.BOX:
+            raise FirewallaControlError(
+                "Pick a device, group, user or network; for all traffic use a route"
+            )
+        if profile:
+            client = self.require_vpn_client(profile)
+            value: dict[str, Any] = {"state": True, "profileId": client.profile_id}
+        else:
+            current = target.policy.get("vpnClient")
+            value = dict(current) if isinstance(current, dict) else {}
+            value["state"] = False
+        await self._client.async_set_target_policy(
+            target.policy_target, {"vpnClient": value}
+        )
+        await self._coordinator.async_request_refresh()
 
     def require_rule(self, rule_id: str) -> RuleEntry:
         """Return one rule or raise."""
@@ -481,9 +562,14 @@ class FirewallaControlManager:
         name: str | None = None,
         disturb_level: str | None = None,
         disturb_method: dict[str, Any] | None = None,
+        qos: dict[str, Any] | None = None,
+        route: dict[str, Any] | None = None,
     ) -> str | None:
         """Create a rule like the app's New Rule form; `scope` None = all."""
         target = self.require_target(scope) if scope else None
+        if action == "route":
+            route = {**(route or {})}
+            route["via"] = self._resolve_exit(str(route.get("via") or ""))
         try:
             payload = build_rule_payload(
                 action=action,
@@ -499,6 +585,8 @@ class FirewallaControlManager:
                 name=name,
                 disturb_level=disturb_level,
                 disturb_method=disturb_method,
+                qos=qos,
+                route=route,
             )
         except RuleError as err:
             raise FirewallaControlError(str(err)) from err
@@ -532,12 +620,32 @@ class FirewallaControlManager:
         name: str | None = None,
         disturb_level: str | None = None,
         disturb_method: dict[str, Any] | None = None,
+        qos: dict[str, Any] | None = None,
+        route: dict[str, Any] | None = None,
     ) -> None:
-        """Change a rule's action, Disturb level, name or notes."""
+        """Change a rule's action, Disturb level, Smart Queue, route, name or notes."""
         rule = self.require_rule(rule_id)
         value: dict[str, Any] = {"pid": rule.rule_id, "updatedTime": time.time()}
         new_action = action or rule.action
+        try:
+            if qos is not None:
+                if rule.action != "qos":
+                    raise RuleError("That is not a Smart Queue rule")
+                value.update(qos_fields({**(rule.qos or {}), **qos}))
+            if route is not None:
+                if rule.action != "route":
+                    raise RuleError("That is not a route")
+                merged = {**(rule.route or {}), **route}
+                if route.get("via"):
+                    merged["via"] = self._resolve_exit(str(route["via"]))
+                value.update(route_fields(merged))
+        except RuleError as err:
+            raise FirewallaControlError(str(err)) from err
         if action is not None and action != rule.action:
+            if rule.action in ("qos", "route"):
+                raise FirewallaControlError(
+                    "Smart Queue rules and routes keep their action; add a new rule"
+                )
             if not rule.editable or action not in RULE_ACTIONS:
                 raise FirewallaControlError("That rule's action cannot be changed")
             if action == "disturb" and rule.target_type not in DISTURB_MATCHES:

@@ -315,15 +315,18 @@ const STYLE = `
   .pill.green { background: rgba(48,164,108,0.16); color: var(--fw-green); }
   .pill.yellow { background: rgba(245,183,0,0.16); color: #f5b700; }
   .row .ico.disturb { color: #f5b700; }
-  .switch-row { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-top: 1px solid var(--fw-line); width: 100%;
+  .row .ico.qos, .row .ico.route { color: var(--fw-blue); }
+  .knob-row { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-top: 1px solid var(--fw-line); width: 100%;
     background: none; border-left: 0; border-right: 0; border-bottom: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-  .switch-row .main { flex: 1; min-width: 0; }
-  .switch-row .title { font-size: 17px; }
-  .switch-row .sub { color: var(--fw-dim); font-size: 14px; margin-top: 3px; }
+  .knob-row .main { flex: 1; min-width: 0; }
+  .knob-row .title { font-size: 17px; }
+  .knob-row .sub { color: var(--fw-dim); font-size: 14px; margin-top: 3px; }
   .knob { width: 46px; height: 28px; border-radius: 14px; background: #3a3a40; position: relative; flex: none; transition: background .15s; }
   .knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .15s; }
   .knob.on { background: var(--fw-blue); }
   .knob.on::after { left: 21px; }
+  label.check { display: flex; gap: 10px; align-items: flex-start; color: var(--fw-dim); font-size: 14px; margin-top: 12px; }
+  label.check input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; }
   .card-desc { color: var(--fw-dim); font-size: 14px; padding: 0 20px 10px; }
   .picker textarea {
     background: var(--fw-card-2); color: var(--fw-text); border: 1px solid var(--fw-line);
@@ -546,6 +549,9 @@ class LocalFirewallaPanel extends HTMLElement {
       } else if (v.page === "controls") {
         title = "Controls";
         body = this._controlsPage();
+      } else if (v.page === "network") {
+        title = "Network";
+        body = this._networkPage();
       } else if (v.page === "box") {
         title = "Protect";
         body = this._targetPage(box.targets.find((t) => t.kind === "box"));
@@ -571,6 +577,7 @@ class LocalFirewallaPanel extends HTMLElement {
           <div class="nav-section">Features</div>
           ${nav("box", "mdi:shield-half-full", "Protect")}
           ${nav("controls", "mdi:tune-variant", "Controls")}
+          ${nav("network", "mdi:router-network", "Network")}
         </nav>
         <main class="${this._busy ? "busy" : ""}">
           <div class="topbar">
@@ -594,7 +601,7 @@ class LocalFirewallaPanel extends HTMLElement {
     const tab = (page, label) =>
       `<button class="${this._view.page === page ? "on" : ""}" data-nav="${page}">${label}</button>`;
     return `<div class="content" style="padding-bottom:0"><div class="segments">
-      ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("rules", "Rules")}${tab("box", "Protect")}${tab("controls", "Controls")}
+      ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("rules", "Rules")}${tab("box", "Protect")}${tab("controls", "Controls")}${tab("network", "Network")}
     </div></div>`;
   }
 
@@ -753,6 +760,8 @@ class LocalFirewallaPanel extends HTMLElement {
       ${this._limitsCard(t)}
 
       ${this._rulesCard(t)}
+
+      ${this._vpnRow(t)}
 
       <div class="card">
         ${this._toggleCircles(t)}
@@ -961,8 +970,10 @@ class LocalFirewallaPanel extends HTMLElement {
       vqlan: "Blocks all traffic from and to devices outside of this group.",
       device_isolation: "Stops devices here from talking to each other.",
       rules_active: "Turn off to pause every rule on the network for a while.",
+      bypass_prevention: "Stops VPNs, encrypted DNS and relays from getting around your filters.",
+      smart_queue_device: "When off, Smart Queue leaves this device's traffic alone.",
     };
-    const rowKeys = ["emergency_access", "monitoring", "vqlan", "device_isolation", "rules_active"];
+    const rowKeys = ["emergency_access", "monitoring", "vqlan", "device_isolation", "rules_active", "bypass_prevention", "smart_queue_device"];
     return this._state.catalog.toggles
       .filter((x) => rowKeys.includes(x.key) && x.key in t.toggles)
       .map((x) => {
@@ -990,6 +1001,8 @@ class LocalFirewallaPanel extends HTMLElement {
 
   _actionLabel(r) {
     if (r.action === "disturb") return (this._state.catalog.disturb_levels || {})[r.disturb_level] || "Disturb";
+    if (r.action === "qos") return "Smart Queue";
+    if (r.action === "route") return "Route";
     return r.action === "allow" ? "Allow" : r.action === "block" ? "Block" : r.action;
   }
 
@@ -997,20 +1010,30 @@ class LocalFirewallaPanel extends HTMLElement {
     const bits = [];
     if (r.name) bits.push(r.target_label || r.target);
     if (withScope) bits.push(r.scope_label);
+    if (r.qos) {
+      const p = r.qos.priority;
+      bits.push(`${p[0].toUpperCase()}${p.slice(1)} priority`, r.qos.direction === "upload" ? "Upload" : "Download");
+      if (r.qos.rate_limit) bits.push(`${r.qos.rate_limit} Mbps`);
+    }
+    if (r.route) bits.push(`Via ${r.route.via_label}${r.route.strict ? "" : " (fallback)"}`);
     if (r.schedule.mode !== "always") bits.push(r.schedule.mode === "once" && r.schedule.end_at
       ? `Until ${clock(r.schedule.end_at)}` : r.schedule.label);
     if (r.ends_at && r.schedule.mode === "always") bits.push(`Until ${clock(r.ends_at)}`);
     if (r.paused) bits.push("Paused");
-    bits.push(r.hits ? `${r.hits.toLocaleString()} hits` : "Never hit");
+    if (r.hits || !["qos", "route"].includes(r.action)) bits.push(r.hits ? `${r.hits.toLocaleString()} hits` : "Never hit");
     if (r.last_hit) bits.push(ago(r.last_hit));
     return bits.join(" · ");
   }
 
   _ruleRow(r, withScope) {
     const verb = r.action === "disturb" ? "Disturb" : this._actionLabel(r);
-    const cls = r.action === "allow" ? "allow" : r.action === "disturb" ? "disturb" : "block";
-    const icon = r.action === "allow" ? "mdi:check-circle-outline" : r.action === "disturb" ? "mdi:emoticon-angry-outline" : "mdi:cancel";
-    const pill = r.action === "allow" ? "green" : r.action === "disturb" ? "yellow" : "red";
+    const look = {
+      allow: ["allow", "mdi:check-circle-outline", "green"],
+      disturb: ["disturb", "mdi:emoticon-angry-outline", "yellow"],
+      qos: ["qos", "mdi:speedometer", ""],
+      route: ["route", "mdi:directions-fork", ""],
+    }[r.action] || ["block", "mdi:cancel", "red"];
+    const [cls, icon, pill] = look;
     return `
       <button class="row ${r.paused ? "paused" : ""}" data-rule="${esc(r.id)}">
         <div class="ico ${cls}"><ha-icon icon="${icon}"></ha-icon></div>
@@ -1087,22 +1110,62 @@ class LocalFirewallaPanel extends HTMLElement {
     if (!r) return;
     this._sheet = {
       kind: "rule", ruleId: id, mode: "menu", icon: this._ruleIcon(r),
-      title: r.name || `${r.action === "allow" ? "Allow" : r.action === "disturb" ? "Disturb" : "Block"} ${r.target_label || r.target}`,
+      title: r.name || `${this._actionLabel(r)} ${r.target_label || r.target}`,
       sub: this._ruleSub(r, true), sched: this._newSchedule(r.schedule),
       dist: { level: r.disturb_level || "moderate", ...(r.disturb_method || {}) },
+      qos: { direction: "download", priority: "medium", rate_limit: "", ...(r.qos || {}) },
+      route: { via: "", strict: true, ...(r.route || {}) },
+    };
+    if (this._sheet.qos.rate_limit == null) this._sheet.qos.rate_limit = "";
+    this._render();
+  }
+
+  _openNewRule(scope, action) {
+    const exits = this._box.exits || [];
+    const act = action || "block";
+    this._sheet = {
+      kind: "newrule", icon: "mdi:shield-plus-outline",
+      title: act === "qos" ? "New Smart Queue Rule" : act === "route" ? "New Route" : "New Rule",
+      sub: act === "qos" ? "Give traffic a priority or a speed cap"
+        : act === "route" ? "Send traffic out a WAN or a VPN"
+        : "Allow or block, always, for a while or on a schedule",
+      form: { action: act, match: act === "block" ? "domain" : "internet", value: "", scope: scope || "", notes: "", minutes: "", name: "" },
+      sched: this._newSchedule(null),
+      dist: { level: "moderate" },
+      qos: { direction: "download", priority: "high", rate_limit: "" },
+      route: { via: (exits.find((e) => e.network_kind === "vpn") || exits[0] || {}).id || "", strict: true },
     };
     this._render();
   }
 
-  _openNewRule(scope) {
-    this._sheet = {
-      kind: "newrule", icon: "mdi:shield-plus-outline", title: "New Rule",
-      sub: "Allow or block, always, for a while or on a schedule",
-      form: { action: "block", match: "domain", value: "", scope: scope || "", notes: "", minutes: "", name: "" },
-      sched: this._newSchedule(null),
-      dist: { level: "moderate" },
+  _qosEditor(q) {
+    const seg = (field, key, label) => `<button class="${q[field] === key ? "on" : ""}" data-qf="${field}" data-qv="${key}">${label}</button>`;
+    return `
+      <label>Priority</label>
+      <div class="segments" style="margin:0">${seg("priority", "high", "High")}${seg("priority", "medium", "Medium")}${seg("priority", "low", "Low")}</div>
+      <label>Direction</label>
+      <div class="segments" style="margin:0">${seg("direction", "download", "Download")}${seg("direction", "upload", "Upload")}</div>
+      <label for="q-rate">Speed limit (Mbps, optional)</label>
+      <input id="q-rate" type="number" min="1" max="10240" data-qrate="1" value="${esc(q.rate_limit ?? "")}" placeholder="No limit">`;
+  }
+
+  _qosPayload(q) {
+    return { direction: q.direction, priority: q.priority, rate_limit: Number(q.rate_limit) > 0 ? Number(q.rate_limit) : null };
+  }
+
+  _routeEditor(rt) {
+    const exits = this._box.exits || [];
+    if (!exits.length) return `<div class="note" style="padding:0">No WAN or VPN client found on the box.</div>`;
+    const group = (kind, label) => {
+      const list = exits.filter((e) => e.network_kind === kind);
+      return list.length ? `<optgroup label="${label}">${list.map((e) =>
+        `<option value="${esc(e.id)}" ${rt.via === e.id ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</optgroup>` : "";
     };
-    this._render();
+    return `
+      <label>Send through</label>
+      <select data-rvia="1">${group("vpn", "VPN Clients")}${group("wan", "WAN")}</select>
+      <label class="check"><input type="checkbox" data-rstrict="1" ${rt.strict ? "checked" : ""}>
+        Block the traffic while it is down (otherwise it falls back to the normal route)</label>`;
   }
 
   _scheduleEditor(sc) {
@@ -1146,12 +1209,22 @@ class LocalFirewallaPanel extends HTMLElement {
       return `<div class="picker">${this._disturbEditor(s.dist)}
         <button class="sheet-btn solo" data-rule-act="disturb">Disturb</button></div>`;
     }
+    if (s.mode === "qos") {
+      return `<div class="picker">${this._qosEditor(s.qos)}
+        <button class="sheet-btn solo" data-rule-act="qos">Save</button></div>`;
+    }
+    if (s.mode === "route") {
+      return `<div class="picker">${this._routeEditor(s.route)}
+        <button class="sheet-btn solo" data-rule-act="route">Save</button></div>`;
+    }
     const info = `
       ${r.name ? `<div class="kv"><span class="k">Name</span><span class="v">${esc(r.name)}</span></div>` : ""}
       <div class="kv"><span class="k">Action</span><span class="v">${esc(this._actionLabel(r))}</span></div>
       <div class="kv"><span class="k">Applies to</span><span class="v">${esc(r.scope_label)}</span></div>
       <div class="kv"><span class="k">Matches</span><span class="v">${esc(r.target_type)} · ${esc(r.target || "—")}</span></div>
       <div class="kv"><span class="k">Active time</span><span class="v">${esc(r.schedule.label)}</span></div>
+      ${r.qos ? `<div class="kv"><span class="k">Smart Queue</span><span class="v">${esc(this._ruleSub({ ...r, name: "", hits: 0, last_hit: null, paused: false, ends_at: null, schedule: { mode: "always" } }, false))}</span></div>` : ""}
+      ${r.route ? `<div class="kv"><span class="k">Goes out</span><span class="v">${esc(r.route.via_label)} · ${r.route.strict ? "Strict" : "Fallback allowed"}</span></div>` : ""}
       <div class="kv"><span class="k">Direction</span><span class="v">${esc(r.direction)}</span></div>
       ${r.notes ? `<div class="kv"><span class="k">Notes</span><span class="v">${esc(r.notes)}</span></div>` : ""}`;
     const pause = r.paused
@@ -1164,7 +1237,10 @@ class LocalFirewallaPanel extends HTMLElement {
     return `
       ${info}
       ${pause}
-      ${r.editable ? `<button class="sheet-btn solo" data-sheet-mode="schedule">Change Active Time</button>
+      ${r.editable && r.action === "qos" ? `<button class="sheet-btn solo" data-sheet-mode="qos">Change Priority &amp; Speed</button>` : ""}
+      ${r.editable && r.action === "route" ? `<button class="sheet-btn solo" data-sheet-mode="route">Change Where It Goes</button>` : ""}
+      ${r.editable ? `<button class="sheet-btn solo" data-sheet-mode="schedule">Change Active Time</button>` : ""}
+      ${r.editable && !["qos", "route"].includes(r.action) ? `
         <div class="group-btns">
           ${r.action !== "block" ? `<button class="sheet-btn" data-rule-act="to-block">Change to Block</button>` : ""}
           ${r.action !== "allow" ? `<button class="sheet-btn" data-rule-act="to-allow">Change to Allow</button>` : ""}
@@ -1182,7 +1258,7 @@ class LocalFirewallaPanel extends HTMLElement {
       <div class="segments" style="margin:0">${Object.entries(levels).map(([k, v]) =>
         `<button class="${d.level === k ? "on" : ""}" data-dlevel="${k}">${esc(v)}</button>`).join("")}</div>
       ${d.level === "custom" ? `
-        <label for="d-rate">Speed limit (kbps)</label><input id="d-rate" type="number" min="0" data-dm="rateLimit" value="${esc(d.rateLimit ?? "")}">
+        <label for="d-rate">Speed limit (Mbps)</label><input id="d-rate" type="number" min="0" data-dm="rateLimit" value="${esc(d.rateLimit ?? "")}">
         <div class="two">
           <div><label for="d-drop">Packet loss (%)</label><input id="d-drop" type="number" min="0" max="100" data-dm="dropPacketRate" value="${esc(d.dropPacketRate ?? "")}"></div>
           <div><label for="d-lat">Added delay (ms)</label><input id="d-lat" type="number" min="0" data-dm="increaseLatency" value="${esc(d.increaseLatency ?? "")}"></div>
@@ -1219,9 +1295,15 @@ class LocalFirewallaPanel extends HTMLElement {
           <button class="${f.action === "allow" ? "on" : ""}" data-faction="allow">Allow</button>
           <button class="${f.action === "disturb" ? "on" : ""}" data-faction="disturb">Disturb</button>
         </div>
+        <div class="segments" style="margin:0">
+          <button class="${f.action === "qos" ? "on" : ""}" data-faction="qos">Smart Queue</button>
+          <button class="${f.action === "route" ? "on" : ""}" data-faction="route">Route</button>
+        </div>
         ${f.action === "disturb" ? this._disturbEditor(s.dist) : ""}
+        ${f.action === "qos" ? this._qosEditor(s.qos) : ""}
+        ${f.action === "route" ? this._routeEditor(s.route) : ""}
         <label>Matching</label>
-        <select data-fmatch="1">${Object.entries(matches).filter(([k]) => f.action !== "disturb" || ["app", "domain", "ip", "network", "internet"].includes(k)).map(([k, v]) => `<option value="${k}" ${f.match === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <select data-fmatch="1">${Object.entries(matches).filter(([k]) => this._matchAllowed(f.action, k)).map(([k, v]) => `<option value="${k}" ${f.match === k ? "selected" : ""}>${v}</option>`).join("")}</select>
         ${valueField}
         <label>On</label>
         <select data-f="scope">
@@ -1237,6 +1319,12 @@ class LocalFirewallaPanel extends HTMLElement {
         <textarea data-f="notes">${esc(f.notes)}</textarea>
         <button class="sheet-btn solo" data-rule-save="1">Save Rule</button>
       </div>`;
+  }
+
+  _matchAllowed(action, match) {
+    if (action === "disturb") return ["app", "domain", "ip", "network", "internet"].includes(match);
+    if (action === "qos" || action === "route") return ["domain", "ip", "network", "category", "internet"].includes(match);
+    return true;
   }
 
   _schedulePayload(sc) {
@@ -1258,6 +1346,7 @@ class LocalFirewallaPanel extends HTMLElement {
     if (act === "disturb" && s.dist.level === "custom" && !Object.keys(this._disturbPayload(s.dist).disturb_method).length) {
       return this._flash("Set a speed limit, packet loss or delay", true);
     }
+    if (act === "route" && !s.route.via) return this._flash("Pick a WAN or VPN", true);
     if (act === "schedule") {
       if (s.sched.mode === "weekly" && !s.sched.days.length) return this._flash("Pick at least one day", true);
       this._sheet = null;
@@ -1277,6 +1366,12 @@ class LocalFirewallaPanel extends HTMLElement {
     if (act === "rename") {
       return this._call({ ...base, action: "update", rule: { name: s.newName, notes: s.newNotes } }, "Rule saved");
     }
+    if (act === "qos") {
+      return this._call({ ...base, action: "update", rule: { qos: this._qosPayload(s.qos) } }, "Smart Queue saved");
+    }
+    if (act === "route") {
+      return this._call({ ...base, action: "update", rule: { route: { via: s.route.via, strict: s.route.strict } } }, "Route saved");
+    }
   }
 
   _saveNewRule() {
@@ -1290,6 +1385,7 @@ class LocalFirewallaPanel extends HTMLElement {
     if (f.action === "disturb" && s.dist.level === "custom" && !Object.keys(this._disturbPayload(s.dist).disturb_method).length) {
       return this._flash("Set a speed limit, packet loss or delay", true);
     }
+    if (f.action === "route" && !s.route.via) return this._flash("Pick a WAN or VPN", true);
     let value = f.value;
     if (f.match === "category") {
       const tile = this._state.catalog.tiles.find((x) => x.key === f.value);
@@ -1301,10 +1397,75 @@ class LocalFirewallaPanel extends HTMLElement {
       rule: {
         action: f.action, match: f.match, value, scope: f.scope || null, notes: f.notes || null, name: f.name || null,
         ...(f.action === "disturb" ? this._disturbPayload(s.dist) : {}),
+        ...(f.action === "qos" ? { qos: this._qosPayload(s.qos) } : {}),
+        ...(f.action === "route" ? { route: { via: s.route.via, strict: s.route.strict } } : {}),
       },
       schedule: this._schedulePayload(s.sched),
       minutes: s.sched.mode === "always" && Number(f.minutes) > 0 ? Number(f.minutes) : null,
-    }, "Rule added");
+    }, f.action === "qos" ? "Smart Queue rule added" : f.action === "route" ? "Route added" : "Rule added");
+  }
+
+  _vpnRow(t) {
+    const clients = this._box.vpn_clients || [];
+    if (t.kind === "box" || !clients.length) return "";
+    const c = clients.find((x) => x.id === t.vpn);
+    return `
+      <div class="card">
+        <button class="row" data-vpn-pick="${esc(t.key)}">
+          <div class="ico"><ha-icon icon="mdi:vpn"></ha-icon></div>
+          <div class="main"><div class="title">VPN Client</div>
+            <div class="sub">${c ? `${esc(c.name)} · ${c.connected ? "Connected" : "Not connected"}` : "Not used"}</div></div>
+          <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon>
+        </button>
+      </div>`;
+  }
+
+  _networkPage() {
+    const box = this._box.targets.find((t) => t.kind === "box");
+    if (!box) return `<div class="empty">Not available.</div>`;
+    const rules = this._box.rules || [];
+    const qos = rules.filter((r) => r.action === "qos");
+    const routes = rules.filter((r) => r.action === "route");
+    const clients = this._box.vpn_clients || [];
+    const knob = (title, sub, on, data) => `
+      <button class="knob-row" ${data} data-on="${on ? "1" : "0"}">
+        <div class="main"><div class="title">${esc(title)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
+        <div class="knob ${on ? "on" : ""}"></div>
+      </button>`;
+    const users = (id) => this._box.targets.filter((t) => t.vpn === id).map((t) => t.name);
+    return `
+      <div class="card">
+        <div class="card-title"><span>Smart Queue</span></div>
+        <div class="card-desc">Keeps calls and games smooth when the Internet is busy. Rules give traffic a priority or a speed cap.</div>
+        ${"smart_queue" in box.toggles ? knob("Smart Queue", "", box.toggles.smart_queue, `data-ctl-toggle="smart_queue"`) : ""}
+        ${qos.map((r) => this._ruleRow(r, true)).join("")}
+        <button class="more-btn" data-rule-new-act="qos">Add Smart Queue Rule</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Routes</span></div>
+        <div class="card-desc">Send a device's traffic, or traffic to a site, out a chosen WAN or VPN.</div>
+        ${routes.length ? routes.map((r) => this._ruleRow(r, true)).join("") : `<div class="note" style="padding:0 20px 6px">No routes.</div>`}
+        <button class="more-btn" data-rule-new-act="route">Add Route</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>VPN Client</span></div>
+        ${clients.length ? clients.map((c) => {
+          const who = users(c.id);
+          const state = c.connected ? (c.internet === false ? "Connected, no Internet" : "Connected") : c.enabled ? "Connecting…" : "Off";
+          return knob(c.name, `${c.type_label} · ${state}${who.length ? ` · Used by ${who.slice(0, 3).join(", ")}${who.length > 3 ? ` +${who.length - 3}` : ""}` : ""}`,
+            c.enabled, `data-vpn-switch="${esc(c.id)}"`);
+        }).join("") : `<div class="note" style="padding:0 20px 6px">No VPN client profiles. Add one in the Firewalla app.</div>`}
+        <div class="card-desc" style="padding-top:10px">Pick which devices, groups or networks use a VPN on their own page.</div>
+      </div>
+
+      ${"vpn_server" in box.toggles ? `
+      <div class="card">
+        <div class="card-title"><span>VPN Server</span></div>
+        <div class="card-desc">Reach your home network from anywhere (OpenVPN). Profiles are managed in the Firewalla app.</div>
+        ${knob("VPN Server", "", box.toggles.vpn_server, `data-ctl-toggle="vpn_server"`)}
+      </div>` : ""}`;
   }
 
   _controlsPage() {
@@ -1312,7 +1473,7 @@ class LocalFirewallaPanel extends HTMLElement {
     if (!box) return `<div class="empty">Not available.</div>`;
     const cat = this._state.catalog;
     const row = (title, sub, on, data) => `
-      <button class="switch-row" ${data} data-on="${on ? "1" : "0"}">
+      <button class="knob-row" ${data} data-on="${on ? "1" : "0"}">
         <div class="main"><div class="title">${esc(title)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
         <div class="knob ${on ? "on" : ""}"></div>
       </button>`;
@@ -1420,6 +1581,16 @@ class LocalFirewallaPanel extends HTMLElement {
       body = this._ruleSheetBody(s);
     } else if (s.kind === "newrule") {
       body = this._newRuleBody(s);
+    } else if (s.kind === "vpnpick") {
+      const cur = (this._target(s.targetKey) || {}).vpn || "";
+      const opt = (id, name, sub) => `
+        <button class="row" data-vpn-use="${esc(id)}">
+          <div class="ico"><ha-icon icon="${id ? "mdi:vpn" : "mdi:close-network-outline"}"></ha-icon></div>
+          <div class="main"><div class="title">${esc(name)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
+          ${cur === id ? `<ha-icon class="chev" icon="mdi:check"></ha-icon>` : ""}
+        </button>`;
+      body = opt("", "Don't use a VPN", "") + (this._box.vpn_clients || []).map((c) =>
+        opt(c.id, c.name, `${c.type_label} · ${c.connected ? "Connected" : c.enabled ? "Connecting" : "Off"}`)).join("");
     } else if (s.kind === "block" && s.mode === "schedule") {
       if (!s.sched || s.sched.mode === "always") s.sched = this._newSchedule({ mode: "daily" });
       body = `<div class="picker">${this._scheduleEditor(s.sched)}
@@ -1460,7 +1631,7 @@ class LocalFirewallaPanel extends HTMLElement {
     }
     const sub = s.kind === "limit"
       ? this._limitSheetSub(s)
-      : s.kind === "rule" || s.kind === "newrule"
+      : s.kind === "rule" || s.kind === "newrule" || s.kind === "vpnpick"
       ? esc(s.sub || "")
       : s.kind === "toggle"
       ? esc(s.sub || "")
@@ -1636,9 +1807,38 @@ class LocalFirewallaPanel extends HTMLElement {
       el.addEventListener("click", () => {
         const f = this._sheet.form;
         f.action = el.dataset.faction;
-        if (f.action === "disturb" && !["app", "domain", "ip", "network", "internet"].includes(f.match)) {
-          Object.assign(f, { match: "app", value: "" });
+        if (!this._matchAllowed(f.action, f.match)) {
+          Object.assign(f, { match: f.action === "disturb" ? "app" : "internet", value: "" });
         }
+        this._render();
+      }));
+    root.querySelectorAll("[data-qf]").forEach((el) =>
+      el.addEventListener("click", () => { this._sheet.qos[el.dataset.qf] = el.dataset.qv; this._render(); }));
+    root.querySelector("[data-qrate]")?.addEventListener("input", (e) => { this._sheet.qos.rate_limit = e.target.value; });
+    root.querySelector("[data-rvia]")?.addEventListener("change", (e) => { this._sheet.route.via = e.target.value; });
+    root.querySelector("[data-rstrict]")?.addEventListener("change", (e) => { this._sheet.route.strict = e.target.checked; });
+    root.querySelectorAll("[data-rule-new-act]").forEach((el) =>
+      el.addEventListener("click", () => this._openNewRule("", el.dataset.ruleNewAct)));
+    root.querySelectorAll("[data-vpn-switch]").forEach((el) =>
+      el.addEventListener("click", () => {
+        const on = el.dataset.on === "1";
+        const c = (this._box.vpn_clients || []).find((x) => x.id === el.dataset.vpnSwitch);
+        this._call({ type: `${DOMAIN}/controls/vpn`, action: on ? "disconnect" : "connect", vpn: el.dataset.vpnSwitch },
+          `${c ? c.name : "VPN"} ${on ? "disconnecting" : "connecting"}`);
+      }));
+    root.querySelectorAll("[data-vpn-use]").forEach((el) =>
+      el.addEventListener("click", () => {
+        const s = this._sheet;
+        this._sheet = null;
+        const vpn = el.dataset.vpnUse || null;
+        const c = (this._box.vpn_clients || []).find((x) => x.id === vpn);
+        this._call({ type: `${DOMAIN}/controls/vpn`, action: "use", target: s.targetKey, vpn },
+          vpn ? `Now using ${c ? c.name : "the VPN"}` : "VPN off");
+      }));
+    root.querySelectorAll("[data-vpn-pick]").forEach((el) =>
+      el.addEventListener("click", () => {
+        const t = this._target(el.dataset.vpnPick);
+        this._sheet = { kind: "vpnpick", targetKey: el.dataset.vpnPick, title: "VPN Client", icon: "mdi:vpn", sub: t?.name };
         this._render();
       }));
     root.querySelectorAll("[data-dlevel]").forEach((el) =>

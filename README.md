@@ -25,6 +25,10 @@ from Home Assistant:
 | **Monitoring** (device), **pause all rules** (box) | switches |
 | **Rules page** (allow / block a domain, IP, network, country, category, app or the Internet, on any device, group, user, network or all devices) | panel Rules page, `add_rule`, `list_rules`, the existing `pause_rule` / `resume_rule` / `delete_rule` |
 | **Schedules** ("Active Time": Always, Every Day, Every Week, One Time) | on new rules, on any rule (`set_rule_schedule`), and on blocks (`block` with `schedule`) |
+| **Smart Queue** (main switch, per-device opt-out, rules with High / Medium / Low priority and a speed cap per direction) | panel Network page, `smart_queue` / `smart_queue_device` switches, `add_rule` / `update_rule` with `action: qos` |
+| **Routes** (send a device's traffic, or traffic to a domain, IP, network or category, out a chosen WAN or VPN client; strict or with fallback) | panel Network page, `add_rule` / `update_rule` with `action: route` and `via` |
+| **VPN Client** (connect / disconnect each profile; pick which device, group, user or network uses it) | panel Network page and a VPN Client row on each target page, a `VPN client` switch per profile, a `VPN client` select per picked target, `set_vpn_client`, `set_target_vpn`, `list_vpn` |
+| **VPN Server** (OpenVPN on/off) | panel Network page, `vpn_server` switch |
 | **Disturb** (Annoying, Super Annoying or Custom speed / packet loss / delay, on an app, domain, IP, network or the Internet) | panel Rules page, `add_rule` / `update_rule` with `action: disturb` |
 | **Rule names** | the Name field on new rules and "Name & Notes" on any rule, `name` in `add_rule` / `update_rule` |
 | **Controls page**: Advanced Threat Filtering (Lookalike/Punycode, Newly Registered Domains), Region Blocking with Block Regional TLDs, Bypass Prevention, Ad Block mode (Default / Strict) | panel Controls page; box switches for the threat filters and Regional TLDs, a Bypass Prevention switch on every target, `set_adblock_mode` |
@@ -82,7 +86,7 @@ category rules (`games`, `social`, `av`, `porn`, `gamble`, `violence`, `drugs`, 
 `family`, `doh`, `unbound`, `monitor`, `isolation`, `acl` + `aclTimer`). Turning a block off deletes the target's own rule; a block that comes
 from a group shows as *Group On* and is turned off on the group.
 
-Disturb rules use the box's own levels: `moderate` is the app's Annoying and `high` is Super Annoying (the box reads the limits from its cloud config). `custom` takes `rate_limit` (kbps), `packet_loss` (%) and `delay` (ms). Example:
+Disturb rules use the box's own levels: `moderate` is the app's Annoying and `high` is Super Annoying (the box reads the limits from its cloud config). `custom` takes `rate_limit` (Mbps), `packet_loss` (%) and `delay` (ms). Example:
 
 ```yaml
 action: local_firewalla.add_rule
@@ -97,6 +101,28 @@ data:
   start: "21:00"
   end: "07:00"
 ```
+
+Smart Queue and routes use the same `add_rule` service. Speed caps are in Mbps:
+
+```yaml
+action: local_firewalla.add_rule
+data:
+  action: qos
+  match: category
+  value: games
+  priority: high
+  traffic_direction: download
+---
+action: local_firewalla.add_rule
+data:
+  action: route
+  match: internet
+  target: Living room TV
+  via: Office          # a VPN client or WAN, by name
+  strict: true         # block while the VPN is down instead of falling back
+```
+
+The WireGuard server switch is left out on purpose: the box keeps its private key out of what it reports, so writing that setting back would make the box create a new key and every phone using it would need a new profile.
 
 Ad Block mode can only be switched after it has been set once in the Firewalla app, because the app writes the filter list names the first time.
 

@@ -58,6 +58,7 @@ from .catalog import (
 from .manager import FirewallaControlManager
 from .model import BlockState, ControlTarget, TimeLimitState
 from .options import ControlOptions, get_control_options
+from .vpn import VpnClient
 
 _KIND_MODEL = {
     TargetKind.DEVICE: "Device",
@@ -117,6 +118,11 @@ def build_control_switches(
             FirewallaTimeLimitSwitch(entry, target, key)
             for key in _limit_keys(target, options)
         )
+        if target.kind is TargetKind.BOX:
+            entities.extend(
+                FirewallaVpnClientSwitch(entry, target, client.profile_id)
+                for client in manager.vpn_clients
+            )
     return entities
 
 
@@ -162,13 +168,15 @@ def build_control_buttons(entry: FirewallaConfigEntry) -> list[ButtonEntity]:
 
 
 def build_control_selects(entry: FirewallaConfigEntry) -> list[SelectEntity]:
-    """Return one block-timer select per picked target."""
+    """Return a block-timer select per picked target, and its VPN choice."""
     manager = control_manager_for(entry)
     options = get_control_options(entry.options)
-    return [
-        FirewallaTimerSelect(entry, target)
-        for target in selected_targets(manager, options)
-    ]
+    selects: list[SelectEntity] = []
+    for target in selected_targets(manager, options):
+        selects.append(FirewallaTimerSelect(entry, target))
+        if target.kind is not TargetKind.BOX and manager.vpn_clients:
+            selects.append(FirewallaVpnSelect(entry, target))
+    return selects
 
 
 class FirewallaControlEntity(FirewallaEntity):
@@ -362,6 +370,101 @@ class FirewallaToggleSwitch(FirewallaControlEntity, SwitchEntity):
             minutes=self._timer_minutes()
             if self._toggle_key == "rules_active"
             else None,
+        )
+
+
+class FirewallaVpnClientSwitch(FirewallaControlEntity, SwitchEntity):
+    """One VPN client profile, like its switch on the app's VPN Client page."""
+
+    _attr_icon = "mdi:vpn"
+
+    def __init__(
+        self, entry: FirewallaConfigEntry, target: ControlTarget, profile_id: str
+    ) -> None:
+        """Initialize the switch."""
+        super().__init__(entry, target)
+        self._profile_id = profile_id
+        client = self._client()
+        self._attr_name = f"VPN client {client.name if client else profile_id}"
+        self._attr_unique_id = f"{self._base_unique_id()}_vpn_client_{profile_id}"
+
+    def _client(self) -> VpnClient | None:
+        return next(
+            (
+                c
+                for c in self.control_manager.vpn_clients
+                if c.profile_id == self._profile_id
+            ),
+            None,
+        )
+
+    @property
+    def available(self) -> bool:
+        """Return whether the profile is still on the box."""
+        return super().available and self._client() is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return whether the client is turned on."""
+        client = self._client()
+        return None if client is None else client.enabled
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the link state as the app shows it."""
+        client = self._client()
+        if client is None:
+            return {}
+        return {
+            "type": client.vpn_type,
+            "connected": client.connected,
+            "internet": client.internet,
+            "route_exit": client.exit_id,
+        }
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Connect the client."""
+        await self.control_manager.async_set_vpn_client(self._profile_id, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disconnect the client."""
+        await self.control_manager.async_set_vpn_client(self._profile_id, False)
+
+
+_NO_VPN = "Off"
+
+
+class FirewallaVpnSelect(FirewallaControlEntity, SelectEntity):
+    """Which VPN client a device, group, user or network goes through."""
+
+    _attr_icon = "mdi:vpn"
+    _attr_name = "VPN client"
+
+    def __init__(self, entry: FirewallaConfigEntry, target: ControlTarget) -> None:
+        """Initialize the select."""
+        super().__init__(entry, target)
+        self._attr_unique_id = f"{self._base_unique_id()}_vpn_client"
+
+    @property
+    def options(self) -> list[str]:
+        """Return Off and each client's name."""
+        return [_NO_VPN, *(c.name for c in self.control_manager.vpn_clients)]
+
+    @property
+    def current_option(self) -> str | None:
+        """Return the client in use, or Off."""
+        if self.control_target is None:
+            return None
+        profile = self.control_manager.target_vpn(self._target_key)
+        for client in self.control_manager.vpn_clients:
+            if client.profile_id == profile:
+                return client.name
+        return _NO_VPN if profile is None else profile
+
+    async def async_select_option(self, option: str) -> None:
+        """Send the target through a client, or stop."""
+        await self.control_manager.async_set_target_vpn(
+            self._target_key, None if option == _NO_VPN else option
         )
 
 

@@ -181,7 +181,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: FirewallaConfigEntry) ->
         wireless_manager=wireless_manager,
         alarm_manager=alarm_manager,
         flow_manager=flow_manager,
-        control_manager=FirewallaControlManager(coordinator, client),
+        control_manager=FirewallaControlManager(
+            coordinator,
+            client,
+            wans=lambda: [
+                (wan.uuid, wan.name) for wan in integration_manager.get_available_wans()
+            ],
+        ),
     )
     await async_reconcile_control_entities(hass, entry)
     entry.async_on_unload(

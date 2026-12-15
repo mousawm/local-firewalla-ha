@@ -2830,7 +2830,7 @@
       "fields": {
         "action": {
           "name": "Action",
-          "description": "Allow, block or disturb (slow down)."
+          "description": "Allow, block, disturb (slow down), qos (Smart Queue) or route (send through a WAN or VPN)."
         },
         "match": {
           "name": "Match",
@@ -2893,8 +2893,8 @@
           "description": "For disturb: moderate (the app's Annoying), high (Super Annoying) or custom."
         },
         "rate_limit": {
-          "name": "Speed limit (kbps)",
-          "description": "Custom Disturb: limit the speed to this many kbps."
+          "name": "Speed limit (Mbps)",
+          "description": "Custom Disturb or Smart Queue speed cap in Mbps."
         },
         "packet_loss": {
           "name": "Packet loss (%)",
@@ -2903,6 +2903,22 @@
         "delay": {
           "name": "Added delay (ms)",
           "description": "Custom Disturb: add this much latency."
+        },
+        "priority": {
+          "name": "Priority",
+          "description": "Smart Queue priority: high, medium or low."
+        },
+        "traffic_direction": {
+          "name": "Traffic direction",
+          "description": "Smart Queue: download or upload."
+        },
+        "via": {
+          "name": "Send through",
+          "description": "Route: the WAN or VPN client name (or id) the traffic goes out."
+        },
+        "strict": {
+          "name": "Strict",
+          "description": "Route: block the traffic while that WAN or VPN is down (on by default)."
         }
       }
     },
@@ -2973,8 +2989,8 @@
           "description": "For disturb: moderate (the app's Annoying), high (Super Annoying) or custom."
         },
         "rate_limit": {
-          "name": "Speed limit (kbps)",
-          "description": "Custom Disturb: limit the speed to this many kbps."
+          "name": "Speed limit (Mbps)",
+          "description": "Custom Disturb or Smart Queue speed cap in Mbps."
         },
         "packet_loss": {
           "name": "Packet loss (%)",
@@ -2987,6 +3003,22 @@
         "entry_id": {
           "name": "Config entry ID (Optional)",
           "description": "Only needed with more than one Firewalla box."
+        },
+        "priority": {
+          "name": "Priority",
+          "description": "Smart Queue priority: high, medium or low."
+        },
+        "traffic_direction": {
+          "name": "Traffic direction",
+          "description": "Smart Queue: download or upload."
+        },
+        "via": {
+          "name": "Send through",
+          "description": "Route: the WAN or VPN client name (or id) the traffic goes out."
+        },
+        "strict": {
+          "name": "Strict",
+          "description": "Route: block the traffic while that WAN or VPN is down (on by default)."
         }
       }
     },
@@ -3003,6 +3035,46 @@
           "description": "Only needed with more than one Firewalla box."
         }
       }
+    },
+    "set_vpn_client": {
+      "name": "Connect VPN client",
+      "description": "Turn one of the box's VPN client profiles on or off, like its switch on the app's VPN Client page.",
+      "fields": {
+        "vpn": {
+          "name": "VPN client",
+          "description": "The profile's name or id (see list VPN)."
+        },
+        "connected": {
+          "name": "Connected",
+          "description": "On to connect, off to disconnect."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "set_target_vpn": {
+      "name": "Use VPN client",
+      "description": "Send a device, group, user or network through a VPN client. Leave the VPN empty to stop.",
+      "fields": {
+        "target": {
+          "name": "Target",
+          "description": "A device MAC or IP, a group, user or network name, or a `group:5` style id."
+        },
+        "vpn": {
+          "name": "VPN client",
+          "description": "The profile's name or id; empty turns it off."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "list_vpn": {
+      "name": "List VPN",
+      "description": "List the box's VPN client profiles and the WANs and VPNs a route can use."
     }
   }
 }
