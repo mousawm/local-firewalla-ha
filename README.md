@@ -31,6 +31,10 @@ from Home Assistant:
 | **VPN Server** (OpenVPN on/off) | panel Network page, `vpn_server` switch |
 | **Scan** (External Open Ports, System Vulnerabilities with Automatic Scan, Port Forwarding list) | panel Scan page, `Scan open ports` / `Scan system vulnerabilities` buttons, `Open ports from Internet` / `Vulnerabilities found` sensors, `auto_scan` switch, `scan`, `get_scan_results` |
 | **Services** (DNS over HTTPS, Unbound, Custom DNS Rules, NTP Intercept) | panel Services page, `dns_over_https` / `unbound` / `ntp_intercept` switches, `add_dns_override` |
+| **Users** (create, rename, delete, Manage Devices) | panel Users page and a Devices / User card on each user's page, `create_user`, `rename_user`, `delete_user`, `set_user_devices` |
+| **New Device Quarantine** (on/off, quarantine group) | panel All Features page, `new_device_quarantine` switch, `set_quarantine_group` |
+| **DDNS** (on/off) | panel All Features page, `ddns` switch |
+| **Data Usage** (monthly data plan, reset day, use this cycle) | panel All Features page, `data_plan` switch, `Data plan` / `Data plan reset day` numbers, `Data plan used` sensor, `set_data_plan` |
 | **Device Active Protect** (main switch, Restart Learning per device) | panel Protect page and a row on each device page, `device_active_protect` switch, `dap_restart_learning` |
 | **Disturb** (Annoying, Super Annoying or Custom speed / packet loss / delay, on an app, domain, IP, network or the Internet) | panel Rules page, `add_rule` / `update_rule` with `action: disturb` |
 | **Rule names** | the Name field on new rules and "Name & Notes" on any rule, `name` in `add_rule` / `update_rule` |
@@ -137,6 +141,26 @@ data:
   domain: nas.home
   address: 192.168.1.20
 ```
+
+Users and the data plan:
+
+```yaml
+action: local_firewalla.create_user
+data:
+  name: Kids
+---
+action: local_firewalla.set_user_devices
+data:
+  user: Kids
+  devices: [Pixel-7-Pro, 192.168.1.40]
+---
+action: local_firewalla.set_data_plan
+data:
+  total_gb: 1000      # 1 TB
+  reset_day: 1
+```
+
+Router/bridge Mode, Social Hour, Incognito Mode, Firewalla Web, the setup wizard and Wi-Fi Test stay in the Firewalla app: changing Mode from Home Assistant could cut the network off, and the others are either not settings or their format on the box is not confirmed yet.
 
 The vulnerability scan reports the device, service, port and user name of each weak login. The password the box found is never stored in Home Assistant. Device Active Protect's Mode and Apply To, DNS over VPN and the RADIUS server stay in the Firewalla app for now.
 

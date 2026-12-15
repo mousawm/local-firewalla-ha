@@ -1035,6 +1035,16 @@ class FirewallaApiClient:
             target=DEFAULT_INIT_TARGET,
         )
 
+    async def async_set_item(
+        self, item: str, value: dict[str, object], target: str = DEFAULT_INIT_TARGET
+    ) -> dict[str, object]:
+        """Send one `set` item (rename a user, the data plan ...)."""
+        return await self._async_send_local_message(
+            message_type=_SET_MESSAGE_TYPE,
+            data={_COMMAND_ITEM_KEY: item, _COMMAND_VALUE_KEY: value},
+            target=target,
+        )
+
     async def async_run_command(
         self,
         item: str,

@@ -3129,6 +3129,102 @@
           "description": "Only needed with more than one Firewalla box."
         }
       }
+    },
+    "create_user": {
+      "name": "Create user",
+      "description": "Create a user, like the app's Create User.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "The user's name."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "rename_user": {
+      "name": "Rename user",
+      "description": "Rename a user.",
+      "fields": {
+        "user": {
+          "name": "User",
+          "description": "The user's name or a `user:7` style id."
+        },
+        "name": {
+          "name": "New name",
+          "description": "The user's new name."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "delete_user": {
+      "name": "Delete user",
+      "description": "Delete a user. Its devices stay on the network and keep their own settings.",
+      "fields": {
+        "user": {
+          "name": "User",
+          "description": "The user's name or a `user:7` style id."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "set_user_devices": {
+      "name": "Set user devices",
+      "description": "Make exactly these devices belong to a user, like the app's Manage Devices.",
+      "fields": {
+        "user": {
+          "name": "User",
+          "description": "The user's name or a `user:7` style id."
+        },
+        "devices": {
+          "name": "Devices",
+          "description": "Device MACs, IPs or names; empty removes every device."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "set_quarantine_group": {
+      "name": "Set quarantine group",
+      "description": "Pick the group New Device Quarantine puts new devices in.",
+      "fields": {
+        "group": {
+          "name": "Group",
+          "description": "The group's name or a `group:5` style id."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "set_data_plan": {
+      "name": "Set data plan",
+      "description": "Set the monthly data plan, like the app's Data Usage page.",
+      "fields": {
+        "total_gb": {
+          "name": "Data plan (GB)",
+          "description": "The plan size in GB (1 TB = 1000 GB)."
+        },
+        "reset_day": {
+          "name": "Reset day",
+          "description": "The day of the month the plan starts again."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
     }
   }
 }

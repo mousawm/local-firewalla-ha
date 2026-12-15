@@ -1323,6 +1323,12 @@ async def test_setup_multiple_entries_registers_domain_services_once(
             (DOMAIN, "get_scan_results"),
             (DOMAIN, "add_dns_override"),
             (DOMAIN, "dap_restart_learning"),
+            (DOMAIN, "create_user"),
+            (DOMAIN, "rename_user"),
+            (DOMAIN, "delete_user"),
+            (DOMAIN, "set_user_devices"),
+            (DOMAIN, "set_quarantine_group"),
+            (DOMAIN, "set_data_plan"),
         ]
     )
     assert set(hass.services.async_services()[DOMAIN]) == {
@@ -1344,6 +1350,12 @@ async def test_setup_multiple_entries_registers_domain_services_once(
         "get_scan_results",
         "add_dns_override",
         "dap_restart_learning",
+        "create_user",
+        "rename_user",
+        "delete_user",
+        "set_user_devices",
+        "set_quarantine_group",
+        "set_data_plan",
         SERVICE_ARCHIVE_ALARMS,
         SERVICE_DELETE_ALARMS,
         SERVICE_GET_FLOW_REPORT,

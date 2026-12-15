@@ -304,6 +304,7 @@ class _FakeClient:
         self.features: list[tuple[str, bool]] = []
         self.commands: list[tuple[str, dict[str, Any] | None]] = []
         self.replies: dict[str, dict[str, Any]] = {}
+        self.sets: list[tuple[str, dict[str, Any], str]] = []
 
     async def async_set_feature(self, feature: str, enabled: bool) -> None:
         self.features.append((feature, enabled))
@@ -319,6 +320,12 @@ class _FakeClient:
     ) -> dict[str, Any]:
         self.commands.append((item, value))
         return self.replies.get(item, {})
+
+    async def async_set_item(
+        self, item: str, value: dict[str, Any], target: str = "0.0.0.0"
+    ) -> dict[str, Any]:
+        self.sets.append((item, value, target))
+        return {}
 
     async def async_create_rule_raw(self, value: dict[str, Any]) -> str:
         self.created.append(value)
@@ -1787,6 +1794,7 @@ async def test_network_services_and_entities(hass: HomeAssistant) -> None:
         patch(
             f"{client}.async_run_command", new=AsyncMock(return_value=_WEAK_SCAN)
         ) as run_command,
+        patch(f"{client}.async_set_item", new=AsyncMock(return_value={})) as set_item,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -1831,6 +1839,31 @@ async def test_network_services_and_entities(hass: HomeAssistant) -> None:
             DOMAIN, "dap_restart_learning", {"target": TV}, blocking=True
         )
         assert run_command.await_args.args[0] == "dap"
+
+        # Users and the data plan.
+        await hass.services.async_call(
+            DOMAIN, "create_user", {"name": "Kids"}, blocking=True, return_response=True
+        )
+        assert run_command.await_args.args[0] == "tag:create"
+        await hass.services.async_call(
+            DOMAIN, "rename_user", {"user": "areen", "name": "Areen"}, blocking=True
+        )
+        assert set_item.await_args.args == ("tag", {"name": "Areen"})
+        await hass.services.async_call(
+            DOMAIN,
+            "set_user_devices",
+            {"user": "user:7", "devices": [TV]},
+            blocking=True,
+        )
+        assert set_policy.await_args_list[-2].args == (TV, {"userTags": ["7"]})
+        await hass.services.async_call(
+            DOMAIN, "set_data_plan", {"total_gb": 500, "reset_day": 2}, blocking=True
+        )
+        assert set_item.await_args.args[0] == "dataPlan"
+        assert set_item.await_args.args[1]["total"] == 500_000_000_000
+        assert ids["license-123_control_box_box_data_plan_total"]
+        assert ids["license-123_control_box_box_data_plan_reset_day"]
+        assert ids["license-123_control_box_box_data_plan_used"]
 
         await hass.services.async_call(
             DOMAIN,
@@ -2122,3 +2155,119 @@ async def test_dap_ntp_and_auto_scan_switches() -> None:
     manager._coordinator.last_init_payload = payload  # a new payload: rebuilt
     await manager.async_set_toggle(box.unique_key, "auto_scan", True)
     assert client.policies[-1][1]["weak_password_scan"]["cron"] == "0 3 * * *"
+
+
+async def test_users_create_rename_delete_and_devices() -> None:
+    manager, client, coordinator = _manager()
+    client.replies = {"tag:create": {"uid": "12", "name": "Kids"}}
+    areen = _key(manager, TargetKind.USER, "7")
+    assert [d.mac for d in manager.user_devices(areen)] == [PHONE]
+
+    assert await manager.async_create_user(" Kids ") == "12"
+    item, value = client.commands[-1]
+    assert item == "tag:create"
+    assert value["name"] == "Kids" and value["obj"] == {"type": "user"}
+    assert len(value["affiliated"]["name"]) == 8 and value["affiliated"]["obj"] == {}
+    for bad in ("", "AREEN"):
+        with pytest.raises(FirewallaControlError):
+            await manager.async_create_user(bad)
+
+    await manager.async_rename_user(areen, "Areen K")
+    assert client.sets[-1] == ("tag", {"name": "Areen K"}, "7")
+    with pytest.raises(FirewallaControlError):
+        await manager.async_rename_user(_key(manager, TargetKind.GROUP, "5"), "x")
+
+    # The TV joins areen; the phone leaves. The TV keeps its IOT group.
+    tv = _key(manager, TargetKind.DEVICE, TV)
+    await manager.async_set_user_devices(areen, [tv])
+    assert client.policies[-2:] == [
+        (TV, {"userTags": ["7"]}),
+        (PHONE, {"userTags": []}),
+    ]
+    with pytest.raises(FirewallaControlError):
+        await manager.async_set_user_devices(areen, [areen])
+
+    client.policies.clear()
+    await manager.async_delete_user(areen)
+    assert client.policies == [(PHONE, {"userTags": []})]
+    assert client.commands[-2:] == [
+        ("tag:remove", {"uid": "7", "name": "areen"}),
+        ("tag:remove", {"uid": "8", "forceDetach": True}),
+    ]
+    assert coordinator.refreshes >= 4
+
+
+async def test_device_in_a_users_hidden_group_leaves_it() -> None:
+    manager, client, _ = _manager()
+    payload = manager._coordinator.last_init_payload
+    payload["hosts"][0]["policy"]["tags"] = ["5", "8"]  # IOT and areen's group
+    areen = _key(manager, TargetKind.USER, "7")
+    tv = _key(manager, TargetKind.DEVICE, TV)
+    assert tv in {d.unique_key for d in manager.user_devices(areen)}
+    await manager.async_set_user_devices(areen, [])
+    assert (TV, {"userTags": [], "tags": ["5"]}) in client.policies
+
+
+async def test_quarantine_and_data_plan() -> None:
+    manager, client, coordinator = _manager()
+    payload = coordinator.last_init_payload
+    payload["runtimeFeatures"] = {"new_device_tag": False, "data_plan": False}
+    box = _key(manager, TargetKind.BOX, "box")
+    assert manager.quarantine == {"group": None, "group_name": None}
+    with pytest.raises(FirewallaControlError):
+        await manager.async_set_toggle(box, "new_device_quarantine", True)
+
+    await manager.async_set_quarantine_group(_key(manager, TargetKind.GROUP, "5"))
+    assert client.policies[-1] == (
+        "0.0.0.0",
+        {"newDeviceTag": {"tag": "5", "state": True}},
+    )
+    payload = {**payload, "policy": {**payload["policy"], "newDeviceTag": {"tag": "5"}}}
+    coordinator.last_init_payload = payload
+    assert manager.quarantine == {"group": "5", "group_name": "IOT"}
+    await manager.async_set_toggle(box, "new_device_quarantine", True)
+    assert client.features[-1] == ("new_device_tag", True)
+    assert client.policies[-1] == (
+        "0.0.0.0",
+        {"newDeviceTag": {"tag": "5", "state": True}},
+    )
+
+    await manager.async_set_toggle(box, "ddns", False)
+    assert client.features[-1] == ("ddns", False)
+
+    assert manager.data_plan["total"] is None
+    with pytest.raises(FirewallaControlError):
+        await manager.async_set_data_plan(reset_day=5)
+    await manager.async_set_data_plan(total_gb=1000, reset_day=5)
+    assert client.sets[-1] == (
+        "dataPlan",
+        {"total": 1_000_000_000_000, "date": 5, "wanConfs": {}},
+        "0.0.0.0",
+    )
+    # Saving a plan turns the Monthly Data Plan on, as the app does.
+    assert client.features[-1] == ("data_plan", True)
+
+    coordinator.last_init_payload = {
+        **payload,
+        "dataUsagePlan": {"total": 500_000_000_000, "date": 3, "wanConfs": {"w": {}}},
+        "monthlyDataUsage": {
+            "totalDownload": 100_000_000_000,
+            "totalUpload": 25_000_000_000,
+            "monthlyBeginTs": 1,
+            "monthlyEndTs": 2,
+        },
+    }
+    plan = manager.data_plan
+    assert (plan["total"], plan["reset_day"], plan["used"]) == (
+        500_000_000_000,
+        3,
+        125_000_000_000,
+    )
+    await manager.async_set_data_plan(reset_day=10)
+    assert client.sets[-1][1] == {
+        "total": 500_000_000_000,
+        "date": 10,
+        "wanConfs": {"w": {}},
+    }
+    with pytest.raises(FirewallaControlError):
+        await manager.async_set_data_plan(reset_day=40)

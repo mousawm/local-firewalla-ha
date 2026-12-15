@@ -64,7 +64,7 @@ PANEL_ELEMENT = "local-firewalla-panel"
 PANEL_STATIC_URL = "/local_firewalla_static"
 PANEL_TITLE = "Firewalla"
 PANEL_ICON = "mdi:wall-fire"
-_PANEL_VERSION = "3.5.0"
+_PANEL_VERSION = "3.6.0"
 _DATA_SETUP_DONE = f"{DOMAIN}_controls_setup_done"
 
 SERVICE_BLOCK = "block"
@@ -86,6 +86,12 @@ SERVICE_GET_SCAN_RESULTS = "get_scan_results"
 SERVICE_ADD_DNS_OVERRIDE = "add_dns_override"
 SERVICE_DAP_RESTART_LEARNING = "dap_restart_learning"
 SCAN_KINDS = ("open_ports", "vulnerabilities", "stop")
+SERVICE_CREATE_USER = "create_user"
+SERVICE_RENAME_USER = "rename_user"
+SERVICE_DELETE_USER = "delete_user"
+SERVICE_SET_USER_DEVICES = "set_user_devices"
+SERVICE_SET_QUARANTINE_GROUP = "set_quarantine_group"
+SERVICE_SET_DATA_PLAN = "set_data_plan"
 
 
 # --- lookup ----------------------------------------------------------------
@@ -475,6 +481,50 @@ async def _handle_dap_restart_learning(call: ServiceCall) -> None:
     await manager.async_dap_restart_learning(target.unique_key)
 
 
+async def _handle_create_user(call: ServiceCall) -> dict[str, Any]:
+    manager = _manager_for(call.hass, call.data.get("entry_id"))
+    return {"user_id": await manager.async_create_user(call.data["name"])}
+
+
+async def _handle_rename_user(call: ServiceCall) -> None:
+    manager, user = resolve_target(
+        call.hass, call.data["user"], call.data.get("entry_id")
+    )
+    await manager.async_rename_user(user.unique_key, call.data["name"])
+
+
+async def _handle_delete_user(call: ServiceCall) -> None:
+    manager, user = resolve_target(
+        call.hass, call.data["user"], call.data.get("entry_id")
+    )
+    await manager.async_delete_user(user.unique_key)
+
+
+async def _handle_set_user_devices(call: ServiceCall) -> None:
+    manager, user = resolve_target(
+        call.hass, call.data["user"], call.data.get("entry_id")
+    )
+    devices = [
+        resolve_target(call.hass, device, call.data.get("entry_id"))[1].unique_key
+        for device in call.data.get("devices") or []
+    ]
+    await manager.async_set_user_devices(user.unique_key, devices)
+
+
+async def _handle_set_quarantine_group(call: ServiceCall) -> None:
+    manager, group = resolve_target(
+        call.hass, call.data["group"], call.data.get("entry_id")
+    )
+    await manager.async_set_quarantine_group(group.unique_key)
+
+
+async def _handle_set_data_plan(call: ServiceCall) -> None:
+    manager = _manager_for(call.hass, call.data.get("entry_id"))
+    await manager.async_set_data_plan(
+        total_gb=call.data.get("total_gb"), reset_day=call.data.get("reset_day")
+    )
+
+
 async def _handle_set_adblock_mode(call: ServiceCall) -> None:
     manager = _manager_for(call.hass, call.data.get("entry_id"))
     await manager.async_set_adblock_mode(call.data["mode"])
@@ -627,6 +677,68 @@ def _async_register_services(hass: HomeAssistant) -> None:
             }
         ),
         supports_response=SupportsResponse.OPTIONAL,
+    )
+    entry_schema = {vol.Optional("entry_id"): cv.string}
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_CREATE_USER,
+        _handle_create_user,
+        schema=vol.Schema({vol.Required("name"): cv.string, **entry_schema}),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_RENAME_USER,
+        _handle_rename_user,
+        schema=vol.Schema(
+            {
+                vol.Required("user"): cv.string,
+                vol.Required("name"): cv.string,
+                **entry_schema,
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_DELETE_USER,
+        _handle_delete_user,
+        schema=vol.Schema({vol.Required("user"): cv.string, **entry_schema}),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_USER_DEVICES,
+        _handle_set_user_devices,
+        schema=vol.Schema(
+            {
+                vol.Required("user"): cv.string,
+                vol.Optional("devices", default=[]): vol.All(
+                    cv.ensure_list, [cv.string]
+                ),
+                **entry_schema,
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_QUARANTINE_GROUP,
+        _handle_set_quarantine_group,
+        schema=vol.Schema({vol.Required("group"): cv.string, **entry_schema}),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_DATA_PLAN,
+        _handle_set_data_plan,
+        schema=vol.Schema(
+            {
+                vol.Optional("total_gb"): vol.All(
+                    vol.Coerce(float), vol.Range(min=0.001)
+                ),
+                vol.Optional("reset_day"): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=31)
+                ),
+                **entry_schema,
+            }
+        ),
     )
     hass.services.async_register(
         DOMAIN,
@@ -785,6 +897,13 @@ def _entry_view(entry: Any, manager: FirewallaControlManager) -> dict[str, Any]:
         "vpn_clients": [c.as_dict() for c in manager.vpn_clients],
         "exits": manager.exits,
         "scan": manager.scan_results,
+        "quarantine": manager.quarantine,
+        "data_plan": manager.data_plan,
+        "user_devices": {
+            t.unique_key: [d.unique_key for d in manager.user_devices(t.unique_key)]
+            for t in snapshot.targets.values()
+            if t.kind is TargetKind.USER
+        },
         "targets": [
             {
                 **t.as_dict(),
@@ -1111,6 +1230,51 @@ async def _ws_scan(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) ->
 @require_admin
 @websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/controls/users",
+        vol.Required("entry_id"): str,
+        vol.Required("action"): vol.In(
+            ("create", "rename", "delete", "devices", "quarantine", "data_plan")
+        ),
+        vol.Optional("target"): str,
+        vol.Optional("name"): str,
+        vol.Optional("devices"): [str],
+        vol.Optional("total_gb"): vol.Any(None, vol.Coerce(float)),
+        vol.Optional("reset_day"): vol.Any(None, vol.Coerce(int)),
+    }
+)
+@async_response
+async def _ws_users(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    """Users page, New Device Quarantine and the data plan."""
+    try:
+        manager = _manager_for(hass, msg["entry_id"])
+        action = msg["action"]
+        target = str(msg.get("target") or "")
+        result: dict[str, Any] = {"ok": True}
+        if action == "create":
+            result["user_id"] = await manager.async_create_user(
+                str(msg.get("name") or "")
+            )
+        elif action == "rename":
+            await manager.async_rename_user(target, str(msg.get("name") or ""))
+        elif action == "delete":
+            await manager.async_delete_user(target)
+        elif action == "devices":
+            await manager.async_set_user_devices(target, list(msg.get("devices") or []))
+        elif action == "quarantine":
+            await manager.async_set_quarantine_group(target)
+        else:
+            await manager.async_set_data_plan(
+                total_gb=msg.get("total_gb"), reset_day=msg.get("reset_day")
+            )
+    except Exception as err:
+        _ws_error(connection, msg, err)
+        return
+    connection.send_result(msg["id"], result)
+
+
+@require_admin
+@websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/controls/refresh",
         vol.Required("entry_id"): str,
     }
@@ -1144,6 +1308,7 @@ async def async_setup_controls_api(hass: HomeAssistant) -> None:
             _ws_rule,
             _ws_vpn,
             _ws_scan,
+            _ws_users,
             _ws_refresh,
         ):
             websocket_api.async_register_command(hass, handler)

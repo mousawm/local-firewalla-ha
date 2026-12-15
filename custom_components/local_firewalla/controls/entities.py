@@ -144,11 +144,17 @@ def _limit_pairs(entry: FirewallaConfigEntry) -> list[tuple[ControlTarget, str]]
 
 
 def build_control_numbers(entry: FirewallaConfigEntry) -> list[NumberEntity]:
-    """Return one daily-limit number per picked target and time limit."""
-    return [
+    """Return daily-limit numbers, and the data plan numbers on the box."""
+    numbers: list[NumberEntity] = [
         FirewallaTimeLimitNumber(entry, target, key)
         for target, key in _limit_pairs(entry)
     ]
+    box = _picked_box(entry)
+    if box is not None:
+        numbers.extend(
+            FirewallaDataPlanNumber(entry, box, kind) for kind in ("total", "reset_day")
+        )
+    return numbers
 
 
 def _picked_box(entry: FirewallaConfigEntry) -> ControlTarget | None:
@@ -169,6 +175,7 @@ def build_control_sensors(entry: FirewallaConfigEntry) -> list[SensorEntity]:
     box = _picked_box(entry)
     if box is not None:
         sensors.extend(FirewallaScanSensor(entry, box, kind) for kind in _SCAN_SENSORS)
+        sensors.append(FirewallaDataPlanUsedSensor(entry, box))
     return sensors
 
 
@@ -799,4 +806,88 @@ class FirewallaScanSensor(FirewallaControlEntity, SensorEntity):
             "scanning": bool(result.get("scanning")),
             "last_scan": result.get("last_scan"),
             "devices_scanned": result.get("devices_scanned"),
+        }
+
+
+# --- Data Usage: the monthly data plan ------------------------------------------
+
+
+class FirewallaDataPlanNumber(FirewallaControlEntity, NumberEntity):
+    """The app's Data Plan size (GB) and Reset Date."""
+
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self, entry: FirewallaConfigEntry, target: ControlTarget, kind: str
+    ) -> None:
+        """Initialize the number."""
+        super().__init__(entry, target)
+        self._kind = kind
+        self._attr_unique_id = f"{self._base_unique_id()}_data_plan_{kind}"
+        self._attr_native_min_value = 1
+        self._attr_native_step = 1
+        if kind == "total":
+            self._attr_name = "Data plan"
+            self._attr_icon = "mdi:chart-donut"
+            self._attr_native_unit_of_measurement = "GB"
+            self._attr_native_max_value = 1_000_000
+        else:
+            self._attr_name = "Data plan reset day"
+            self._attr_icon = "mdi:calendar-refresh"
+            self._attr_native_max_value = 31
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the plan size in GB, or the day of the month it resets."""
+        plan = self.control_manager.data_plan
+        if self._kind == "total":
+            total = plan.get("total")
+            return round(total / 1000**3, 2) if total else None
+        day = plan.get("reset_day")
+        return float(day) if day else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Write the data plan."""
+        if self._kind == "total":
+            await self.control_manager.async_set_data_plan(total_gb=value)
+        else:
+            await self.control_manager.async_set_data_plan(reset_day=int(value))
+
+
+def _gb(value: Any) -> float | None:
+    return round(value / 1000**3, 2) if isinstance(value, int | float) else None
+
+
+class FirewallaDataPlanUsedSensor(FirewallaControlEntity, SensorEntity):
+    """How much of the monthly data plan this cycle has used."""
+
+    _attr_icon = "mdi:chart-donut"
+    _attr_native_unit_of_measurement = "%"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, entry: FirewallaConfigEntry, target: ControlTarget) -> None:
+        """Initialize the sensor."""
+        super().__init__(entry, target)
+        self._attr_name = "Data plan used"
+        self._attr_unique_id = f"{self._base_unique_id()}_data_plan_used"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the share of the plan used this cycle."""
+        plan = self.control_manager.data_plan
+        if not plan.get("total") or plan.get("used") is None:
+            return None
+        return round(float(plan["used"]) / float(plan["total"]) * 100, 1)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the plan and the cycle in GB."""
+        plan = self.control_manager.data_plan
+        end = plan.get("cycle_end")
+        return {
+            "used_gb": _gb(plan.get("used")),
+            "plan_gb": _gb(plan.get("total")),
+            "reset_day": plan.get("reset_day"),
+            "cycle_end": datetime.fromtimestamp(end, UTC).isoformat() if end else None,
         }

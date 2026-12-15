@@ -399,6 +399,12 @@ Services added after 1.0.0:
 - `local_firewalla.get_scan_results`
 - `local_firewalla.add_dns_override`
 - `local_firewalla.dap_restart_learning`
+- `local_firewalla.create_user`
+- `local_firewalla.rename_user`
+- `local_firewalla.delete_user`
+- `local_firewalla.set_user_devices`
+- `local_firewalla.set_quarantine_group`
+- `local_firewalla.set_data_plan`
 
 ## Installation
 

@@ -363,6 +363,37 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         PolicyShape.STATE,
         (TargetKind.BOX,),
     ),
+    # All Features > New Device Quarantine: the `new_device_tag` feature;
+    # the box policy `newDeviceTag: {state, tag}` names the quarantine group.
+    PolicyToggle(
+        "new_device_quarantine",
+        "New Device Quarantine",
+        "mdi:shield-account-outline",
+        "newDeviceTag",
+        PolicyShape.STATE,
+        (TargetKind.BOX,),
+        feature="new_device_tag",
+    ),
+    # All Features > DDNS.
+    PolicyToggle(
+        "ddns",
+        "DDNS",
+        "mdi:web",
+        "",
+        PolicyShape.BOOL,
+        (TargetKind.BOX,),
+        feature="ddns",
+    ),
+    # All Features > Data Usage > Monthly Data Plan.
+    PolicyToggle(
+        "data_plan",
+        "Monthly Data Plan",
+        "mdi:chart-donut",
+        "",
+        PolicyShape.BOOL,
+        (TargetKind.BOX,),
+        feature="data_plan",
+    ),
 )
 POLICY_TOGGLES_BY_KEY: Final = {toggle.key: toggle for toggle in POLICY_TOGGLES}
 

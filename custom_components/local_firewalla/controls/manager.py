@@ -19,8 +19,9 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import secrets
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -42,10 +43,13 @@ from .catalog import (
     TargetKind,
 )
 from .model import (
+    BOX_POLICY_TARGET,
     BlockState,
     ControlSnapshot,
     ControlTarget,
     TimeLimitState,
+    _as_float,
+    _as_list,
     build_control_snapshot,
     build_toggle_value,
 )
@@ -71,6 +75,9 @@ from .scan import (
     parse_vulnerability_scan,
 )
 from .vpn import VpnClient, build_box_vpn_policy, build_vpn_clients, target_vpn
+
+# The app names a user's hidden device group with 8 of these.
+_USER_GROUP_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"
 
 # Automatic Scan needs a cron schedule; nightly at 3:00 when the app set none.
 AUTO_SCAN_DEFAULT_CRON = "0 3 * * *"
@@ -401,6 +408,17 @@ class FirewallaControlManager:
             box_rule = (
                 target.policy.get(toggle.policy_key) if toggle.policy_key else None
             )
+            if turn_on and toggle.key == "new_device_quarantine":
+                quarantine = box_rule if isinstance(box_rule, dict) else {}
+                if not quarantine.get("tag"):
+                    raise FirewallaControlError(
+                        "Pick the quarantine group first (set_quarantine_group)"
+                    )
+                if quarantine.get("state") is not True:
+                    await self._client.async_set_target_policy(
+                        target.policy_target,
+                        {"newDeviceTag": {**quarantine, "state": True}},
+                    )
             if (
                 turn_on
                 and toggle.key == "ntp_intercept"
@@ -882,3 +900,200 @@ class FirewallaControlManager:
                 "body": {"state": "learning"},
             },
         )
+
+    # --- Users ---------------------------------------------------------------------
+
+    def _user(self, unique_key: str) -> ControlTarget:
+        target = self.require_target(unique_key)
+        if target.kind is not TargetKind.USER:
+            raise FirewallaControlError(f"{target.name} is not a user")
+        return target
+
+    def _affiliated_group(self, user_id: str) -> str | None:
+        users = self._coordinator.last_init_payload or {}
+        section = users.get("userTags") if isinstance(users, Mapping) else None
+        tag = section.get(user_id) if isinstance(section, Mapping) else None
+        group = tag.get("affiliatedTag") if isinstance(tag, Mapping) else None
+        return str(group) if group else None
+
+    def user_devices(self, unique_key: str) -> list[ControlTarget]:
+        """Return the devices that belong to a user, as the app lists them."""
+        user = self._user(unique_key)
+        refs = set(user.rule_tags)
+        return [
+            t
+            for t in self.snapshot.targets.values()
+            if t.kind is TargetKind.DEVICE and refs & set(t.parent_tags)
+        ]
+
+    async def async_create_user(self, name: str) -> str | None:
+        """Create a user like the app's Create User (with its device group)."""
+        name = name.strip()
+        if not name:
+            raise FirewallaControlError("A user needs a name")
+        if any(
+            t.kind is TargetKind.USER and t.name.lower() == name.lower()
+            for t in self.snapshot.targets.values()
+        ):
+            raise FirewallaControlError(f"There is already a user called {name}")
+        # The app names the user's hidden device group with a random code.
+        code = "".join(secrets.choice(_USER_GROUP_CHARS) for _ in range(8))
+        result = await self._client.async_run_command(
+            "tag:create",
+            {
+                "name": name,
+                "obj": {"type": "user"},
+                "affiliated": {"name": code, "obj": {}},
+            },
+        )
+        await self._coordinator.async_request_refresh()
+        uid = result.get("uid") if isinstance(result, Mapping) else None
+        return str(uid) if uid is not None else None
+
+    async def async_rename_user(self, unique_key: str, name: str) -> None:
+        """Rename a user."""
+        user = self._user(unique_key)
+        if not name.strip():
+            raise FirewallaControlError("A user needs a name")
+        await self._client.async_set_item(
+            "tag", {"name": name.strip()}, target=user.target_id
+        )
+        await self._coordinator.async_request_refresh()
+
+    async def async_delete_user(self, unique_key: str) -> None:
+        """Delete a user and its hidden device group; its devices stay."""
+        user = self._user(unique_key)
+        for device in self.user_devices(unique_key):
+            await self._set_device_user(device, None)
+        await self._client.async_run_command(
+            "tag:remove", {"uid": user.target_id, "name": user.name}
+        )
+        group = self._affiliated_group(user.target_id)
+        if group:
+            await self._client.async_run_command(
+                "tag:remove", {"uid": group, "forceDetach": True}
+            )
+        await self._coordinator.async_request_refresh()
+
+    async def _set_device_user(
+        self, device: ControlTarget, user: ControlTarget | None
+    ) -> None:
+        """Put a device in one user (or none), like the app's Manage Devices."""
+        groups = [str(g) for g in _as_list(device.policy.get("tags"))]
+        # Leave every user's hidden device group; keep ordinary groups.
+        hidden = {
+            str(g)
+            for t in self.snapshot.targets.values()
+            if t.kind is TargetKind.USER
+            for g in [self._affiliated_group(t.target_id)]
+            if g
+        }
+        value: dict[str, Any] = {
+            "userTags": [user.target_id] if user is not None else []
+        }
+        kept = [g for g in groups if g not in hidden]
+        if kept != groups:
+            value["tags"] = kept
+        await self._client.async_set_target_policy(device.policy_target, value)
+
+    async def async_set_user_devices(
+        self, unique_key: str, device_keys: list[str]
+    ) -> None:
+        """Make exactly these devices belong to the user."""
+        user = self._user(unique_key)
+        wanted = []
+        for key in device_keys:
+            device = self.require_target(key)
+            if device.kind is not TargetKind.DEVICE:
+                raise FirewallaControlError(f"{device.name} is not a device")
+            wanted.append(device)
+        current = {t.unique_key for t in self.user_devices(unique_key)}
+        wanted_keys = {t.unique_key for t in wanted}
+        for device in wanted:
+            if device.unique_key not in current:
+                await self._set_device_user(device, user)
+        for key in current - wanted_keys:
+            await self._set_device_user(self.require_target(key), None)
+        await self._coordinator.async_request_refresh()
+
+    # --- New Device Quarantine and Data Usage ----------------------------------------
+
+    @property
+    def quarantine(self) -> dict[str, Any]:
+        """Return the New Device Quarantine setting."""
+        rule = self._box_policy().get("newDeviceTag")
+        rule = rule if isinstance(rule, Mapping) else {}
+        group = str(rule.get("tag") or "") or None
+        target = self.snapshot.find(TargetKind.GROUP, group) if group else None
+        return {
+            "group": group,
+            "group_name": target.name if target else None,
+        }
+
+    async def async_set_quarantine_group(self, group_key: str) -> None:
+        """Pick the group new devices are put in."""
+        group = self.require_target(group_key)
+        if group.kind is not TargetKind.GROUP:
+            raise FirewallaControlError(f"{group.name} is not a group")
+        rule = self._box_policy().get("newDeviceTag")
+        rule = dict(rule) if isinstance(rule, Mapping) else {}
+        rule["tag"] = group.target_id
+        rule.setdefault("state", True)
+        await self._client.async_set_target_policy(
+            BOX_POLICY_TARGET, {"newDeviceTag": rule}
+        )
+        await self._coordinator.async_request_refresh()
+
+    @property
+    def data_plan(self) -> dict[str, Any]:
+        """Return the monthly data plan and this cycle's use (bytes)."""
+        payload = self._coordinator.last_init_payload or {}
+        plan = payload.get("dataUsagePlan")
+        plan = plan if isinstance(plan, Mapping) else {}
+        usage = payload.get("monthlyDataUsage")
+        usage = usage if isinstance(usage, Mapping) else {}
+        used = None
+        if "totalDownload" in usage or "totalUpload" in usage:
+            used = int(
+                (_as_float(usage.get("totalDownload")) or 0)
+                + (_as_float(usage.get("totalUpload")) or 0)
+            )
+        total = _as_float(plan.get("total"))
+        return {
+            "total": int(total) if total else None,
+            "reset_day": int(_as_float(plan.get("date")) or 1) if plan else None,
+            "used": used,
+            "cycle_start": _as_float(usage.get("monthlyBeginTs")),
+            "cycle_end": _as_float(usage.get("monthlyEndTs")),
+        }
+
+    async def async_set_data_plan(
+        self, *, total_gb: float | None = None, reset_day: int | None = None
+    ) -> None:
+        """Set the monthly data plan (size in GB, 1000-based like the app)."""
+        payload = self._coordinator.last_init_payload or {}
+        plan = payload.get("dataUsagePlan")
+        plan = dict(plan) if isinstance(plan, Mapping) else {}
+        if total_gb is not None:
+            if total_gb <= 0:
+                raise FirewallaControlError("The data plan must be above 0 GB")
+            plan["total"] = int(total_gb * 1000**3)
+        if reset_day is not None:
+            if not 1 <= reset_day <= 31:
+                raise FirewallaControlError("The reset day is 1 to 31")
+            plan["date"] = reset_day
+        if not plan.get("total"):
+            raise FirewallaControlError("Give the data plan size in GB")
+        await self._client.async_set_item(
+            "dataPlan",
+            {
+                "total": plan["total"],
+                "date": plan.get("date") or 1,
+                "wanConfs": plan.get("wanConfs") or {},
+            },
+        )
+        if "data_plan" in self.snapshot.features and not self.snapshot.features.get(
+            "data_plan"
+        ):
+            await self._client.async_set_feature("data_plan", True)
+        await self._coordinator.async_request_refresh()

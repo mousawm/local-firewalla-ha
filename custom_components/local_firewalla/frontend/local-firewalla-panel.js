@@ -171,6 +171,7 @@ const STYLE = `
   .row.static { cursor: default; }
   .row.static:hover { background: none; }
   .more-btn[disabled] { opacity: .5; cursor: default; }
+  .more-btn.red { color: var(--fw-red); }
   .row .ico {
     width: 40px; height: 40px; border-radius: 20px; background: var(--fw-card-2);
     display: grid; place-items: center; flex: none;
@@ -555,6 +556,12 @@ class LocalFirewallaPanel extends HTMLElement {
       } else if (v.page === "network") {
         title = "Network";
         body = this._networkPage();
+      } else if (v.page === "users") {
+        title = "Users";
+        body = this._usersPage();
+      } else if (v.page === "features") {
+        title = "All Features";
+        body = this._featuresPage();
       } else if (v.page === "scan") {
         title = "Scan";
         body = this._scanPage();
@@ -590,6 +597,8 @@ class LocalFirewallaPanel extends HTMLElement {
           ${nav("network", "mdi:router-network", "Network")}
           ${nav("scan", "mdi:radar", "Scan")}
           ${nav("services", "mdi:server-network", "Services")}
+          ${nav("users", "mdi:account-multiple", "Users")}
+          ${nav("features", "mdi:plus-circle-outline", "All Features")}
         </nav>
         <main class="${this._busy ? "busy" : ""}">
           <div class="topbar">
@@ -613,7 +622,7 @@ class LocalFirewallaPanel extends HTMLElement {
     const tab = (page, label) =>
       `<button class="${this._view.page === page ? "on" : ""}" data-nav="${page}">${label}</button>`;
     return `<div class="content" style="padding-bottom:0"><div class="segments">
-      ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("rules", "Rules")}${tab("box", "Protect")}${tab("controls", "Controls")}${tab("network", "Network")}${tab("scan", "Scan")}${tab("services", "Services")}
+      ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("rules", "Rules")}${tab("box", "Protect")}${tab("controls", "Controls")}${tab("network", "Network")}${tab("scan", "Scan")}${tab("services", "Services")}${tab("users", "Users")}${tab("features", "More")}
     </div></div>`;
   }
 
@@ -775,6 +784,7 @@ class LocalFirewallaPanel extends HTMLElement {
 
       ${this._vpnRow(t)}
       ${this._dapRow(t)}
+      ${this._userManage(t)}
 
       <div class="card">
         ${this._toggleCircles(t)}
@@ -1421,6 +1431,95 @@ class LocalFirewallaPanel extends HTMLElement {
     }, f.action === "qos" ? "Smart Queue rule added" : f.action === "route" ? "Route added" : "Rule added");
   }
 
+  _usersPage() {
+    const users = this._box.targets.filter((t) => t.kind === "user").sort((a, b) => a.name.localeCompare(b.name));
+    return `
+      <div class="card">
+        <div class="card-desc">Users let you control all the devices of one person together.</div>
+        <div class="picker" style="padding:4px 20px 12px">
+          <div style="display:flex;gap:10px;align-items:center"><input id="new-user" placeholder="Name" style="flex:1;min-width:0">
+          <button class="sheet-btn" data-user-create="1" style="flex:none;width:auto;padding:0 18px">Create User</button></div>
+        </div>
+      </div>
+      <div class="card">
+        ${users.length ? users.map((t) => this._listRow(t)).join("") : `<div class="empty">No users yet.</div>`}
+      </div>`;
+  }
+
+  _userManage(t) {
+    if (t.kind !== "user") return "";
+    const keys = (this._box.user_devices || {})[t.key] || [];
+    const devices = keys.map((k) => this._target(k)).filter(Boolean);
+    return `
+      <div class="card">
+        <div class="card-title"><span>Devices (${devices.length})</span></div>
+        ${devices.map((d) => this._listRow(d)).join("")}
+        <button class="more-btn" data-user-devs="${esc(t.key)}">Manage Devices</button>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>User</span></div>
+        <div class="picker" style="padding:4px 20px 12px">
+          <div style="display:flex;gap:10px;align-items:center"><input id="user-name" value="${esc(t.name)}" style="flex:1;min-width:0">
+          <button class="sheet-btn" data-user-rename="${esc(t.key)}" style="flex:none;width:auto;padding:0 18px">Rename</button></div>
+        </div>
+        <button class="more-btn red" data-user-delete="${esc(t.key)}">Delete User</button>
+      </div>`;
+  }
+
+  _userDevicesBody(s) {
+    const devices = this._box.targets.filter((t) => t.kind === "device")
+      .sort((a, b) => (s.picked.includes(b.key) - s.picked.includes(a.key)) || a.name.localeCompare(b.name));
+    return `<div class="picker">
+      ${devices.map((d) => `<label class="check"><input type="checkbox" data-udev="${esc(d.key)}" ${s.picked.includes(d.key) ? "checked" : ""}>
+        <span>${esc(d.name)}${d.ip ? ` · ${esc(d.ip)}` : ""}</span></label>`).join("")}
+      <button class="sheet-btn solo" data-udev-save="1" style="margin-top:16px">Save</button></div>`;
+  }
+
+  _featuresPage() {
+    const box = this._box.targets.find((t) => t.kind === "box");
+    if (!box) return `<div class="empty">Not available.</div>`;
+    const has = (key) => key in box.toggles;
+    const q = this._box.quarantine || {};
+    const groups = this._box.targets.filter((t) => t.kind === "group");
+    const plan = this._box.data_plan || {};
+    const gb = (v) => (v == null ? "" : v >= 1e12 ? `${(v / 1e12).toFixed(2)} TB` : `${(v / 1e9).toFixed(1)} GB`);
+    const pct = plan.total && plan.used != null ? Math.round((plan.used / plan.total) * 100) : null;
+    return `
+      ${has("new_device_quarantine") ? `
+      <div class="card">
+        <div class="card-title"><span>New Device Quarantine</span></div>
+        <div class="card-desc">New devices are put in the quarantine group automatically, so its rules apply until you move them.</div>
+        ${this._knob("New Device Quarantine", q.group_name ? `Group: ${q.group_name}` : "Pick a group first", box.toggles.new_device_quarantine, `data-ctl-toggle="new_device_quarantine"`)}
+        <div class="picker" style="padding:12px 20px"><label>Quarantine group</label>
+          <select data-quarantine="1">
+            <option value="">Pick a group…</option>
+            ${groups.map((g) => `<option value="${esc(g.key)}" ${g.target_id === q.group ? "selected" : ""}>${esc(g.name)}</option>`).join("")}
+          </select></div>
+      </div>` : ""}
+
+      ${has("ddns") ? `
+      <div class="card">
+        <div class="card-title"><span>DDNS</span></div>
+        <div class="card-desc">Keeps a domain name pointed at your changing public IP address, for the VPN Server and remote access.</div>
+        ${this._knob("DDNS", "", box.toggles.ddns, `data-ctl-toggle="ddns"`)}
+      </div>` : ""}
+
+      <div class="card">
+        <div class="card-title"><span>Data Usage</span></div>
+        <div class="card-desc">Track this month's Internet use against your plan.</div>
+        ${has("data_plan") ? this._knob("Monthly Data Plan", "", box.toggles.data_plan, `data-ctl-toggle="data_plan"`) : ""}
+        ${plan.used != null ? `<div class="note" style="padding:6px 20px">${gb(plan.used)} used${plan.total ? ` of ${gb(plan.total)} (${pct}%)` : ""} this cycle</div>
+          ${plan.total ? `<div style="margin:4px 20px 8px;height:8px;border-radius:4px;background:var(--fw-line)"><div style="height:8px;border-radius:4px;width:${Math.min(100, pct)}%;background:${pct >= 100 ? "var(--fw-red)" : "var(--fw-blue)"}"></div></div>` : ""}` : ""}
+        <div class="picker" style="padding:12px 20px">
+          <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+            <div style="flex:1;min-width:110px"><label>Data plan (GB)</label><input id="plan-gb" type="number" min="1" value="${plan.total ? Math.round(plan.total / 1e9) : ""}"></div>
+            <div style="flex:1;min-width:110px"><label>Reset day</label><input id="plan-day" type="number" min="1" max="31" value="${plan.reset_day || 1}"></div>
+            <button class="sheet-btn" data-plan-save="1" style="flex:none;width:auto;padding:0 18px">Save</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
   _dapRow(t) {
     const box = this._box.targets.find((x) => x.kind === "box");
     if (t.kind !== "device" || !box?.toggles.device_active_protect) return "";
@@ -1716,6 +1815,11 @@ class LocalFirewallaPanel extends HTMLElement {
       body = this._ruleSheetBody(s);
     } else if (s.kind === "newrule") {
       body = this._newRuleBody(s);
+    } else if (s.kind === "userdevs") {
+      body = this._userDevicesBody(s);
+    } else if (s.kind === "userdel") {
+      body = `<div class="picker"><div class="card-desc" style="padding:0 0 12px">Delete ${esc(s.sub)}? Its devices stay on the network and keep their own settings. This can't be undone.</div>
+        <button class="sheet-btn solo red" data-user-delete-yes="1">Delete User</button></div>`;
     } else if (s.kind === "vpnpick") {
       const cur = (this._target(s.targetKey) || {}).vpn || "";
       const opt = (id, name, sub) => `
@@ -1766,7 +1870,7 @@ class LocalFirewallaPanel extends HTMLElement {
     }
     const sub = s.kind === "limit"
       ? this._limitSheetSub(s)
-      : s.kind === "rule" || s.kind === "newrule" || s.kind === "vpnpick"
+      : ["rule", "newrule", "vpnpick", "userdevs", "userdel"].includes(s.kind)
       ? esc(s.sub || "")
       : s.kind === "toggle"
       ? esc(s.sub || "")
@@ -1999,6 +2103,57 @@ class LocalFirewallaPanel extends HTMLElement {
         const label = (this._state.catalog.toggles.find((x) => x.key === key) || {}).label || key;
         this._call({ type: `${DOMAIN}/controls/toggle`, target: box.key, toggle: key, on, minutes: null }, `${label} ${on ? "on" : "off"}`);
       }));
+    root.querySelector("[data-user-create]")?.addEventListener("click", () => {
+      const name = (this.shadowRoot.getElementById("new-user").value || "").trim();
+      if (!name) return this._flash("Enter a name", true);
+      this._call({ type: `${DOMAIN}/controls/users`, action: "create", name }, `${name} created`);
+    });
+    root.querySelector("[data-user-rename]")?.addEventListener("click", (ev) => {
+      const name = (this.shadowRoot.getElementById("user-name").value || "").trim();
+      if (!name) return this._flash("Enter a name", true);
+      this._call({ type: `${DOMAIN}/controls/users`, action: "rename", target: ev.currentTarget.dataset.userRename, name }, `Renamed to ${name}`);
+    });
+    root.querySelector("[data-user-delete]")?.addEventListener("click", (ev) => {
+      const t = this._target(ev.currentTarget.dataset.userDelete);
+      this._sheet = { kind: "userdel", targetKey: t.key, title: "Delete User", icon: "mdi:account-remove", sub: t.name };
+      this._render();
+    });
+    root.querySelector("[data-user-delete-yes]")?.addEventListener("click", async () => {
+      const s = this._sheet;
+      this._sheet = null;
+      await this._call({ type: `${DOMAIN}/controls/users`, action: "delete", target: s.targetKey }, `${s.sub} deleted`);
+      this._home("users");
+    });
+    root.querySelector("[data-user-devs]")?.addEventListener("click", (ev) => {
+      const key = ev.currentTarget.dataset.userDevs;
+      const t = this._target(key);
+      this._sheet = { kind: "userdevs", targetKey: key, title: "Manage Devices", icon: "mdi:devices", sub: t?.name,
+        picked: [...((this._box.user_devices || {})[key] || [])] };
+      this._render();
+    });
+    root.querySelectorAll("[data-udev]").forEach((el) =>
+      el.addEventListener("change", () => {
+        const s = this._sheet;
+        const k = el.dataset.udev;
+        s.picked = el.checked ? [...new Set([...s.picked, k])] : s.picked.filter((x) => x !== k);
+      }));
+    root.querySelector("[data-udev-save]")?.addEventListener("click", () => {
+      const s = this._sheet;
+      this._sheet = null;
+      this._call({ type: `${DOMAIN}/controls/users`, action: "devices", target: s.targetKey, devices: s.picked },
+        `${s.sub}: ${s.picked.length} device${s.picked.length === 1 ? "" : "s"}`);
+    });
+    root.querySelector("[data-quarantine]")?.addEventListener("change", (ev) => {
+      if (!ev.target.value) return;
+      this._call({ type: `${DOMAIN}/controls/users`, action: "quarantine", target: ev.target.value }, "Quarantine group set");
+    });
+    root.querySelector("[data-plan-save]")?.addEventListener("click", () => {
+      const totalGb = Number(this.shadowRoot.getElementById("plan-gb").value);
+      const day = Number(this.shadowRoot.getElementById("plan-day").value);
+      if (!(totalGb > 0)) return this._flash("Enter the plan size in GB", true);
+      if (!(day >= 1 && day <= 31)) return this._flash("The reset day is 1 to 31", true);
+      this._call({ type: `${DOMAIN}/controls/users`, action: "data_plan", total_gb: totalGb, reset_day: day }, "Data plan saved");
+    });
     root.querySelectorAll("[data-scan]").forEach((el) =>
       el.addEventListener("click", () => {
         const kind = el.dataset.scan;
