@@ -1025,6 +1025,29 @@ class FirewallaApiClient:
             target=host_mac,
         )
 
+    async def async_get_item(
+        self, item: str, value: dict[str, object] | None = None
+    ) -> dict[str, object]:
+        """Return one `get` item (scan results ...) from the box."""
+        return await self._async_send_local_message(
+            message_type=_GET_MESSAGE_TYPE,
+            data={_COMMAND_ITEM_KEY: item, _COMMAND_VALUE_KEY: value or {}},
+            target=DEFAULT_INIT_TARGET,
+        )
+
+    async def async_run_command(
+        self,
+        item: str,
+        value: dict[str, object] | None = None,
+        target: str = DEFAULT_INIT_TARGET,
+    ) -> dict[str, object]:
+        """Run one `cmd` item (start a scan ...) and return its result."""
+        return await self._async_send_local_message(
+            message_type=_COMMAND_MESSAGE_TYPE,
+            data={_COMMAND_ITEM_KEY: item, _COMMAND_VALUE_KEY: value or {}},
+            target=target,
+        )
+
     async def async_set_feature(self, feature: str, enabled: bool) -> None:
         """Turn one box feature (the app's main Ad Block switch...) on or off."""
         await self._async_send_local_message(

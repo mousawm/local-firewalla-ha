@@ -1319,6 +1319,10 @@ async def test_setup_multiple_entries_registers_domain_services_once(
             (DOMAIN, "set_vpn_client"),
             (DOMAIN, "set_target_vpn"),
             (DOMAIN, "list_vpn"),
+            (DOMAIN, "scan"),
+            (DOMAIN, "get_scan_results"),
+            (DOMAIN, "add_dns_override"),
+            (DOMAIN, "dap_restart_learning"),
         ]
     )
     assert set(hass.services.async_services()[DOMAIN]) == {
@@ -1336,6 +1340,10 @@ async def test_setup_multiple_entries_registers_domain_services_once(
         "set_vpn_client",
         "set_target_vpn",
         "list_vpn",
+        "scan",
+        "get_scan_results",
+        "add_dns_override",
+        "dap_restart_learning",
         SERVICE_ARCHIVE_ALARMS,
         SERVICE_DELETE_ALARMS,
         SERVICE_GET_FLOW_REPORT,

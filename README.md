@@ -29,6 +29,9 @@ from Home Assistant:
 | **Routes** (send a device's traffic, or traffic to a domain, IP, network or category, out a chosen WAN or VPN client; strict or with fallback) | panel Network page, `add_rule` / `update_rule` with `action: route` and `via` |
 | **VPN Client** (connect / disconnect each profile; pick which device, group, user or network uses it) | panel Network page and a VPN Client row on each target page, a `VPN client` switch per profile, a `VPN client` select per picked target, `set_vpn_client`, `set_target_vpn`, `list_vpn` |
 | **VPN Server** (OpenVPN on/off) | panel Network page, `vpn_server` switch |
+| **Scan** (External Open Ports, System Vulnerabilities with Automatic Scan, Port Forwarding list) | panel Scan page, `Scan open ports` / `Scan system vulnerabilities` buttons, `Open ports from Internet` / `Vulnerabilities found` sensors, `auto_scan` switch, `scan`, `get_scan_results` |
+| **Services** (DNS over HTTPS, Unbound, Custom DNS Rules, NTP Intercept) | panel Services page, `dns_over_https` / `unbound` / `ntp_intercept` switches, `add_dns_override` |
+| **Device Active Protect** (main switch, Restart Learning per device) | panel Protect page and a row on each device page, `device_active_protect` switch, `dap_restart_learning` |
 | **Disturb** (Annoying, Super Annoying or Custom speed / packet loss / delay, on an app, domain, IP, network or the Internet) | panel Rules page, `add_rule` / `update_rule` with `action: disturb` |
 | **Rule names** | the Name field on new rules and "Name & Notes" on any rule, `name` in `add_rule` / `update_rule` |
 | **Controls page**: Advanced Threat Filtering (Lookalike/Punycode, Newly Registered Domains), Region Blocking with Block Regional TLDs, Bypass Prevention, Ad Block mode (Default / Strict) | panel Controls page; box switches for the threat filters and Regional TLDs, a Bypass Prevention switch on every target, `set_adblock_mode` |
@@ -121,6 +124,21 @@ data:
   via: Office          # a VPN client or WAN, by name
   strict: true         # block while the VPN is down instead of falling back
 ```
+
+Scan, Services and Device Active Protect:
+
+```yaml
+action: local_firewalla.scan
+data:
+  kind: vulnerabilities   # or open_ports, stop
+---
+action: local_firewalla.add_dns_override
+data:
+  domain: nas.home
+  address: 192.168.1.20
+```
+
+The vulnerability scan reports the device, service, port and user name of each weak login. The password the box found is never stored in Home Assistant. Device Active Protect's Mode and Apply To, DNS over VPN and the RADIUS server stay in the Firewalla app for now.
 
 The WireGuard server switch is left out on purpose: the box keeps its private key out of what it reports, so writing that setting back would make the box create a new key and every phone using it would need a new profile.
 

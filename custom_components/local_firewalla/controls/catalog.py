@@ -333,6 +333,36 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         PolicyShape.STATE,
         (TargetKind.BOX,),
     ),
+    # Protect > Device Active Protect: the main switch is the `dap` feature.
+    # Its mode and Apply To stay in the app (their format is not confirmed).
+    PolicyToggle(
+        "device_active_protect",
+        "Device Active Protect",
+        "mdi:shield-sync",
+        "",
+        PolicyShape.BOOL,
+        (TargetKind.BOX,),
+        feature="dap",
+    ),
+    # Services > NTP Intercept: the `ntp_redirect` feature (and box policy).
+    PolicyToggle(
+        "ntp_intercept",
+        "NTP Intercept",
+        "mdi:clock-check-outline",
+        "ntp_redirect",
+        PolicyShape.STATE,
+        (TargetKind.BOX,),
+        feature="ntp_redirect",
+    ),
+    # Scan > Automatic Scan: `weak_password_scan: {state, cron, ts}`.
+    PolicyToggle(
+        "auto_scan",
+        "Automatic Vulnerability Scan",
+        "mdi:radar",
+        "weak_password_scan",
+        PolicyShape.STATE,
+        (TargetKind.BOX,),
+    ),
 )
 POLICY_TOGGLES_BY_KEY: Final = {toggle.key: toggle for toggle in POLICY_TOGGLES}
 

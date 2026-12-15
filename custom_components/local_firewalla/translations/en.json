@@ -3075,6 +3075,60 @@
     "list_vpn": {
       "name": "List VPN",
       "description": "List the box's VPN client profiles and the WANs and VPNs a route can use."
+    },
+    "scan": {
+      "name": "Scan",
+      "description": "Run the app's Scan page buttons: open ports from the Internet, system vulnerabilities (weak passwords), or stop a running scan.",
+      "fields": {
+        "kind": {
+          "name": "Scan",
+          "description": "open_ports, vulnerabilities or stop."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "get_scan_results": {
+      "name": "Get scan results",
+      "description": "The open ports, weak-password findings (never the passwords) and port forwards from the last scans."
+    },
+    "add_dns_override": {
+      "name": "Add custom DNS rule",
+      "description": "Answer a domain with your own IP address, like the app's Custom DNS Rules.",
+      "fields": {
+        "domain": {
+          "name": "Domain",
+          "description": "For example nas.home."
+        },
+        "address": {
+          "name": "IP address",
+          "description": "The address the domain resolves to."
+        },
+        "target": {
+          "name": "Target (Optional)",
+          "description": "Only for this device, group, user or network. Empty applies to all devices."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
+    },
+    "dap_restart_learning": {
+      "name": "Restart Active Protect learning",
+      "description": "Make Device Active Protect learn a device's normal traffic again.",
+      "fields": {
+        "target": {
+          "name": "Target",
+          "description": "A device MAC or IP, a group, user or network name, or a `group:5` style id."
+        },
+        "entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Only needed with more than one Firewalla box."
+        }
+      }
     }
   }
 }

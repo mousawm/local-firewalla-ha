@@ -64,7 +64,7 @@ PANEL_ELEMENT = "local-firewalla-panel"
 PANEL_STATIC_URL = "/local_firewalla_static"
 PANEL_TITLE = "Firewalla"
 PANEL_ICON = "mdi:wall-fire"
-_PANEL_VERSION = "3.4.0"
+_PANEL_VERSION = "3.5.0"
 _DATA_SETUP_DONE = f"{DOMAIN}_controls_setup_done"
 
 SERVICE_BLOCK = "block"
@@ -81,6 +81,11 @@ SERVICE_SET_ADBLOCK_MODE = "set_adblock_mode"
 SERVICE_SET_VPN_CLIENT = "set_vpn_client"
 SERVICE_SET_TARGET_VPN = "set_target_vpn"
 SERVICE_LIST_VPN = "list_vpn"
+SERVICE_SCAN = "scan"
+SERVICE_GET_SCAN_RESULTS = "get_scan_results"
+SERVICE_ADD_DNS_OVERRIDE = "add_dns_override"
+SERVICE_DAP_RESTART_LEARNING = "dap_restart_learning"
+SCAN_KINDS = ("open_ports", "vulnerabilities", "stop")
 
 
 # --- lookup ----------------------------------------------------------------
@@ -422,6 +427,54 @@ async def _handle_list_vpn(call: ServiceCall) -> dict[str, Any]:
     }
 
 
+async def _run_scan(manager: FirewallaControlManager, kind: str) -> dict[str, Any]:
+    if kind == "open_ports":
+        return await manager.async_scan_open_ports()
+    if kind == "vulnerabilities":
+        return await manager.async_scan_vulnerabilities()
+    await manager.async_stop_vulnerability_scan()
+    return manager.scan_results
+
+
+async def _handle_scan(call: ServiceCall) -> dict[str, Any]:
+    manager = _manager_for(call.hass, call.data.get("entry_id"))
+    return await _run_scan(manager, call.data["kind"])
+
+
+async def _handle_get_scan_results(call: ServiceCall) -> dict[str, Any]:
+    return {
+        "boxes": [
+            {
+                "entry_id": entry_id,
+                "title": entry.title,
+                **await manager.async_refresh_scans(),
+            }
+            for entry_id, (entry, manager) in _managers(call.hass).items()
+        ]
+    }
+
+
+async def _handle_add_dns_override(call: ServiceCall) -> dict[str, Any]:
+    if call.data.get("target"):
+        manager, target = resolve_target(
+            call.hass, call.data["target"], call.data.get("entry_id")
+        )
+        scope: str | None = target.unique_key
+    else:
+        manager, scope = _manager_for(call.hass, call.data.get("entry_id")), None
+    rule_id = await manager.async_add_dns_override(
+        call.data["domain"], call.data["address"], scope
+    )
+    return {"rule_id": rule_id}
+
+
+async def _handle_dap_restart_learning(call: ServiceCall) -> None:
+    manager, target = resolve_target(
+        call.hass, call.data["target"], call.data.get("entry_id")
+    )
+    await manager.async_dap_restart_learning(target.unique_key)
+
+
 async def _handle_set_adblock_mode(call: ServiceCall) -> None:
     manager = _manager_for(call.hass, call.data.get("entry_id"))
     await manager.async_set_adblock_mode(call.data["mode"])
@@ -542,6 +595,44 @@ def _async_register_services(hass: HomeAssistant) -> None:
         SERVICE_LIST_VPN,
         _handle_list_vpn,
         supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SCAN,
+        _handle_scan,
+        schema=vol.Schema(
+            {
+                vol.Required("kind"): vol.In(SCAN_KINDS),
+                vol.Optional("entry_id"): cv.string,
+            }
+        ),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_SCAN_RESULTS,
+        _handle_get_scan_results,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ADD_DNS_OVERRIDE,
+        _handle_add_dns_override,
+        schema=vol.Schema(
+            {
+                vol.Required("domain"): cv.string,
+                vol.Required("address"): cv.string,
+                vol.Optional("target"): cv.string,
+                vol.Optional("entry_id"): cv.string,
+            }
+        ),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_DAP_RESTART_LEARNING,
+        _handle_dap_restart_learning,
+        schema=vol.Schema(_TARGET_SCHEMA),
     )
     hass.services.async_register(
         DOMAIN,
@@ -693,6 +784,7 @@ def _entry_view(entry: Any, manager: FirewallaControlManager) -> dict[str, Any]:
         "adblock_mode": manager.adblock_mode,
         "vpn_clients": [c.as_dict() for c in manager.vpn_clients],
         "exits": manager.exits,
+        "scan": manager.scan_results,
         "targets": [
             {
                 **t.as_dict(),
@@ -978,6 +1070,47 @@ async def _ws_vpn(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> 
 @require_admin
 @websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/controls/scan",
+        vol.Required("entry_id"): str,
+        vol.Required("action"): vol.In(
+            ("refresh", "open_ports", "vulnerabilities", "stop", "dns", "dap_learn")
+        ),
+        vol.Optional("domain"): str,
+        vol.Optional("address"): str,
+        vol.Optional("target"): str,
+    }
+)
+@async_response
+async def _ws_scan(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    """Scan page buttons, Custom DNS Rules and DAP Restart Learning."""
+    try:
+        manager = _manager_for(hass, msg["entry_id"])
+        action = msg["action"]
+        result: dict[str, Any] = {"ok": True}
+        if action == "refresh":
+            result = await manager.async_refresh_scans()
+        elif action in SCAN_KINDS:
+            await _run_scan(manager, action)
+            result = manager.scan_results
+        elif action == "dns":
+            result = {
+                "rule_id": await manager.async_add_dns_override(
+                    str(msg.get("domain") or ""),
+                    str(msg.get("address") or ""),
+                    msg.get("target") or None,
+                )
+            }
+        else:
+            await manager.async_dap_restart_learning(str(msg.get("target") or ""))
+    except Exception as err:
+        _ws_error(connection, msg, err)
+        return
+    connection.send_result(msg["id"], result)
+
+
+@require_admin
+@websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/controls/refresh",
         vol.Required("entry_id"): str,
     }
@@ -1010,6 +1143,7 @@ async def async_setup_controls_api(hass: HomeAssistant) -> None:
             _ws_time_limit,
             _ws_rule,
             _ws_vpn,
+            _ws_scan,
             _ws_refresh,
         ):
             websocket_api.async_register_command(hass, handler)

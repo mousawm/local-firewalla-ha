@@ -35,7 +35,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from ..const import DOMAIN
+from ..const import DOMAIN, LOGGER
 from ..coordinator import FirewallaConfigEntry
 from ..entity import FirewallaEntity
 from ..helpers.device_registry import via_device_kwargs
@@ -151,20 +151,37 @@ def build_control_numbers(entry: FirewallaConfigEntry) -> list[NumberEntity]:
     ]
 
 
+def _picked_box(entry: FirewallaConfigEntry) -> ControlTarget | None:
+    manager = control_manager_for(entry)
+    options = get_control_options(entry.options)
+    return next(
+        (t for t in selected_targets(manager, options) if t.kind is TargetKind.BOX),
+        None,
+    )
+
+
 def build_control_sensors(entry: FirewallaConfigEntry) -> list[SensorEntity]:
-    """Return one time-used-today sensor per picked target and time limit."""
-    return [
+    """Return time-used-today sensors, and the Scan results on the box."""
+    sensors: list[SensorEntity] = [
         FirewallaTimeUsedSensor(entry, target, key)
         for target, key in _limit_pairs(entry)
     ]
+    box = _picked_box(entry)
+    if box is not None:
+        sensors.extend(FirewallaScanSensor(entry, box, kind) for kind in _SCAN_SENSORS)
+    return sensors
 
 
 def build_control_buttons(entry: FirewallaConfigEntry) -> list[ButtonEntity]:
-    """Return one extra-time button per picked target and time limit."""
-    return [
+    """Return extra-time buttons, and the Scan buttons on the box."""
+    buttons: list[ButtonEntity] = [
         FirewallaExtraTimeButton(entry, target, key)
         for target, key in _limit_pairs(entry)
     ]
+    box = _picked_box(entry)
+    if box is not None:
+        buttons.extend(FirewallaScanButton(entry, box, kind) for kind in _SCAN_BUTTONS)
+    return buttons
 
 
 def build_control_selects(entry: FirewallaConfigEntry) -> list[SelectEntity]:
@@ -684,3 +701,102 @@ class FirewallaExtraTimeButton(FirewallaTimeLimitEntity, ButtonEntity):
         await self.control_manager.async_add_extra_time(
             self._target_key, self._limit_key, TIME_LIMIT_EXTRA_BUTTON_MINUTES
         )
+
+
+# --- Scan page ------------------------------------------------------------------
+
+_SCAN_BUTTONS: dict[str, tuple[str, str]] = {
+    "open_ports": ("Scan open ports", "mdi:lan-connect"),
+    "vulnerabilities": ("Scan system vulnerabilities", "mdi:shield-search"),
+}
+_SCAN_SENSORS: dict[str, tuple[str, str]] = {
+    "open_ports": ("Open ports from Internet", "mdi:lan-connect"),
+    "vulnerabilities": ("Vulnerabilities found", "mdi:shield-alert"),
+}
+
+
+class FirewallaScanButton(FirewallaControlEntity, ButtonEntity):
+    """The app's Scan Open Ports and Scan System Vulnerabilities buttons."""
+
+    def __init__(
+        self, entry: FirewallaConfigEntry, target: ControlTarget, kind: str
+    ) -> None:
+        """Initialize the button."""
+        super().__init__(entry, target)
+        self._kind = kind
+        self._attr_name, self._attr_icon = _SCAN_BUTTONS[kind]
+        self._attr_unique_id = f"{self._base_unique_id()}_scan_{kind}"
+
+    async def async_press(self) -> None:
+        """Start the scan."""
+        if self._kind == "open_ports":
+            await self.control_manager.async_scan_open_ports()
+        else:
+            await self.control_manager.async_scan_vulnerabilities()
+
+
+class FirewallaScanSensor(FirewallaControlEntity, SensorEntity):
+    """How many open ports or weak passwords the last scan found."""
+
+    _attr_native_unit_of_measurement = None
+
+    def __init__(
+        self, entry: FirewallaConfigEntry, target: ControlTarget, kind: str
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(entry, target)
+        self._kind = kind
+        self._attr_name, self._attr_icon = _SCAN_SENSORS[kind]
+        self._attr_unique_id = f"{self._base_unique_id()}_scan_result_{kind}"
+
+    async def async_added_to_hass(self) -> None:
+        """Follow scan results and fetch them once (they are not in init)."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.control_manager.add_listener(self.async_write_ha_state)
+        )
+        if self._kind == "open_ports":
+            self.hass.async_create_task(self._async_first_fetch())
+
+    async def _async_first_fetch(self) -> None:
+        try:
+            await self.control_manager.async_refresh_scans()
+        except Exception as err:
+            LOGGER.debug("Could not fetch Firewalla scan results: %s", err)
+
+    def _result(self) -> dict[str, Any] | None:
+        key = "external" if self._kind == "open_ports" else "vulnerabilities"
+        result = self.control_manager.scan_results.get(key)
+        return result if isinstance(result, dict) else None
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the number found by the last scan."""
+        result = self._result()
+        if result is None:
+            return None
+        if self._kind == "open_ports":
+            return int(result.get("open_ports") or 0)
+        return len(result.get("findings") or [])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return what was found (never passwords)."""
+        result = self._result()
+        if result is None:
+            return {}
+        if self._kind == "open_ports":
+            return {
+                "ports": [
+                    {**port, "wan": wan["name"]}
+                    for wan in result.get("wans") or []
+                    for port in wan.get("ports") or []
+                ],
+                "scanning": any(w.get("scanning") for w in result.get("wans") or []),
+            }
+        return {
+            "findings": result.get("findings") or [],
+            "scanning": bool(result.get("scanning")),
+            "last_scan": result.get("last_scan"),
+            "devices_scanned": result.get("devices_scanned"),
+        }

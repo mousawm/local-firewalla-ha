@@ -395,6 +395,10 @@ Services added after 1.0.0:
 - `local_firewalla.set_vpn_client`
 - `local_firewalla.set_target_vpn`
 - `local_firewalla.list_vpn`
+- `local_firewalla.scan`
+- `local_firewalla.get_scan_results`
+- `local_firewalla.add_dns_override`
+- `local_firewalla.dap_restart_learning`
 
 ## Installation
 

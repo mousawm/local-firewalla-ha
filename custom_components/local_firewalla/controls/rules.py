@@ -272,6 +272,7 @@ class RuleEntry:
     disturb_method: dict[str, Any] | None = None
     qos: dict[str, Any] | None = None
     route: dict[str, Any] | None = None
+    resolver: str | None = None  # the answer of a Custom DNS Rule
 
     def as_dict(self) -> dict[str, Any]:
         """Return the rule for the panel and services."""
@@ -296,6 +297,7 @@ class RuleEntry:
             "disturb_method": self.disturb_method,
             "qos": self.qos,
             "route": self.route,
+            "resolver": self.resolver,
         }
 
 
@@ -437,6 +439,9 @@ def build_rule_entries(
                 else None,
                 qos=read_qos(rule) if action == "qos" else None,
                 route=read_route(rule, exits or {}) if action == "route" else None,
+                resolver=str(rule.get("resolver") or "") or None
+                if action == "address"
+                else None,
             )
         )
     entries.sort(

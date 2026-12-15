@@ -16,7 +16,9 @@ on the coordinator's latest init payload and writes through the API client:
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import re
 import time
 from collections.abc import Callable, Sequence
 from datetime import timedelta
@@ -63,7 +65,18 @@ from .rules import (
     route_fields,
     schedule_fields,
 )
+from .scan import (
+    parse_external_scan,
+    parse_port_forwards,
+    parse_vulnerability_scan,
+)
 from .vpn import VpnClient, build_box_vpn_policy, build_vpn_clients, target_vpn
+
+# Automatic Scan needs a cron schedule; nightly at 3:00 when the app set none.
+AUTO_SCAN_DEFAULT_CRON = "0 3 * * *"
+_DOMAIN_RE = re.compile(
+    r"^(\*\.)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$", re.I
+)
 
 if TYPE_CHECKING:
     from ..api import FirewallaApiClient
@@ -88,6 +101,9 @@ class FirewallaControlManager:
         self._client = client
         # (uuid, name) of each WAN, for routes.
         self._wans = wans or (lambda: [])
+        # Scan results are not in init; they are fetched when asked for.
+        self._external_scan: dict[str, Any] | None = None
+        self._vulnerability_scan: dict[str, Any] | None = None
         self._cached_payload: object = None
         self._snapshot = ControlSnapshot()
         self._rules: list[RuleEntry] = []
@@ -382,6 +398,18 @@ class FirewallaControlManager:
         ):
             # The app's main switch for the feature, on its own page.
             await self._client.async_set_feature(toggle.feature, turn_on)
+            box_rule = (
+                target.policy.get(toggle.policy_key) if toggle.policy_key else None
+            )
+            if (
+                turn_on
+                and toggle.key == "ntp_intercept"
+                and not (isinstance(box_rule, dict) and box_rule.get("state") is True)
+            ):
+                # NTP Intercept also needs its Apply To; default to all networks.
+                await self._client.async_set_target_policy(
+                    target.policy_target, {toggle.policy_key: {"state": True}}
+                )
             await self._coordinator.async_request_refresh()
             return
         value: dict[str, Any] = {
@@ -392,6 +420,11 @@ class FirewallaControlManager:
                 below_box=target.kind is not TargetKind.BOX,
             )
         }
+        if toggle.key == "auto_scan" and turn_on:
+            scan = value["weak_password_scan"]
+            # The box needs a schedule; keep the app's, or scan nightly at 3:00.
+            scan.setdefault("cron", AUTO_SCAN_DEFAULT_CRON)
+            scan["ts"] = int(time.time())
         if toggle.policy_key == "acl":
             acl_off = value["acl"] is False
             if acl_off and minutes:
@@ -737,3 +770,115 @@ class FirewallaControlManager:
         ext["userconfig"] = {**config, "ads-adv": "on" if mode == "strict" else "off"}
         await self._client.async_set_target_policy("0.0.0.0", {"adblock_ext": ext})
         await self._coordinator.async_request_refresh()
+
+    # --- Scan ------------------------------------------------------------------------
+
+    def _device_names(self) -> dict[str, str]:
+        return {
+            t.mac.lower(): t.name
+            for t in self.snapshot.targets.values()
+            if t.kind is TargetKind.DEVICE and t.mac
+        }
+
+    @property
+    def port_forwards(self) -> list[dict[str, Any]]:
+        """Return the box's port forwards."""
+        return parse_port_forwards(
+            self._coordinator.last_init_payload, self._device_names()
+        )
+
+    @property
+    def scan_results(self) -> dict[str, Any]:
+        """Return the last fetched scan results (None before the first fetch)."""
+        return {
+            "external": self._external_scan,
+            "vulnerabilities": self._vulnerability_scan,
+            "port_forwards": self.port_forwards,
+            "auto_scan": self._box_policy().get("weak_password_scan") or None,
+        }
+
+    async def async_refresh_scans(self) -> dict[str, Any]:
+        """Fetch both scan results from the box."""
+        wan_names = dict(self._wans())
+        external = await self._client.async_get_item("externalScanResults")
+        self._external_scan = parse_external_scan(external, wan_names)
+        weak = await self._client.async_get_item("weakPasswordScanTasks")
+        self._vulnerability_scan = parse_vulnerability_scan(weak, self._device_names())
+        self._notify()
+        return self.scan_results
+
+    async def async_scan_open_ports(self) -> dict[str, Any]:
+        """Run the app's Scan Open Ports (from the Internet, every WAN)."""
+        result = await self._client.async_run_command(
+            "startExternalScan", {"target": "0.0.0.0"}
+        )
+        self._external_scan = parse_external_scan(result, dict(self._wans()))
+        self._notify()
+        return self._external_scan
+
+    async def async_scan_vulnerabilities(self) -> dict[str, Any]:
+        """Start the app's Scan System Vulnerabilities on the Scan Scope."""
+        result = await self._client.async_run_command(
+            "scheduleWeakPasswordScanTask", {"type": "host", "target": "0.0.0.0"}
+        )
+        self._vulnerability_scan = parse_vulnerability_scan(
+            result, self._device_names()
+        )
+        self._notify()
+        return self._vulnerability_scan
+
+    async def async_stop_vulnerability_scan(self) -> None:
+        """Stop a running vulnerability scan."""
+        result = await self._client.async_run_command("stopWeakPasswordScanTask")
+        self._vulnerability_scan = parse_vulnerability_scan(
+            result, self._device_names()
+        )
+        self._notify()
+
+    # --- Services: Custom DNS Rules ---------------------------------------------------
+
+    async def async_add_dns_override(
+        self, domain: str, address: str, scope: str | None = None
+    ) -> str | None:
+        """Answer DNS for `domain` with `address`, like a Custom DNS Rule."""
+        domain = domain.strip().lower().rstrip(".")
+        if not _DOMAIN_RE.match(domain):
+            raise FirewallaControlError(f"'{domain}' is not a domain like nas.home")
+        try:
+            ip = str(ipaddress.ip_address(address.strip()))
+        except ValueError as err:
+            raise FirewallaControlError(f"'{address}' is not an IP address") from err
+        target = self.require_target(scope) if scope else None
+        payload: dict[str, Any] = {
+            "action": "address",
+            "type": "dns",
+            "target": domain,
+            "resolver": ip,
+            "direction": "outbound",
+            "dnsmasq_only": True,
+            "scope": [],
+            "updatedTime": time.time(),
+        }
+        if target is not None and target.kind is TargetKind.DEVICE:
+            payload["scope"] = [target.mac]
+        elif target is not None and target.kind is not TargetKind.BOX:
+            payload["tag"] = list(target.rule_tags[:1])
+        rule_id = await self._client.async_create_rule_raw(payload)
+        await self._coordinator.async_request_refresh()
+        return rule_id
+
+    # --- Device Active Protect -------------------------------------------------------
+
+    async def async_dap_restart_learning(self, unique_key: str) -> None:
+        """Restart Device Active Protect's learning for one device."""
+        target = self.require_target(unique_key)
+        if target.kind is not TargetKind.DEVICE or not target.mac:
+            raise FirewallaControlError("Restart Learning works on a device")
+        await self._client.async_run_command(
+            "dap",
+            {
+                "method": "POST",
+                "path": f"/devices/{target.mac.upper()}/state",
+                "body": {"state": "learning"},
+            },
+        )

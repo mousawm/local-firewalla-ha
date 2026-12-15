@@ -302,9 +302,23 @@ class _FakeClient:
         self.updated: list[dict[str, Any]] = []
         self.paused: list[tuple[str, bool]] = []
         self.features: list[tuple[str, bool]] = []
+        self.commands: list[tuple[str, dict[str, Any] | None]] = []
+        self.replies: dict[str, dict[str, Any]] = {}
 
     async def async_set_feature(self, feature: str, enabled: bool) -> None:
         self.features.append((feature, enabled))
+
+    async def async_get_item(
+        self, item: str, value: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        self.commands.append((item, value))
+        return self.replies.get(item, {})
+
+    async def async_run_command(
+        self, item: str, value: dict[str, Any] | None = None, target: str = "0.0.0.0"
+    ) -> dict[str, Any]:
+        self.commands.append((item, value))
+        return self.replies.get(item, {})
 
     async def async_create_rule_raw(self, value: dict[str, Any]) -> str:
         self.created.append(value)
@@ -1761,9 +1775,62 @@ async def test_network_services_and_entities(hass: HomeAssistant) -> None:
         patch(
             f"{client}.async_set_target_policy", new=AsyncMock(return_value={})
         ) as set_policy,
+        patch(
+            f"{client}.async_get_item",
+            new=AsyncMock(
+                side_effect=lambda item, value=None: {
+                    "externalScanResults": _EXTERNAL_SCAN,
+                    "weakPasswordScanTasks": _WEAK_SCAN,
+                }[item]
+            ),
+        ),
+        patch(
+            f"{client}.async_run_command", new=AsyncMock(return_value=_WEAK_SCAN)
+        ) as run_command,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
+
+        # Scan page: buttons and result sensors on the box.
+        registry = er.async_get(hass)
+        ids = {
+            e.unique_id: e.entity_id
+            for e in er.async_entries_for_config_entry(registry, entry.entry_id)
+        }
+        ports = hass.states.get(
+            ids["license-123_control_box_box_scan_result_open_ports"]
+        )
+        assert ports.state == "2"
+        # The WAN's name when the box reports it, else its uuid.
+        assert ports.attributes["ports"][0]["port"] == "443"
+        weak = hass.states.get(
+            ids["license-123_control_box_box_scan_result_vulnerabilities"]
+        )
+        assert weak.state == "1"
+        assert "password" not in str(weak.attributes)
+        await hass.services.async_call(
+            "button",
+            "press",
+            {"entity_id": ids["license-123_control_box_box_scan_vulnerabilities"]},
+            blocking=True,
+        )
+        assert run_command.await_args.args[0] == "scheduleWeakPasswordScanTask"
+        found = await hass.services.async_call(
+            DOMAIN, "get_scan_results", {}, blocking=True, return_response=True
+        )
+        assert found["boxes"][0]["external"]["open_ports"] == 2
+        await hass.services.async_call(
+            DOMAIN,
+            "add_dns_override",
+            {"domain": "nas.home", "address": "192.168.1.20"},
+            blocking=True,
+            return_response=True,
+        )
+        assert create.await_args.args[0]["action"] == "address"
+        await hass.services.async_call(
+            DOMAIN, "dap_restart_learning", {"target": TV}, blocking=True
+        )
+        assert run_command.await_args.args[0] == "dap"
 
         await hass.services.async_call(
             DOMAIN,
@@ -1852,3 +1919,206 @@ async def test_network_services_and_entities(hass: HomeAssistant) -> None:
         assert sent[0] == "0.0.0.0"
         assert sent[1]["vpnClient"]["multiClients"][0]["state"] is False
         assert ids["license-123_control_box_box_toggle_smart_queue"]
+
+
+_WEAK_SCAN = {
+    "tasks": {
+        "cron_1": {
+            "state": "complete",
+            "ts": 100,
+            "ets": 160,
+            "results": [
+                {
+                    "host": TV,
+                    "ips": ["192.168.1.30"],
+                    "result": [
+                        {
+                            "username": "admin",
+                            "password": "admin",
+                            "protocol": "tcp",
+                            "port": 22,
+                            "serviceName": "ssh",
+                            "ip": "192.168.1.30",
+                        }
+                    ],
+                }
+            ],
+        },
+        "0.0.0.0": {"state": "scanning", "ts": 200, "results": []},
+    },
+    "lastCompletedScanTs": "160",
+}
+_EXTERNAL_SCAN = {
+    "results": {
+        WAN_UUID: {
+            "state": "idle",
+            "ts": 300,
+            "ets": 320,
+            "result": [
+                {
+                    "ip": "203.0.113.9",
+                    "scan": [
+                        {
+                            "portid": "443",
+                            "protocol": "tcp",
+                            "owner": {"type": "portforward"},
+                        },
+                        {"portid": "1194", "protocol": "udp"},
+                    ],
+                }
+            ],
+        }
+    },
+    "errors": [
+        {"err": "cooldown", "msg": "External scan on WAN eth0 is on a cooldown"}
+    ],
+}
+
+
+async def test_scan_results_and_buttons() -> None:
+    manager, client = _network_manager()
+    client.replies = {
+        "externalScanResults": _EXTERNAL_SCAN,
+        "weakPasswordScanTasks": _WEAK_SCAN,
+        "startExternalScan": _EXTERNAL_SCAN,
+        "scheduleWeakPasswordScanTask": _WEAK_SCAN,
+    }
+    assert manager.scan_results["external"] is None
+
+    results = await manager.async_refresh_scans()
+    ext = results["external"]
+    assert ext["open_ports"] == 2
+    assert ext["wans"][0]["name"] == "Fiber"
+    assert ext["wans"][0]["ports"][0] == {
+        "ip": "203.0.113.9",
+        "port": "443",
+        "protocol": "TCP",
+        "service": "",
+        "opened_by": "portforward",
+    }
+    assert ext["errors"] == ["External scan on WAN eth0 is on a cooldown"]
+    vul = results["vulnerabilities"]
+    assert vul["scanning"] is True
+    assert vul["last_scan"] == 160
+    assert vul["findings"] == [
+        {
+            "device": "Living room TV",
+            "mac": TV,
+            "ip": "192.168.1.30",
+            "service": "ssh",
+            "port": "22",
+            "username": "admin",
+        }
+    ]
+    # The password the box found never leaves the parser.
+    assert "admin" not in str(
+        {k: v for f in vul["findings"] for k, v in f.items() if k != "username"}
+    )
+    assert "password" not in str(results)
+
+    await manager.async_scan_open_ports()
+    await manager.async_scan_vulnerabilities()
+    await manager.async_stop_vulnerability_scan()
+    assert client.commands[-3:] == [
+        ("startExternalScan", {"target": "0.0.0.0"}),
+        ("scheduleWeakPasswordScanTask", {"type": "host", "target": "0.0.0.0"}),
+        ("stopWeakPasswordScanTask", None),
+    ]
+
+
+async def test_port_forwards_dns_override_and_dap() -> None:
+    manager, client = _network_manager()
+    manager._coordinator.last_init_payload["extension"] = {
+        "portforward": {
+            "maps": [
+                {
+                    "toMac": TV,
+                    "dport": "443",
+                    "toPort": "8443",
+                    "protocol": "tcp",
+                    "description": "npm",
+                },
+                {
+                    "toIP": "192.168.1.9",
+                    "dport": "80",
+                    "protocol": "tcp",
+                    "state": False,
+                },
+            ]
+        }
+    }
+    assert manager.port_forwards == [
+        {
+            "device": "Living room TV",
+            "protocol": "TCP",
+            "external_port": "443",
+            "internal_port": "8443",
+            "description": "npm",
+            "enabled": True,
+        },
+        {
+            "device": "192.168.1.9",
+            "protocol": "TCP",
+            "external_port": "80",
+            "internal_port": "80",
+            "description": "",
+            "enabled": False,
+        },
+    ]
+
+    await manager.async_add_dns_override("NAS.home.", "192.168.1.20")
+    rule = client.created[-1]
+    assert (rule["action"], rule["type"], rule["target"], rule["resolver"]) == (
+        "address",
+        "dns",
+        "nas.home",
+        "192.168.1.20",
+    )
+    assert rule["scope"] == [] and rule["dnsmasq_only"] is True
+    tv = _key(manager, TargetKind.DEVICE, TV)
+    await manager.async_add_dns_override("printer.lan", "fd00::5", tv)
+    assert client.created[-1]["scope"] == [TV]
+    for domain, address in (("not a domain", "1.2.3.4"), ("nas.home", "999.1.1.1")):
+        with pytest.raises(FirewallaControlError):
+            await manager.async_add_dns_override(domain, address)
+
+    await manager.async_dap_restart_learning(tv)
+    assert client.commands[-1] == (
+        "dap",
+        {
+            "method": "POST",
+            "path": f"/devices/{TV.upper()}/state",
+            "body": {"state": "learning"},
+        },
+    )
+    with pytest.raises(FirewallaControlError):
+        await manager.async_dap_restart_learning(_key(manager, TargetKind.BOX, "box"))
+
+
+async def test_dap_ntp_and_auto_scan_switches() -> None:
+    manager, client = _network_manager()
+    payload = manager._coordinator.last_init_payload
+    payload["runtimeFeatures"] = {"dap": True, "ntp_redirect": False}
+    payload["policy"]["weak_password_scan"] = {"state": False, "cron": "0 5 * * 1"}
+    box = manager.snapshot.find(TargetKind.BOX, "box")
+    assert box.toggles["device_active_protect"] is True
+    assert box.toggles["ntp_intercept"] is False
+    assert box.toggles["auto_scan"] is False
+
+    await manager.async_set_toggle(box.unique_key, "device_active_protect", False)
+    assert client.features[-1] == ("dap", False)
+
+    await manager.async_set_toggle(box.unique_key, "ntp_intercept", True)
+    assert client.features[-1] == ("ntp_redirect", True)
+    assert client.policies[-1] == ("0.0.0.0", {"ntp_redirect": {"state": True}})
+
+    await manager.async_set_toggle(box.unique_key, "auto_scan", True)
+    target, value = client.policies[-1]
+    scan = value["weak_password_scan"]
+    # The app's schedule is kept.
+    assert (target, scan["state"], scan["cron"]) == ("0.0.0.0", True, "0 5 * * 1")
+    payload = {**payload, "policy": dict(payload["policy"])}
+    del payload["policy"]["weak_password_scan"]
+    manager._coordinator.last_init_payload = payload  # a new payload: rebuilt
+    await manager.async_set_toggle(box.unique_key, "auto_scan", True)
+    assert client.policies[-1][1]["weak_password_scan"]["cron"] == "0 3 * * *"

@@ -168,6 +168,9 @@ const STYLE = `
   }
   .card > .row:first-child, .card > .card-title + .row { border-top: 0; }
   .row:hover { background: #222226; }
+  .row.static { cursor: default; }
+  .row.static:hover { background: none; }
+  .more-btn[disabled] { opacity: .5; cursor: default; }
   .row .ico {
     width: 40px; height: 40px; border-radius: 20px; background: var(--fw-card-2);
     display: grid; place-items: center; flex: none;
@@ -552,9 +555,16 @@ class LocalFirewallaPanel extends HTMLElement {
       } else if (v.page === "network") {
         title = "Network";
         body = this._networkPage();
+      } else if (v.page === "scan") {
+        title = "Scan";
+        body = this._scanPage();
+      } else if (v.page === "services") {
+        title = "Services";
+        body = this._servicesPage();
       } else if (v.page === "box") {
         title = "Protect";
-        body = this._targetPage(box.targets.find((t) => t.kind === "box"));
+        const boxT = box.targets.find((t) => t.kind === "box");
+        body = this._dapCard(boxT) + this._targetPage(boxT);
       } else {
         body = this._homePage();
       }
@@ -578,6 +588,8 @@ class LocalFirewallaPanel extends HTMLElement {
           ${nav("box", "mdi:shield-half-full", "Protect")}
           ${nav("controls", "mdi:tune-variant", "Controls")}
           ${nav("network", "mdi:router-network", "Network")}
+          ${nav("scan", "mdi:radar", "Scan")}
+          ${nav("services", "mdi:server-network", "Services")}
         </nav>
         <main class="${this._busy ? "busy" : ""}">
           <div class="topbar">
@@ -601,7 +613,7 @@ class LocalFirewallaPanel extends HTMLElement {
     const tab = (page, label) =>
       `<button class="${this._view.page === page ? "on" : ""}" data-nav="${page}">${label}</button>`;
     return `<div class="content" style="padding-bottom:0"><div class="segments">
-      ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("rules", "Rules")}${tab("box", "Protect")}${tab("controls", "Controls")}${tab("network", "Network")}
+      ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("rules", "Rules")}${tab("box", "Protect")}${tab("controls", "Controls")}${tab("network", "Network")}${tab("scan", "Scan")}${tab("services", "Services")}
     </div></div>`;
   }
 
@@ -762,6 +774,7 @@ class LocalFirewallaPanel extends HTMLElement {
       ${this._rulesCard(t)}
 
       ${this._vpnRow(t)}
+      ${this._dapRow(t)}
 
       <div class="card">
         ${this._toggleCircles(t)}
@@ -1003,6 +1016,7 @@ class LocalFirewallaPanel extends HTMLElement {
     if (r.action === "disturb") return (this._state.catalog.disturb_levels || {})[r.disturb_level] || "Disturb";
     if (r.action === "qos") return "Smart Queue";
     if (r.action === "route") return "Route";
+    if (r.action === "address") return "DNS";
     return r.action === "allow" ? "Allow" : r.action === "block" ? "Block" : r.action;
   }
 
@@ -1016,11 +1030,12 @@ class LocalFirewallaPanel extends HTMLElement {
       if (r.qos.rate_limit) bits.push(`${r.qos.rate_limit} Mbps`);
     }
     if (r.route) bits.push(`Via ${r.route.via_label}${r.route.strict ? "" : " (fallback)"}`);
+    if (r.resolver) bits.push(`Resolves to ${r.resolver}`);
     if (r.schedule.mode !== "always") bits.push(r.schedule.mode === "once" && r.schedule.end_at
       ? `Until ${clock(r.schedule.end_at)}` : r.schedule.label);
     if (r.ends_at && r.schedule.mode === "always") bits.push(`Until ${clock(r.ends_at)}`);
     if (r.paused) bits.push("Paused");
-    if (r.hits || !["qos", "route"].includes(r.action)) bits.push(r.hits ? `${r.hits.toLocaleString()} hits` : "Never hit");
+    if (r.hits || !["qos", "route", "address"].includes(r.action)) bits.push(r.hits ? `${r.hits.toLocaleString()} hits` : "Never hit");
     if (r.last_hit) bits.push(ago(r.last_hit));
     return bits.join(" · ");
   }
@@ -1032,6 +1047,7 @@ class LocalFirewallaPanel extends HTMLElement {
       disturb: ["disturb", "mdi:emoticon-angry-outline", "yellow"],
       qos: ["qos", "mdi:speedometer", ""],
       route: ["route", "mdi:directions-fork", ""],
+      address: ["route", "mdi:dns-outline", ""],
     }[r.action] || ["block", "mdi:cancel", "red"];
     const [cls, icon, pill] = look;
     return `
@@ -1403,6 +1419,125 @@ class LocalFirewallaPanel extends HTMLElement {
       schedule: this._schedulePayload(s.sched),
       minutes: s.sched.mode === "always" && Number(f.minutes) > 0 ? Number(f.minutes) : null,
     }, f.action === "qos" ? "Smart Queue rule added" : f.action === "route" ? "Route added" : "Rule added");
+  }
+
+  _dapRow(t) {
+    const box = this._box.targets.find((x) => x.kind === "box");
+    if (t.kind !== "device" || !box?.toggles.device_active_protect) return "";
+    return `
+      <div class="card">
+        <button class="row" data-dap-learn="${esc(t.key)}">
+          <div class="ico"><ha-icon icon="mdi:shield-sync"></ha-icon></div>
+          <div class="main"><div class="title">Restart Active Protect Learning</div>
+            <div class="sub">Device Active Protect learns this device's normal traffic again.</div></div>
+        </button>
+      </div>`;
+  }
+
+  _knob(title, sub, on, data) {
+    return `
+      <button class="knob-row" ${data} data-on="${on ? "1" : "0"}">
+        <div class="main"><div class="title">${esc(title)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
+        <div class="knob ${on ? "on" : ""}"></div>
+      </button>`;
+  }
+
+  _dapCard(box) {
+    if (!box || !("device_active_protect" in box.toggles)) return "";
+    return `
+      <div class="card">
+        <div class="card-title"><span>Device Active Protect</span></div>
+        <div class="card-desc">Restrict device access to only what's needed. Mode and Apply To are set in the Firewalla app.</div>
+        ${this._knob("Device Active Protect", "", box.toggles.device_active_protect, `data-ctl-toggle="device_active_protect"`)}
+      </div>`;
+  }
+
+  _scanPage() {
+    const box = this._box.targets.find((t) => t.kind === "box");
+    if (!box) return `<div class="empty">Not available.</div>`;
+    const scan = this._box.scan || {};
+    const ext = scan.external;
+    const vul = scan.vulnerabilities;
+    if ((!ext || !vul) && !this._scanFetched) {
+      this._scanFetched = true;
+      setTimeout(() => this._call({ type: `${DOMAIN}/controls/scan`, action: "refresh" }, "Scan results loaded"), 0);
+    }
+    const ports = ext ? ext.wans.flatMap((w) => w.ports.map((p) => ({ ...p, wan: w.name }))) : [];
+    const extBusy = ext && ext.wans.some((w) => w.scanning);
+    const extWhen = ext && Math.max(0, ...ext.wans.map((w) => w.scanned_at || 0));
+    const forwards = scan.port_forwards || [];
+    const opened = { vpn: "VPN Server", upnp: "UPnP", portforward: "Port Forward", wireguard: "WireGuard" };
+    return `
+      <div class="card">
+        <div class="card-title"><span>External Open Ports</span></div>
+        <div class="card-desc">Ports reachable from the Internet to your home network.</div>
+        ${!ext ? `<div class="note" style="padding:0 20px 6px">Loading…</div>` : ports.length ? ports.map((p) => `
+          <div class="row static">
+            <div class="ico block"><ha-icon icon="mdi:lan-connect"></ha-icon></div>
+            <div class="main"><div class="title">${esc(p.protocol)} ${esc(p.port)}${p.service ? ` (${esc(p.service)})` : ""}</div>
+              <div class="sub">${esc([p.wan, p.ip, p.opened_by ? `Opened by ${opened[p.opened_by] || p.opened_by}` : ""].filter(Boolean).join(" · "))}</div></div>
+          </div>`).join("") : `<div class="note" style="padding:0 20px 6px">No ports found${extWhen ? ` · Scanned ${ago(extWhen)}` : ""}</div>`}
+        ${(ext?.errors || []).map((e) => `<div class="note" style="padding:0 20px 6px">${esc(e)}</div>`).join("")}
+        <button class="more-btn" data-scan="open_ports" ${extBusy ? "disabled" : ""}>${extBusy ? "Scanning…" : "Scan Open Ports"}</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>System Vulnerabilities</span></div>
+        <div class="card-desc">Find weak usernames and passwords on local services. Passwords found are never shown here.</div>
+        ${!vul ? `<div class="note" style="padding:0 20px 6px">Loading…</div>` : vul.findings.length ? vul.findings.map((f) => `
+          <div class="row static">
+            <div class="ico block"><ha-icon icon="mdi:shield-alert"></ha-icon></div>
+            <div class="main"><div class="title">${esc(f.device)}</div>
+              <div class="sub">${esc([`${f.service} ${f.port}`.trim(), f.username ? `User "${f.username}"` : "", f.ip].filter(Boolean).join(" · "))}</div></div>
+          </div>`).join("") : `<div class="note" style="padding:0 20px 6px">No vulnerabilities found</div>`}
+        ${"auto_scan" in box.toggles ? this._knob("Automatic Scan", "Scans every night when the app has no schedule.", box.toggles.auto_scan, `data-ctl-toggle="auto_scan"`) : ""}
+        ${vul?.last_scan ? `<div class="note" style="padding:6px 20px">Last scanned ${esc(ago(vul.last_scan))}</div>` : ""}
+        ${vul?.scanning
+          ? `<button class="more-btn" data-scan="stop">Stop Scan</button>`
+          : `<button class="more-btn" data-scan="vulnerabilities">Scan System Vulnerabilities</button>`}
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Port Forwarding</span></div>
+        <div class="card-desc">Lets servers and devices outside reach devices on your network. Managed in the Firewalla app.</div>
+        ${forwards.length ? forwards.map((f) => `
+          <div class="row static ${f.enabled ? "" : "paused"}">
+            <div class="ico"><ha-icon icon="mdi:arrow-right-bold-box-outline"></ha-icon></div>
+            <div class="main"><div class="title">${esc(f.description || f.device)}</div>
+              <div class="sub">${esc(`${f.protocol} ${f.external_port}${f.internal_port !== f.external_port ? ` → ${f.internal_port}` : ""} · ${f.device}${f.enabled ? "" : " · Off"}`)}</div></div>
+          </div>`).join("") : `<div class="note" style="padding:0 20px 6px">No port forwards.</div>`}
+      </div>`;
+  }
+
+  _servicesPage() {
+    const box = this._box.targets.find((t) => t.kind === "box");
+    if (!box) return `<div class="empty">Not available.</div>`;
+    const has = (key) => key in box.toggles;
+    const dns = (this._box.rules || []).filter((r) => r.action === "address");
+    const knob = (key, title, desc) => has(key) ? `
+      <div class="card">
+        <div class="card-title"><span>${esc(title)}</span></div>
+        <div class="card-desc">${esc(desc)}</div>
+        ${this._knob(title, "", box.toggles[key], `data-ctl-toggle="${key}"`)}
+      </div>` : "";
+    return `
+      ${knob("dns_over_https", "DNS over HTTPS", "Send DNS requests over HTTPS instead of plain text.")}
+      ${knob("unbound", "Unbound", "Use a validating, recursive, caching DNS resolver.")}
+
+      <div class="card">
+        <div class="card-title"><span>Custom DNS Rules</span></div>
+        <div class="card-desc">Answer a domain with your own IP address, e.g. nas.home → 192.168.1.20.</div>
+        ${dns.map((r) => this._ruleRow(r, true)).join("")}
+        <div class="picker" style="padding:12px 20px">
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <input id="dns-domain" placeholder="Domain, e.g. nas.home" style="flex:2;min-width:140px">
+            <input id="dns-ip" placeholder="IP address" style="flex:1;min-width:110px">
+            <button class="sheet-btn" data-dns-add="1" style="flex:none;width:auto;padding:0 18px">Add</button>
+          </div>
+        </div>
+      </div>
+
+      ${knob("ntp_intercept", "NTP Intercept", "Have Firewalla answer all NTP (time) requests locally.")}`;
   }
 
   _vpnRow(t) {
@@ -1864,6 +1999,22 @@ class LocalFirewallaPanel extends HTMLElement {
         const label = (this._state.catalog.toggles.find((x) => x.key === key) || {}).label || key;
         this._call({ type: `${DOMAIN}/controls/toggle`, target: box.key, toggle: key, on, minutes: null }, `${label} ${on ? "on" : "off"}`);
       }));
+    root.querySelectorAll("[data-scan]").forEach((el) =>
+      el.addEventListener("click", () => {
+        const kind = el.dataset.scan;
+        const text = { open_ports: "Open port scan finished", vulnerabilities: "Vulnerability scan started", stop: "Scan stopped" }[kind];
+        this._call({ type: `${DOMAIN}/controls/scan`, action: kind }, text);
+      }));
+    root.querySelector("[data-dns-add]")?.addEventListener("click", () => {
+      const domain = (this.shadowRoot.getElementById("dns-domain").value || "").trim();
+      const address = (this.shadowRoot.getElementById("dns-ip").value || "").trim();
+      if (!domain || !address) return this._flash("Enter a domain and an IP address", true);
+      this._call({ type: `${DOMAIN}/controls/scan`, action: "dns", domain, address }, `${domain} → ${address} added`);
+    });
+    root.querySelectorAll("[data-dap-learn]").forEach((el) =>
+      el.addEventListener("click", () => this._call(
+        { type: `${DOMAIN}/controls/scan`, action: "dap_learn", target: el.dataset.dapLearn },
+        "Active Protect learning restarted")));
     root.querySelectorAll("[data-adblock-mode]").forEach((el) =>
       el.addEventListener("click", () => this._call(
         { type: `${DOMAIN}/controls/rule`, action: "adblock_mode", rule: { mode: el.dataset.adblockMode } },
