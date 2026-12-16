@@ -25,5 +25,5 @@
   "loggers": [
     "custom_components.local_firewalla"
   ],
-  "version": "3.6.1"
+  "version": "3.7.0"
 }
