@@ -211,7 +211,7 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
     ),
     PolicyToggle(
         "family_protect",
-        "Family Protect",
+        "Content Filtering",
         "mdi:human-male-child",
         "family",
         PolicyShape.BOOL,

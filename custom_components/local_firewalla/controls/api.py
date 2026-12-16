@@ -80,7 +80,7 @@ PANEL_ELEMENT = "local-firewalla-panel"
 PANEL_STATIC_URL = "/local_firewalla_static"
 PANEL_TITLE = "Firewalla"
 PANEL_ICON = "mdi:wall-fire"
-_PANEL_VERSION = "3.7.0"
+_PANEL_VERSION = "3.7.1"
 _DATA_SETUP_DONE = f"{DOMAIN}_controls_setup_done"
 
 SERVICE_BLOCK = "block"
@@ -912,6 +912,9 @@ def _entry_view(entry: Any, manager: FirewallaControlManager) -> dict[str, Any]:
         "rules": rules,
         "insights": _insights_view(entry, manager, rules),
         "adblock_mode": manager.adblock_mode,
+        "content_filtering": manager.content_filtering,
+        # Toggles the app manages with its own rules: read-only here.
+        "rule_toggles": sorted(snapshot.rule_toggles),
         "vpn_clients": [c.as_dict() for c in manager.vpn_clients],
         "exits": manager.exits,
         "scan": manager.scan_results,

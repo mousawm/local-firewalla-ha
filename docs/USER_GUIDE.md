@@ -1031,6 +1031,28 @@ rule) or in one rule's sheet (that rule only). Like the app, this sets the count
 to zero and forgets each rule's last hit; the Rules page then shows hits "since"
 the time of the reset. It cannot be undone.
 
+## Content Filtering and Bypass Prevention
+
+The Firewalla app now calls Family Protect **Content Filtering** (Controls >
+Content Filtering). In its **Native** mode, and for **Bypass Prevention**, the
+app applies the feature with its own block rules for each device, group or user
+you pick under *Apply To*, not with a per-device setting.
+
+The integration reads those rules, so:
+
+- the `Content Filtering` and `Bypass Prevention` switches and the panel show
+  the same on/off state as the app, including "Group On" for devices that get it
+  from a group or user;
+- the panel's network-wide buttons and Controls page show how many devices each
+  one applies to (for example "12 Devices"), counting like the app: devices the
+  box has not marked stale;
+- changing who they apply to is refused with a message pointing to the app,
+  because the app manages those rules. Turning Bypass Prevention's main switch on
+  or off still works.
+
+When Content Filtering is not in Native mode, it is the box's older DNS-based
+`family` setting, and its switches change it as before.
+
 ## Activity pages in the sidebar panel
 
 The **Firewalla** sidebar panel's Home page carries the app's activity cards, and

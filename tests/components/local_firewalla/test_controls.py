@@ -926,6 +926,139 @@ async def test_box_switch_sends_enable_and_disable_feature() -> None:
     assert client.policies[-1] == ("0.0.0.0", {"family": True})
 
 
+# --- features the app applies with its own rules (Content Filtering, Bypass) ---
+
+STALE = "AA:BB:CC:00:00:04"
+
+
+def _family_payload(state: bool = True, mode: str = "native") -> dict[str, Any]:
+    """The app's Native-mode Content Filtering and Bypass Prevention, as on a box.
+
+    Both live in `policy.app` and as block rules with `purpose: "family"`; the
+    old `family_protect` feature flag stays off. Measured on a real box.
+    """
+    payload = _feature_payload(family_protect=False, bypass_prevention=True)
+    payload["policy"]["app"] = {
+        "family": {
+            "state": state,
+            "mode": mode,
+            "setting": {"porn": True, "gamble": True, "violence": False, "vpn": True},
+        },
+        "bypass_prevention": {"state": True, "setting": {"vpn": True}},
+    }
+    # A device the box has not seen for a long time, in the TV's group.
+    payload["hosts"].append(
+        {"mac": STALE, "name": "Old phone", "stale": True, "policy": {"tags": ["5"]}}
+    )
+
+    def rule(pid: str, target: str, **where: Any) -> dict[str, Any]:
+        return {
+            "pid": pid,
+            "type": "category",
+            "action": "block",
+            "purpose": "family",
+            "target": target,
+            "disabled": "0",
+            **where,
+        }
+
+    payload["policyRules"] += [
+        rule("101", "porn", tag=["tag:5"]),
+        rule("102", "gamble", tag=["tag:5"]),
+        rule("103", "drugs", scope=[PHONE.lower()]),
+        rule("104", "vpn", tag=["tag:5"]),
+        {**rule("105", "porn", scope=["aa:bb:cc:00:00:03"]), "disabled": "1"},
+    ]
+    return payload
+
+
+def test_native_content_filtering_reads_the_apps_rules() -> None:
+    snap = build_control_snapshot(_family_payload(), now=NOW)
+    box = snap.find(TargetKind.BOX, "box")
+    iot = snap.find(TargetKind.GROUP, "5")
+    tv = snap.find(TargetKind.DEVICE, TV)
+    phone = snap.find(TargetKind.DEVICE, PHONE)
+    tablet = snap.find(TargetKind.DEVICE, "AA:BB:CC:00:00:03")
+    stale = snap.find(TargetKind.DEVICE, STALE)
+
+    assert snap.rule_toggles == {"family_protect", "bypass_prevention"}
+    # The box switch is `policy.app.family.state`, not the old feature flag.
+    assert (box.toggles["family_protect"], box.toggle_sources["family_protect"]) == (
+        True,
+        "feature",
+    )
+    assert iot.toggles["family_protect"] is True
+    assert (tv.toggles["family_protect"], tv.toggle_sources["family_protect"]) == (
+        True,
+        "group",
+    )
+    assert phone.toggle_sources["family_protect"] == "own"
+    assert phone.toggles["family_protect"] is True
+    # A paused rule does not count.
+    assert tablet.toggles["family_protect"] is False
+    assert stale.toggles["family_protect"] is True and stale.stale
+    # Counted like the app's "Apply To": devices the box has not marked stale.
+    assert box.applied_devices["family_protect"] == 2
+    assert box.as_dict(NOW)["applied_devices"]["family_protect"] == 2
+    # The VPN rule is Bypass Prevention's, not Content Filtering's.
+    assert (
+        tv.toggles["bypass_prevention"],
+        tv.toggle_sources["bypass_prevention"],
+    ) == (
+        True,
+        "group",
+    )
+    assert phone.toggles["bypass_prevention"] is False
+    assert box.toggles["bypass_prevention"] is True
+    assert box.applied_devices["bypass_prevention"] == 1
+    # These rules are features, not the app's block tiles.
+    assert not tv.tiles["porn"].blocked
+
+
+def test_native_content_filtering_off_and_other_modes() -> None:
+    snap = build_control_snapshot(_family_payload(state=False), now=NOW)
+    tv = snap.find(TargetKind.DEVICE, TV)
+    assert snap.find(TargetKind.BOX, "box").toggles["family_protect"] is False
+    assert (tv.toggles["family_protect"], tv.toggle_sources["family_protect"]) == (
+        False,
+        "feature",
+    )
+    assert snap.find(TargetKind.BOX, "box").applied_devices["family_protect"] == 0
+
+    # Outside Native mode Content Filtering is the `family` policy, as before.
+    snap = build_control_snapshot(_family_payload(mode="dns"), now=NOW)
+    assert snap.rule_toggles == {"bypass_prevention"}
+    tv = snap.find(TargetKind.DEVICE, TV)
+    assert tv.toggle_sources["family_protect"] == "feature"
+
+
+async def test_rule_managed_toggles_are_changed_in_the_app() -> None:
+    client = _FakeClient()
+    manager = FirewallaControlManager(_FakeCoordinator(_family_payload()), client)
+    tv = _key(manager, TargetKind.DEVICE, TV)
+
+    for key, toggle in (
+        ("box_box", "family_protect"),
+        (tv, "family_protect"),
+        (tv, "bypass_prevention"),
+    ):
+        with pytest.raises(FirewallaControlError, match="Firewalla app"):
+            await manager.async_set_toggle(key, toggle, True)
+    assert client.features == []
+    assert client.policies == []
+    # Bypass Prevention's own switch is still the feature flag.
+    await manager.async_set_toggle("box_box", "bypass_prevention", False)
+    assert client.features == [("bypass_prevention", False)]
+
+    assert manager.content_filtering == {
+        "mode": "native",
+        "on": True,
+        "blocks": ["gamble", "porn"],
+    }
+    manager = FirewallaControlManager(_FakeCoordinator(_payload()), _FakeClient())
+    assert manager.content_filtering is None
+
+
 # --- rules and schedules (the app's Rules page) ---------------------------------
 
 from custom_components.local_firewalla.controls.rules import (  # noqa: E402

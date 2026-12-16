@@ -15,7 +15,7 @@ import json
 import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Final
 
 from .catalog import (
     APP_RULE_TARGET_PREFIX,
@@ -143,6 +143,9 @@ class ControlTarget:
     # Box only: inheriting toggles applied to all devices by the box policy
     # (the app's "Apply To: All Devices").
     all_devices: dict[str, bool] = field(default_factory=dict)
+    # Box only: how many devices each inheriting toggle is on for, counting
+    # only devices the box has not marked stale, as the app's "Apply To" does.
+    applied_devices: dict[str, int] = field(default_factory=dict)
     # Daily time limits keyed by "internet" or an app id.
     time_limits: dict[str, TimeLimitState] = field(default_factory=dict)
     # Device-only details shown on the app's device page.
@@ -156,6 +159,8 @@ class ControlTarget:
     network_id: str | None = None
     member_count: int | None = None
     emergency_until: float | None = None
+    # Device only: the box's flag for a device it has not seen for a long time.
+    stale: bool = False
 
     @property
     def unique_key(self) -> str:
@@ -176,6 +181,7 @@ class ControlTarget:
             "toggles": dict(self.toggles),
             "toggle_sources": dict(self.toggle_sources),
             "all_devices": dict(self.all_devices),
+            "applied_devices": dict(self.applied_devices),
             "time_limits": (
                 {key: limit.as_dict(now) for key, limit in self.time_limits.items()}
                 if self.kind in TIME_LIMIT_KINDS
@@ -201,6 +207,9 @@ class ControlSnapshot:
     rule_count: int = 0
     # The box's feature switches (`runtimeFeatures`), e.g. {"adblock": True}.
     features: dict[str, bool] = field(default_factory=dict)
+    # Toggles the app applies with its own block rules on this box (Content
+    # Filtering in Native mode, Bypass Prevention), not with a policy setting.
+    rule_toggles: set[str] = field(default_factory=set)
 
     def by_kind(self, kind: TargetKind) -> list[ControlTarget]:
         """Return targets of one kind sorted by name."""
@@ -578,6 +587,100 @@ def _host_tags(policy: Mapping[str, Any]) -> list[str]:
     ]
 
 
+# The app keeps two Controls features as its own block rules with
+# `purpose: "family"`, one rule per category and per device, group or user in
+# the feature's "Apply To": Content Filtering (in Native mode) and Bypass
+# Prevention. Each feature owns these rule targets.
+CONTENT_FILTER_CATEGORIES: Final = frozenset({"porn", "gamble", "violence", "drugs"})
+BYPASS_PREVENTION_CATEGORIES: Final = frozenset({"vpn", "doh", "apple_privacy_relay"})
+
+
+@dataclass(slots=True)
+class _RuleFeature:
+    """A feature the app applies with its own rules: whom it applies to."""
+
+    toggle_key: str
+    # The box switch, or None to keep the one already read (the feature flag).
+    on: bool | None
+    tags: set[str] = field(default_factory=set)
+    macs: set[str] = field(default_factory=set)
+
+
+def _rule_features(box_policy: Mapping[str, Any], raw_rules: Any) -> list[_RuleFeature]:
+    """Read the features the app applies with rules, as this box has them.
+
+    Content Filtering counts only in Native mode
+    (`policy.app.family = {state, mode: "native", setting}`); otherwise it is
+    the older DNS-based `family` policy. Bypass Prevention counts when the app
+    has written `policy.app.bypass_prevention`.
+    """
+    app = box_policy.get("app")
+    app = app if isinstance(app, Mapping) else {}
+    features: list[tuple[_RuleFeature, frozenset[str]]] = []
+    family = app.get("family")
+    if isinstance(family, Mapping) and family.get("mode") == "native":
+        features.append(
+            (
+                _RuleFeature("family_protect", family.get("state") is True),
+                CONTENT_FILTER_CATEGORIES,
+            )
+        )
+    if isinstance(app.get("bypass_prevention"), Mapping):
+        features.append(
+            (_RuleFeature("bypass_prevention", None), BYPASS_PREVENTION_CATEGORIES)
+        )
+    for rule in raw_rules if isinstance(raw_rules, list) else []:
+        if (
+            not isinstance(rule, Mapping)
+            or rule.get("purpose") != "family"
+            or _truthy(rule.get("disabled"))
+        ):
+            continue
+        category = str(rule.get("target") or "")
+        for feature, categories in features:
+            if category in categories:
+                feature.tags.update(_as_list(rule.get("tag")))
+                feature.macs.update(s.upper() for s in _as_list(rule.get("scope")))
+    return [feature for feature, _ in features]
+
+
+def _apply_rule_feature(target: ControlTarget, feature: _RuleFeature) -> None:
+    """Set a toggle from the app's rules for it."""
+    key = feature.toggle_key
+    if key not in target.toggles:
+        return
+    if target.kind is TargetKind.BOX:
+        if feature.on is not None:
+            target.toggles[key] = feature.on
+            target.toggle_sources[key] = "feature"
+        return
+    # The feature itself is off: off everywhere, as in the app. Content
+    # Filtering's own switch decides; Bypass Prevention's is the feature flag.
+    feature_off = (
+        feature.on is False
+        if feature.on is not None
+        else target.toggle_sources.get(key) == "feature"
+    )
+    if feature_off:
+        target.toggles[key] = False
+        target.toggle_sources[key] = "feature"
+        return
+    if target.kind is TargetKind.DEVICE:
+        covering = feature.tags & set(target.parent_tags)
+        if (target.mac or "") in feature.macs:
+            on, source = True, "own"
+        elif any(not ref.startswith("intf:") for ref in covering):
+            on, source = True, "group"
+        elif covering:
+            on, source = True, "network"
+        else:
+            on, source = False, "own"
+    else:
+        on, source = bool(feature.tags & set(target.rule_tags)), "own"
+    target.toggles[key] = on
+    target.toggle_sources[key] = source
+
+
 def build_control_snapshot(
     payload: Mapping[str, Any] | None,
     *,
@@ -742,6 +845,7 @@ def build_control_snapshot(
                     {group_names[ref] for ref in parent_tags if ref in group_names}
                 ),
                 emergency_until=emergency_until,
+                stale=_truthy(host.get("stale")),
             )
         )
 
@@ -753,6 +857,8 @@ def build_control_snapshot(
     raw_features = payload.get("runtimeFeatures")
     if isinstance(raw_features, Mapping):
         snapshot.features = {str(name): bool(on) for name, on in raw_features.items()}
+    rule_features = _rule_features(box.policy, raw_rules)
+    snapshot.rule_toggles = {feature.toggle_key for feature in rule_features}
     for target in targets:
         if target.rule_tags:
             refs = set(target.rule_tags)
@@ -761,7 +867,14 @@ def build_control_snapshot(
         _inherit_toggles(
             target, box.policy, network_policies, tag_policies, snapshot.features
         )
+        for feature in rule_features:
+            _apply_rule_feature(target, feature)
         snapshot.targets[target.unique_key] = target
+    box.applied_devices = {
+        toggle.key: sum(1 for d in devices if not d.stale and d.toggles.get(toggle.key))
+        for toggle in POLICY_TOGGLES
+        if toggle.inherits and toggle.key in box.toggles
+    }
     return snapshot
 
 

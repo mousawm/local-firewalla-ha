@@ -45,6 +45,7 @@ from .catalog import (
 from .insights import build_cycle_usage
 from .model import (
     BOX_POLICY_TARGET,
+    CONTENT_FILTER_CATEGORIES,
     BlockState,
     ControlSnapshot,
     ControlTarget,
@@ -417,6 +418,16 @@ class FirewallaControlManager:
             raise FirewallaControlError(
                 f"{toggle_key} is not available on {target.name}"
             )
+        if toggle.key in self.snapshot.rule_toggles and (
+            toggle.key == "family_protect" or target.kind is not TargetKind.BOX
+        ):
+            # The app applies these with its own block rules. Writing the policy
+            # would not change them: for Content Filtering it would turn on the
+            # older DNS-based filter alongside.
+            raise FirewallaControlError(
+                f"{toggle.label} is managed by the Firewalla app on this box. "
+                f"Change it in the app (Controls > {toggle.label} > Apply To)"
+            )
         if (
             target.kind is TargetKind.BOX
             and toggle.feature
@@ -783,6 +794,27 @@ class FirewallaControlManager:
             except ValueError:
                 ext = None
         return dict(ext) if isinstance(ext, dict) else {}
+
+    @property
+    def content_filtering(self) -> dict[str, Any] | None:
+        """Return Content Filtering as the app's Controls page shows it.
+
+        `{"mode", "on", "blocks"}` from `policy.app.family`, or None when the
+        app has not set it up. `blocks` lists the categories that are on.
+        """
+        app = self._box_policy().get("app")
+        family = app.get("family") if isinstance(app, dict) else None
+        if not isinstance(family, dict):
+            return None
+        setting = family.get("setting")
+        setting = setting if isinstance(setting, dict) else {}
+        return {
+            "mode": family.get("mode"),
+            "on": family.get("state") is True,
+            "blocks": sorted(
+                key for key in CONTENT_FILTER_CATEGORIES if setting.get(key) is True
+            ),
+        }
 
     @property
     def adblock_mode(self) -> str | None:
