@@ -39,11 +39,19 @@ This project is not affiliated with, endorsed by, or supported by Firewalla Inc.
 
 You need Home Assistant Core 2025.10 or newer, and Home Assistant must be able to reach the box's LAN IP.
 
+Home Assistant 2026.11 or newer, where HACS is built in as the Marketplace:
+
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=mousawm&repository=local-firewalla-ha&category=integration)
+
+Older versions, with HACS installed:
+
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mousawm&repository=local-firewalla-ha&category=integration)
+
+Either button opens the repository and offers to add it if your Home Assistant doesn't know it yet.
 
 Or add it by hand:
 
-1. Make sure [HACS](https://hacs.xyz) is installed.
+1. Make sure [HACS](https://hacs.xyz) is installed. From Home Assistant 2026.11 it is built in, under **Settings → Marketplace**.
 2. In Home Assistant, open **HACS → ⋮ → Custom repositories**.
 3. Add `https://github.com/mousawm/local-firewalla-ha` with the type **Integration**.
 4. Search for **Local Firewalla HA**, download it, and restart Home Assistant.
