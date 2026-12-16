@@ -1738,6 +1738,9 @@ class LocalFirewallaPanel extends HTMLElement {
 
   _toggleState(t, key) {
     if (!t.toggles[key]) return "Off";
+    const n = (t.applied_devices || {})[key];
+    // On the box, say whom it applies to, as the app's "Apply To" does.
+    if (t.kind === "box" && n != null && !(t.all_devices || {})[key]) return `${n} Device${n === 1 ? "" : "s"}`;
     const src = (t.toggle_sources || {})[key];
     return src === "group" ? "Group On" : src === "network" ? "Network On" : "On";
   }
@@ -1758,6 +1761,10 @@ class LocalFirewallaPanel extends HTMLElement {
       .map((x) => {
         const on = t.toggles[x.key];
         let sub = notes[x.key] || "";
+        if ((this._box.rule_toggles || []).includes(x.key)) {
+          const src = (t.toggle_sources || {})[x.key];
+          sub = `${on ? (src === "group" ? "On through a group or user. " : src === "network" ? "On through its network. " : "") : ""}Set in the Firewalla app (${x.label} > Apply To).`;
+        }
         if (x.key === "emergency_access" && on && t.emergency_until) sub = `On until ${clock(t.emergency_until)} (${timeLeft(t.emergency_until)} left)`;
         return `
         <div class="switch-row">
@@ -2496,6 +2503,13 @@ class LocalFirewallaPanel extends HTMLElement {
     const regions = (this._box.rules || []).filter((r) => r.target_type === "country" && !r.scope && r.action === "block");
     const toggle = (key) => key in box.toggles;
     const devicesWith = (key) => this._box.targets.filter((t) => t.kind !== "box" && t.toggles[key] && (t.toggle_sources || {})[key] === "own").length;
+    const applied = (key) => {
+      const n = (box.applied_devices || {})[key] || 0;
+      return `${n} device${n === 1 ? "" : "s"}`;
+    };
+    const ruleManaged = (key) => (this._box.rule_toggles || []).includes(key);
+    const cf = this._box.content_filtering;
+    const CF_LABELS = { porn: "Porn", gamble: "Gambling", violence: "Violence", drugs: "Drugs & Alcohol" };
     const mode = this._box.adblock_mode;
     return `
       <div class="card">
@@ -2523,8 +2537,20 @@ class LocalFirewallaPanel extends HTMLElement {
       ${toggle("bypass_prevention") ? `
       <div class="card">
         <div class="card-title"><span>Bypass Prevention</span></div>
-        <div class="card-desc">Stop devices from using VPNs, encrypted DNS or relays to get around your filters. Applies to the devices that have it on (${devicesWith("bypass_prevention")} set on their own page).</div>
+        <div class="card-desc">Stop devices from using VPNs, encrypted DNS or relays to get around your filters. ${ruleManaged("bypass_prevention")
+          ? `Applies to ${applied("bypass_prevention")}; pick them in the Firewalla app (Apply To).`
+          : `Applies to the devices that have it on (${devicesWith("bypass_prevention")} set on their own page).`}</div>
         ${row("Bypass Prevention", "", box.toggles.bypass_prevention, `data-ctl-toggle="bypass_prevention"`)}
+      </div>` : ""}
+
+      ${cf && toggle("family_protect") ? `
+      <div class="card">
+        <div class="card-title"><span>Content Filtering</span></div>
+        <div class="card-desc">Block inappropriate or offensive content on selected devices.${ruleManaged("family_protect") ? " Change it in the Firewalla app (Controls > Content Filtering)." : ""}</div>
+        <div class="kv"><span class="k">Status</span><span class="v">${box.toggles.family_protect ? "On" : "Off"}</span></div>
+        <div class="kv"><span class="k">Apply To</span><span class="v">${box.toggles.family_protect ? applied("family_protect") : "—"}</span></div>
+        ${cf.mode ? `<div class="kv"><span class="k">Mode</span><span class="v">${esc(cf.mode === "native" ? "Native" : cf.mode)}</span></div>` : ""}
+        <div class="kv"><span class="k">Blocks</span><span class="v">${esc((cf.blocks || []).map((k) => CF_LABELS[k] || k).join(", ") || "Nothing")}</span></div>
       </div>` : ""}
 
       ${toggle("ad_block") ? `
