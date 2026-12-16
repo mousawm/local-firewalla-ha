@@ -9,6 +9,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import UnitOfDataRate, UnitOfTime
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
@@ -68,7 +69,8 @@ from .const import (
     TRANS_KEY_PURPOSE_WATCHED_USER_USAGE,
     TRANS_PLACEHOLDER_WAN_NAME,
 )
-from .controls.entities import build_control_sensors
+from .controls.catalog import TargetKind
+from .controls.entities import build_control_sensors, target_device_info
 from .coordinator import FirewallaConfigEntry
 from .entity import FirewallaEntity
 from .models import (
@@ -520,6 +522,30 @@ class FirewallaWatchedUserTodayUsageSensor(FirewallaEntity, SensorEntity):
         """Refresh dynamic placeholders before writing updated state."""
         self._update_translation_placeholders()
         super()._handle_coordinator_update()
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Return the user's own device, shared with its app-style controls."""
+        manager = self._entry.runtime_data.control_manager
+        target = (
+            manager.snapshot.find(TargetKind.USER, self._user_id)
+            if manager is not None
+            else None
+        )
+        watched_user = self._watched_user
+        name = (
+            target.name
+            if target is not None
+            else (watched_user.name if watched_user is not None else self._user_id)
+        )
+        return target_device_info(
+            self.hass,
+            self._entry,
+            kind=TargetKind.USER,
+            target_key=target.unique_key if target else f"user_{self._user_id}".lower(),
+            mac=None,
+            name=name,
+        )
 
     @property
     def available(self) -> bool:

@@ -133,6 +133,8 @@ from .const import (
     TRANS_PLACEHOLDER_SSID_NAME,
     WAN_MODE_PRIMARY_STANDBY,
 )
+from .controls.catalog import TargetKind
+from .controls.entities import target_device_info
 from .coordinator import (
     FirewallaConfigEntry,
     get_enabled_network_entities,
@@ -901,6 +903,30 @@ class FirewallaWatchedDeviceBinarySensor(FirewallaEntity, BinarySensorEntity):
         """Refresh dynamic placeholders before writing updated state."""
         self._update_translation_placeholders()
         super()._handle_coordinator_update()
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Return the watched device's own device, shared with its controls."""
+        manager = self._entry.runtime_data.control_manager
+        target = (
+            manager.snapshot.find(TargetKind.DEVICE, self._mac)
+            if manager is not None
+            else None
+        )
+        host = self._host
+        name = (
+            target.name
+            if target is not None
+            else (host.host_name if host is not None else self._mac)
+        )
+        return target_device_info(
+            self.hass,
+            self._entry,
+            kind=TargetKind.DEVICE,
+            target_key=f"device_{self._mac}".lower().replace(":", ""),
+            mac=self._mac,
+            name=name,
+        )
 
     @property
     def available(self) -> bool:

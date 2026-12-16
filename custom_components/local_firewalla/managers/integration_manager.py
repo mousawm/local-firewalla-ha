@@ -17,6 +17,7 @@ from homeassistant.helpers.entity_registry import RegistryEntryDisabler
 from ..api.exceptions import FirewallaApiError
 from ..const import (
     CONF_LICENSE,
+    CONF_WATCHED_DEVICES,
     DOMAIN,
     ENTITY_SUFFIX_BINARY_SENSOR,
     ENTITY_SUFFIX_DEVICE_TRACKER,
@@ -2494,10 +2495,18 @@ class FirewallaIntegrationManager(FirewallaBaseManager):
         expected_identifiers = {
             self.build_tracked_client_device_identifier(mac) for mac in selected_macs
         }
-        # Devices picked for the app-style controls keep their device too.
+        # Devices picked for the app-style controls keep their device too, and
+        # so do watched devices, whose connectivity sensor sits on it.
         expected_identifiers |= {
             self.build_tracked_client_device_identifier(mac)
-            for mac in get_control_options(self.entry.options).devices
+            for mac in (
+                *get_control_options(self.entry.options).devices,
+                *(
+                    mac
+                    for mac in self.entry.options.get(CONF_WATCHED_DEVICES) or ()
+                    if isinstance(mac, str) and mac
+                ),
+            )
         }
 
         for mac in selected_macs:

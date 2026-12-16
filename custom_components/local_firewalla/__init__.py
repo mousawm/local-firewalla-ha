@@ -24,12 +24,14 @@ from .const import (
 )
 from .controls import FirewallaControlManager
 from .controls.api import async_setup_controls_api
+from .controls.options import merge_watched_into_controls
 from .controls.setup import async_reconcile_control_entities
 from .coordinator import (
     FirewallaConfigEntry,
     FirewallaDataUpdateCoordinator,
     FirewallaRuntimeData,
     async_migrate_entry_host,
+    async_update_entry_options,
     get_enabled_network_entities,
     get_enabled_ssid_entities,
     get_llm_tool_mode,
@@ -110,6 +112,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: FirewallaConfigEntry) ->
     """Set up Local Firewalla from a config entry."""
     await async_setup_services(hass)
     entry = await async_migrate_entry_host(hass, entry)
+    if (merged := merge_watched_into_controls(entry.options)) is not None:
+        # Before anything reads the options, so no reload follows.
+        async_update_entry_options(hass, entry, merged)
     client = FirewallaApiClient(
         session=async_get_clientsession(hass),
         host=entry.data[CONF_HOST],

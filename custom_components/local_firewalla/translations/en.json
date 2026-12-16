@@ -43,9 +43,6 @@
         "description": "Choose which Firewalla options you want to manage.",
         "menu_options": {
           "edit_controls": "App controls (block tiles, apps, timers)",
-          "edit_device_trackers": "Manage device trackers",
-          "edit_watched_devices": "Manage watched devices",
-          "edit_watched_users": "Manage watched users",
           "general_options": "General options",
           "rule_selection": "Manage rule selection"
         },
@@ -75,30 +72,6 @@
         "description": "Select which discovered Firewalla category rules should be exposed as rule-backed switches.",
         "title": "Edit rule selection"
       },
-      "edit_device_trackers": {
-        "data": {
-          "device_trackers": "Devices to expose as device trackers",
-          "return_to_main_menu": "Back to main menu without saving"
-        },
-        "description": "Select which discovered Firewalla devices should be exposed as Home Assistant device trackers.",
-        "title": "Edit device trackers"
-      },
-      "edit_watched_devices": {
-        "data": {
-          "return_to_main_menu": "Back to main menu without saving",
-          "watched_devices": "Devices to monitor"
-        },
-        "description": "Select which discovered Firewalla devices should be exposed as watched-device connectivity sensors.",
-        "title": "Edit watched devices"
-      },
-      "edit_watched_users": {
-        "data": {
-          "return_to_main_menu": "Back to main menu without saving",
-          "watched_users": "Users to monitor"
-        },
-        "description": "Select which discovered Firewalla users should be exposed as watched-user usage sensors.",
-        "title": "Edit watched users"
-      },
       "system_settings": {
         "data": {
           "device_tracker_away_window": "Device-tracker away window (minutes)",
@@ -120,10 +93,12 @@
       },
       "edit_controls": {
         "title": "App controls",
-        "description": "Pick what you want to control from Home Assistant, the way the Firewalla app does. Each picked device, group, user or network gets its own Home Assistant device with block switches, app-block switches, toggles and a block timer. The box has {devices} devices, {groups} groups and {users} users.",
+        "description": "Pick what you want to control from Home Assistant, the way the Firewalla app does. Each picked device, group, user or network gets its own Home Assistant device with block switches, app-block switches, toggles and a block timer. Picked devices also get an online sensor and a device tracker, and picked users a usage-today sensor, on that same device. The box has {devices} devices, {groups} groups and {users} users.",
         "data": {
           "control_box": "Box-wide controls (Ad Block, Safe Search, pause all rules ...)",
           "control_devices": "Devices",
+          "control_watch_devices": "Online sensor for each picked device",
+          "control_track_devices": "Device tracker for each picked device",
           "control_groups": "Groups",
           "control_users": "Users",
           "control_networks": "Networks",
@@ -137,7 +112,9 @@
           "control_tiles": "Internet, Gaming, Social, Video, Porn, Gambling, Violence, Drug & Alcohol, P2P, Shopping, VPN sites.",
           "control_apps": "Each picked app becomes a 'Block (app name)' switch on every picked target.",
           "control_toggles": "Emergency Access and Rules Active follow the target's Block timer: they switch back by themselves when it runs out.",
-          "control_time_limits": "Daily time limits for Internet or an app, like the app's Time Limit. Each picked device, group, user or network gets a daily-limit number (0 = no limit), a time-used-today sensor, an on/off switch and a +30 minutes button."
+          "control_time_limits": "Daily time limits for Internet or an app, like the app's Time Limit. Each picked device, group, user or network gets a daily-limit number (0 = no limit), a time-used-today sensor, an on/off switch and +15 minutes, +30 minutes and +1 hour buttons.",
+          "control_watch_devices": "A connectivity sensor that is on while the device was seen within the watched-device online window (General options).",
+          "control_track_devices": "A home/away device tracker, away after the device-tracker away window (General options)."
         }
       }
     },
@@ -1320,20 +1297,11 @@
     "membership_user_not_found": {
       "message": "No Firewalla user matched \"{membership_target}\". Groups and users are separate, so check the user name or ID and try again."
     },
-    "unavailable_device": {
-      "message": "Unavailable device"
-    },
-    "unavailable_device_tracker": {
-      "message": "Unavailable device tracker"
-    },
     "unavailable_rule": {
       "message": "Unavailable rule"
     },
     "unavailable_rule_suffix": {
       "message": "(unavailable)"
-    },
-    "unavailable_user": {
-      "message": "Unavailable user"
     },
     "network_config_failed": {
       "message": "The integration could not read the network segment report. Check the Firewalla connection and try again."

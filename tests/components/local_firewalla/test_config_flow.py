@@ -63,6 +63,7 @@ from custom_components.local_firewalla.const import (
     MIN_UPDATE_INTERVAL_MINUTES,
     MIN_WATCHED_DEVICE_ONLINE_WINDOW_MINUTES,
 )
+from custom_components.local_firewalla.controls.model import build_control_snapshot
 from custom_components.local_firewalla.helpers.runtime_inventory import (
     build_runtime_inventory_report,
 )
@@ -73,8 +74,6 @@ from custom_components.local_firewalla.models import (
     FirewallaHostRuntime,
     FirewallaPolicyRule,
     FirewallaRuntimeSnapshot,
-    FirewallaUserAppUsage,
-    FirewallaUserRuntime,
 )
 
 TEST_QR_JSON = (
@@ -1404,8 +1403,8 @@ async def test_options_flow_updates_selected_rule_ids(hass) -> None:
     )
 
 
-async def test_options_flow_updates_watched_devices(hass) -> None:
-    """Test the options flow persists watched-device MAC selections."""
+def _controls_entry(options: dict[str, object]) -> MockConfigEntry:
+    """Return an entry whose runtime has App controls targets and hosts."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id="license-123",
@@ -1418,13 +1417,31 @@ async def test_options_flow_updates_watched_devices(hass) -> None:
             CONF_AID: "aid-123",
             CONF_SYMMETRIC_KEY: "symmetric-key",
         },
-        options={
-            CONF_SELECTED_RULE_IDS: [],
-            CONF_DEVICE_TRACKERS: [],
-            CONF_UPDATE_INTERVAL: 5,
-            CONF_WATCHED_DEVICES: [],
-            CONF_WATCHED_USERS: [],
-        },
+        options=options,
+    )
+    host = FirewallaHostRuntime(
+        mac="AA:BB:CC:DD:EE:FF",
+        host_name="Kaden Phone",
+        ip_address="192.168.200.25",
+        group_name=None,
+        network_name=None,
+        connection_type=None,
+        last_active=None,
+        download_bytes=None,
+        upload_bytes=None,
+        stale=False,
+    )
+    vpn_peer = FirewallaHostRuntime(
+        mac="wg_peer:test-peer",
+        host_name="WireGuard Kaden",
+        ip_address="10.42.0.2",
+        group_name=None,
+        network_name=None,
+        connection_type=None,
+        last_active=None,
+        download_bytes=None,
+        upload_bytes=None,
+        stale=False,
     )
     entry.runtime_data = SimpleNamespace(
         coordinator=SimpleNamespace(
@@ -1440,49 +1457,57 @@ async def test_options_flow_updates_watched_devices(hass) -> None:
                 appliance_runtime=FirewallaApplianceRuntimeInput(),
                 policy_rules=(),
                 exception_rule_count=0,
-                hosts=(
-                    FirewallaHostRuntime(
-                        mac="AA:BB:CC:DD:EE:FF",
-                        host_name="Kaden Phone",
-                        ip_address="192.168.200.25",
-                        group_name=None,
-                        network_name=None,
-                        connection_type=None,
-                        last_active=None,
-                        download_bytes=None,
-                        upload_bytes=None,
-                        stale=False,
-                    ),
-                    FirewallaHostRuntime(
-                        mac="wg_peer:test-peer",
-                        host_name="WireGuard Kaden",
-                        ip_address="10.42.0.2",
-                        group_name=None,
-                        network_name=None,
-                        connection_type=None,
-                        last_active=None,
-                        download_bytes=None,
-                        upload_bytes=None,
-                        stale=False,
-                    ),
-                ),
+                hosts=(host, vpn_peer),
             ),
             async_request_refresh=AsyncMock(),
         ),
+        control_manager=SimpleNamespace(
+            snapshot=build_control_snapshot(
+                {
+                    "hosts": [
+                        {
+                            "mac": "AA:BB:CC:DD:EE:FF",
+                            "name": "Kaden Phone",
+                            "ip": "192.168.200.25",
+                        }
+                    ],
+                    "userTags": {"7": {"uid": "7", "name": "Areen"}},
+                }
+            )
+        ),
         rule_manager=None,
     )
+    return entry
+
+
+async def test_options_menu_has_no_separate_watched_or_tracker_steps(hass) -> None:
+    """Test watched devices, trackers and watched users live in App controls."""
+    entry = _controls_entry({})
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == [
+        "edit_controls",
+        "rule_selection",
+        "general_options",
+    ]
+
+
+async def test_app_controls_picks_drive_watched_sensors_and_trackers(hass) -> None:
+    """Test picked devices and users get their sensors and trackers."""
+    entry = _controls_entry({CONF_UPDATE_INTERVAL: 5})
     entry.add_to_hass(hass)
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={"next_step_id": "edit_watched_devices"},
+        result["flow_id"], user_input={"next_step_id": "edit_controls"}
     )
 
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "edit_watched_devices"
-    field = result["data_schema"].schema[CONF_WATCHED_DEVICES]
-    assert field.options == {
+    assert result["step_id"] == "edit_controls"
+    # A VPN peer is no App controls target but can still be watched.
+    assert result["data_schema"].schema["control_devices"].options == {
         "AA:BB:CC:DD:EE:FF": "Kaden Phone (192.168.200.25)",
         "wg_peer:test-peer": "WireGuard Kaden (10.42.0.2)",
     }
@@ -1490,339 +1515,59 @@ async def test_options_flow_updates_watched_devices(hass) -> None:
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         user_input={
-            CONF_WATCHED_DEVICES: [
-                "AA:BB:CC:DD:EE:FF",
-                "wg_peer:test-peer",
-            ]
+            "control_devices": ["AA:BB:CC:DD:EE:FF", "wg_peer:test-peer"],
+            "control_users": ["7"],
+            "control_watch_devices": True,
+            "control_track_devices": True,
         },
     )
 
     assert result["type"] is FlowResultType.MENU
-    assert result["step_id"] == "init"
-    assert entry.options == _expected_options(
+    assert entry.options["control_devices"] == [
+        "AA:BB:CC:DD:EE:FF",
+        "wg_peer:test-peer",
+    ]
+    assert entry.options[CONF_WATCHED_DEVICES] == [
+        "AA:BB:CC:DD:EE:FF",
+        "wg_peer:test-peer",
+    ]
+    # Only a MAC-backed host can be tracked.
+    assert entry.options[CONF_DEVICE_TRACKERS] == ["AA:BB:CC:DD:EE:FF"]
+    assert entry.options[CONF_WATCHED_USERS] == ["7"]
+    assert entry.options[CONF_UPDATE_INTERVAL] == 5
+
+
+async def test_app_controls_switches_turn_watched_sensors_and_trackers_off(
+    hass,
+) -> None:
+    """Test the two switches drop the online sensors and the trackers."""
+    entry = _controls_entry(
         {
-            CONF_UPDATE_INTERVAL: 5,
-            CONF_WATCHED_DEVICES: ["AA:BB:CC:DD:EE:FF", "wg_peer:test-peer"],
-        }
-    )
-
-
-async def test_options_flow_updates_device_trackers(hass) -> None:
-    """Test the options flow persists device-tracker MAC selections."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        unique_id="license-123",
-        title="Firewalla (fire.walla)",
-        data={
-            CONF_LICENSE: "license-123",
-            CONF_HOST: "fire.walla",
-            CONF_GID: "gid-123",
-            CONF_EID: "eid-123",
-            CONF_AID: "aid-123",
-            CONF_SYMMETRIC_KEY: "symmetric-key",
-        },
-        options={
-            CONF_SELECTED_RULE_IDS: [],
-            CONF_DEVICE_TRACKERS: [],
-            CONF_UPDATE_INTERVAL: 5,
-            CONF_WATCHED_DEVICES: [],
-            CONF_WATCHED_USERS: [],
-        },
-    )
-    entry.runtime_data = SimpleNamespace(
-        coordinator=SimpleNamespace(
-            data=FirewallaRuntimeSnapshot(
-                appliance_identity=FirewallaApplianceIdentityInput(
-                    host="fire.walla",
-                    group_name="Firewalla",
-                    device_name=None,
-                    model="gold",
-                    serial_number="serial-123",
-                    software_version="1.0.0",
-                ),
-                appliance_runtime=FirewallaApplianceRuntimeInput(),
-                policy_rules=(),
-                exception_rule_count=0,
-                hosts=(
-                    FirewallaHostRuntime(
-                        mac="AA:BB:CC:DD:EE:FF",
-                        host_name="Kaden Phone",
-                        ip_address="192.168.200.25",
-                        group_name=None,
-                        network_name=None,
-                        connection_type=None,
-                        last_active=None,
-                        download_bytes=None,
-                        upload_bytes=None,
-                        stale=False,
-                    ),
-                    FirewallaHostRuntime(
-                        mac="wg_peer:test-peer",
-                        host_name="WireGuard Kaden",
-                        ip_address="10.42.0.2",
-                        group_name=None,
-                        network_name=None,
-                        connection_type=None,
-                        last_active=None,
-                        download_bytes=None,
-                        upload_bytes=None,
-                        stale=False,
-                    ),
-                ),
-            ),
-            async_request_refresh=AsyncMock(),
-        ),
-        rule_manager=None,
-    )
-    entry.add_to_hass(hass)
-
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={"next_step_id": "edit_device_trackers"},
-    )
-
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "edit_device_trackers"
-    field = result["data_schema"].schema[CONF_DEVICE_TRACKERS]
-    assert field.options == {"AA:BB:CC:DD:EE:FF": "Kaden Phone (192.168.200.25)"}
-
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={CONF_DEVICE_TRACKERS: ["AA:BB:CC:DD:EE:FF"]},
-    )
-
-    assert result["type"] is FlowResultType.MENU
-    assert result["step_id"] == "init"
-    assert entry.options == _expected_options(
-        {
-            CONF_DEVICE_TRACKERS: ["AA:BB:CC:DD:EE:FF"],
-            CONF_UPDATE_INTERVAL: 5,
-        }
-    )
-
-
-async def test_options_flow_preserves_missing_selected_watched_device(hass) -> None:
-    """Test missing watched devices remain selectable long enough to stay managed."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        unique_id="license-123",
-        title="Firewalla (fire.walla)",
-        data={
-            CONF_LICENSE: "license-123",
-            CONF_HOST: "fire.walla",
-            CONF_GID: "gid-123",
-            CONF_EID: "eid-123",
-            CONF_AID: "aid-123",
-            CONF_SYMMETRIC_KEY: "symmetric-key",
-        },
-        options={
-            CONF_SELECTED_RULE_IDS: [],
-            CONF_DEVICE_TRACKERS: [],
-            CONF_UPDATE_INTERVAL: DEFAULT_UPDATE_INTERVAL_MINUTES,
             CONF_WATCHED_DEVICES: ["AA:BB:CC:DD:EE:FF"],
-            CONF_WATCHED_USERS: [],
-        },
-    )
-    entry.runtime_data = SimpleNamespace(
-        coordinator=SimpleNamespace(data=None, async_request_refresh=AsyncMock()),
-        host_manager=SimpleNamespace(get_watched_device_choices=lambda: {}),
-        rule_manager=None,
-    )
-    entry.add_to_hass(hass)
-
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={"next_step_id": "edit_watched_devices"},
-    )
-
-    field = result["data_schema"].schema[CONF_WATCHED_DEVICES]
-    assert field.options == {
-        "AA:BB:CC:DD:EE:FF": "[AA:BB:CC:DD:EE:FF] Unavailable device"
-    }
-
-
-async def test_options_flow_preserves_missing_selected_device_tracker(hass) -> None:
-    """Test missing device trackers remain selectable long enough to stay managed."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        unique_id="license-123",
-        title="Firewalla (fire.walla)",
-        data={
-            CONF_LICENSE: "license-123",
-            CONF_HOST: "fire.walla",
-            CONF_GID: "gid-123",
-            CONF_EID: "eid-123",
-            CONF_AID: "aid-123",
-            CONF_SYMMETRIC_KEY: "symmetric-key",
-        },
-        options={
-            CONF_SELECTED_RULE_IDS: [],
             CONF_DEVICE_TRACKERS: ["AA:BB:CC:DD:EE:FF"],
-            CONF_UPDATE_INTERVAL: DEFAULT_UPDATE_INTERVAL_MINUTES,
-            CONF_WATCHED_DEVICES: [],
-            CONF_WATCHED_USERS: [],
-        },
-    )
-    entry.runtime_data = SimpleNamespace(
-        coordinator=SimpleNamespace(data=None, async_request_refresh=AsyncMock()),
-        host_manager=SimpleNamespace(get_device_tracker_choices=lambda: {}),
-        rule_manager=None,
-    )
-    entry.add_to_hass(hass)
-
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={"next_step_id": "edit_device_trackers"},
-    )
-
-    field = result["data_schema"].schema[CONF_DEVICE_TRACKERS]
-    assert field.options == {
-        "AA:BB:CC:DD:EE:FF": "[AA:BB:CC:DD:EE:FF] Unavailable device tracker"
-    }
-
-
-async def test_options_flow_updates_watched_users(hass) -> None:
-    """Test the options flow persists watched-user selections."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        unique_id="license-123",
-        title="Firewalla (fire.walla)",
-        data={
-            CONF_LICENSE: "license-123",
-            CONF_HOST: "fire.walla",
-            CONF_GID: "gid-123",
-            CONF_EID: "eid-123",
-            CONF_AID: "aid-123",
-            CONF_SYMMETRIC_KEY: "symmetric-key",
-        },
-        options={
-            CONF_SELECTED_RULE_IDS: [],
-            CONF_DEVICE_TRACKERS: [],
-            CONF_UPDATE_INTERVAL: 5,
-            CONF_WATCHED_DEVICES: [],
-            CONF_WATCHED_USERS: [],
-        },
-    )
-    entry.runtime_data = SimpleNamespace(
-        coordinator=SimpleNamespace(
-            data=FirewallaRuntimeSnapshot(
-                appliance_identity=FirewallaApplianceIdentityInput(
-                    host="fire.walla",
-                    group_name="Firewalla",
-                    device_name=None,
-                    model="gold",
-                    serial_number="serial-123",
-                    software_version="1.0.0",
-                ),
-                appliance_runtime=FirewallaApplianceRuntimeInput(),
-                policy_rules=(),
-                exception_rule_count=0,
-                hosts=(
-                    FirewallaHostRuntime(
-                        mac="AA:BB:CC:DD:EE:FF",
-                        host_name="Kaden Phone",
-                        ip_address="192.168.200.25",
-                        group_name="KADEN's Devices",
-                        network_name=None,
-                        connection_type=None,
-                        last_active=1774287984.272,
-                        download_bytes=None,
-                        upload_bytes=None,
-                        stale=False,
-                        user_ids=("21",),
-                    ),
-                ),
-                users=(
-                    FirewallaUserRuntime(
-                        user_id="21",
-                        name="KADEN",
-                        affiliated_group_id="10",
-                        affiliated_group_name="KADEN's Devices",
-                        total_minutes_today=410,
-                        unique_minutes_today=381,
-                        app_usage_today=(
-                            FirewallaUserAppUsage(
-                                app_id="youtube",
-                                category="av",
-                                total_minutes=47,
-                                unique_minutes=44,
-                            ),
-                        ),
-                    ),
-                ),
-            ),
-            async_request_refresh=AsyncMock(),
-        ),
-        host_manager=None,
-        rule_manager=None,
-    )
-    entry.add_to_hass(hass)
-
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={"next_step_id": "edit_watched_users"},
-    )
-
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "edit_watched_users"
-
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={CONF_WATCHED_USERS: ["21"]},
-    )
-
-    assert result["type"] is FlowResultType.MENU
-    assert result["step_id"] == "init"
-    assert entry.options == _expected_options(
-        {
-            CONF_UPDATE_INTERVAL: 5,
-            CONF_WATCHED_USERS: ["21"],
         }
     )
-
-
-async def test_options_flow_preserves_missing_selected_watched_user(hass) -> None:
-    """Test missing watched users remain selectable long enough to stay managed."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        unique_id="license-123",
-        title="Firewalla (fire.walla)",
-        data={
-            CONF_LICENSE: "license-123",
-            CONF_HOST: "fire.walla",
-            CONF_GID: "gid-123",
-            CONF_EID: "eid-123",
-            CONF_AID: "aid-123",
-            CONF_SYMMETRIC_KEY: "symmetric-key",
-        },
-        options={
-            CONF_SELECTED_RULE_IDS: [],
-            CONF_DEVICE_TRACKERS: [],
-            CONF_UPDATE_INTERVAL: DEFAULT_UPDATE_INTERVAL_MINUTES,
-            CONF_WATCHED_DEVICES: [],
-            CONF_WATCHED_USERS: ["21"],
-        },
-    )
-    entry.runtime_data = SimpleNamespace(
-        coordinator=SimpleNamespace(data=None, async_request_refresh=AsyncMock()),
-        host_manager=None,
-        user_manager=SimpleNamespace(get_watched_user_choices=lambda: {}),
-        rule_manager=None,
-    )
     entry.add_to_hass(hass)
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input={"next_step_id": "edit_controls"}
+    )
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        user_input={"next_step_id": "edit_watched_users"},
+        user_input={
+            "control_devices": ["AA:BB:CC:DD:EE:FF"],
+            "control_watch_devices": False,
+            "control_track_devices": False,
+        },
     )
 
-    field = result["data_schema"].schema[CONF_WATCHED_USERS]
-    assert field.options == {"21": "[21] Unavailable user"}
+    assert entry.options["control_devices"] == ["AA:BB:CC:DD:EE:FF"]
+    assert entry.options[CONF_WATCHED_DEVICES] == []
+    assert entry.options[CONF_DEVICE_TRACKERS] == []
+    assert entry.options[CONF_WATCHED_USERS] == []
+    assert entry.options["control_watch_devices"] is False
+    assert entry.options["control_track_devices"] is False
 
 
 async def test_options_flow_system_settings_enforces_update_interval_bounds(

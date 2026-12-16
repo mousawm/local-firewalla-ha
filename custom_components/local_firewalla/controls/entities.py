@@ -30,6 +30,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import EntityCategory, UnitOfTime
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -181,8 +182,9 @@ def build_control_sensors(entry: FirewallaConfigEntry) -> list[SensorEntity]:
 def build_control_buttons(entry: FirewallaConfigEntry) -> list[ButtonEntity]:
     """Return extra-time buttons, and the Scan buttons on the box."""
     buttons: list[ButtonEntity] = [
-        FirewallaExtraTimeButton(entry, target, key)
+        FirewallaExtraTimeButton(entry, target, key, minutes)
         for target, key in _limit_pairs(entry)
+        for minutes in TIME_LIMIT_EXTRA_BUTTON_MINUTES
     ]
     box = _picked_box(entry)
     if box is not None:
@@ -235,29 +237,51 @@ class FirewallaControlEntity(FirewallaEntity):
     @property
     def device_info(self) -> DeviceInfo:
         """Attach box controls to the box and the rest to their own device."""
-        integration = self.integration_manager
-        if self._target_kind is TargetKind.BOX:
-            return integration.build_device_info()
-        if self._target_kind is TargetKind.DEVICE and self._target_mac:
-            identifier = integration.build_tracked_client_device_identifier(
-                self._target_mac
-            )
-        else:
-            box = self._entry.unique_id or self._entry.entry_id
-            identifier = (DOMAIN, f"{box}_control_{self._target_key}")
         target = self.control_target
-        primary = integration.build_primary_device_identifier()
-        router = dr.async_get(self.hass).async_get_device(identifiers={primary})
-        info = DeviceInfo(
-            identifiers={identifier},
+        return target_device_info(
+            self.hass,
+            self._entry,
+            kind=self._target_kind,
+            target_key=self._target_key,
+            mac=self._target_mac,
             name=target.name if target else self._target_name,
-            manufacturer="Firewalla",
-            model=_KIND_MODEL.get(self._target_kind, "Target"),
         )
-        if router is None:
-            return info
-        # Core 2026.8 renamed `via_device`; the helper picks the running name.
-        return cast(DeviceInfo, {**info, **via_device_kwargs(router.id, primary)})
+
+
+def target_device_info(
+    hass: HomeAssistant,
+    entry: FirewallaConfigEntry,
+    *,
+    kind: TargetKind,
+    target_key: str,
+    mac: str | None,
+    name: str,
+) -> DeviceInfo:
+    """Return the Home Assistant device of one device, group, user or network.
+
+    A device's controls, its tracker and its watched sensor share one device,
+    found by MAC; a user's controls and its watched usage sensor share another.
+    """
+    integration = entry.runtime_data.integration_manager
+    if kind is TargetKind.BOX:
+        return integration.build_device_info()
+    if kind is TargetKind.DEVICE and mac:
+        identifier = integration.build_tracked_client_device_identifier(mac)
+    else:
+        box = entry.unique_id or entry.entry_id
+        identifier = (DOMAIN, f"{box}_control_{target_key}")
+    primary = integration.build_primary_device_identifier()
+    router = dr.async_get(hass).async_get_device(identifiers={primary})
+    info = DeviceInfo(
+        identifiers={identifier},
+        name=name,
+        manufacturer="Firewalla",
+        model=_KIND_MODEL.get(kind, "Target"),
+    )
+    if router is None:
+        return info
+    # Core 2026.8 renamed `via_device`; the helper picks the running name.
+    return cast(DeviceInfo, {**info, **via_device_kwargs(router.id, primary)})
 
 
 class FirewallaBlockSwitch(FirewallaControlEntity, SwitchEntity):
@@ -698,23 +722,29 @@ class FirewallaTimeLimitSwitch(FirewallaTimeLimitEntity, SwitchEntity):
 
 
 class FirewallaExtraTimeButton(FirewallaTimeLimitEntity, ButtonEntity):
-    """Give 30 more minutes today."""
+    """Give 15 minutes, 30 minutes or 1 hour more today."""
 
     def __init__(
-        self, entry: FirewallaConfigEntry, target: ControlTarget, limit_key: str
+        self,
+        entry: FirewallaConfigEntry,
+        target: ControlTarget,
+        limit_key: str,
+        minutes: int,
     ) -> None:
         """Initialize the button."""
         super().__init__(entry, target, limit_key)
-        self._attr_name = (
-            f"{self._limit_label} extra {TIME_LIMIT_EXTRA_BUTTON_MINUTES} minutes"
-        )
-        self._attr_unique_id = f"{self._unique_base}_extra"
+        self._minutes = minutes
+        amount = "1 hour" if minutes == 60 else f"{minutes} minutes"
+        self._attr_name = f"{self._limit_label} extra {amount}"
+        # The 30-minute button came first and keeps its id.
+        suffix = "" if minutes == 30 else f"_{minutes}"
+        self._attr_unique_id = f"{self._unique_base}_extra{suffix}"
         self._attr_icon = "mdi:timer-plus-outline"
 
     async def async_press(self) -> None:
         """Add the extra time."""
         await self.control_manager.async_add_extra_time(
-            self._target_key, self._limit_key, TIME_LIMIT_EXTRA_BUTTON_MINUTES
+            self._target_key, self._limit_key, self._minutes
         )
 
 
