@@ -72,11 +72,8 @@ from .const import (
     MIN_DEVICE_TRACKER_AWAY_WINDOW_MINUTES,
     MIN_UPDATE_INTERVAL_MINUTES,
     MIN_WATCHED_DEVICE_ONLINE_WINDOW_MINUTES,
-    TRANS_KEY_OPTION_LABEL_UNAVAILABLE_DEVICE,
-    TRANS_KEY_OPTION_LABEL_UNAVAILABLE_DEVICE_TRACKER,
     TRANS_KEY_OPTION_LABEL_UNAVAILABLE_RULE,
     TRANS_KEY_OPTION_LABEL_UNAVAILABLE_RULE_SUFFIX,
-    TRANS_KEY_OPTION_LABEL_UNAVAILABLE_USER,
 )
 from .controls.catalog import (
     BLOCK_TILES,
@@ -88,12 +85,14 @@ from .controls.catalog import (
     CONF_CONTROL_TILES,
     CONF_CONTROL_TIME_LIMITS,
     CONF_CONTROL_TOGGLES,
+    CONF_CONTROL_TRACK_DEVICES,
     CONF_CONTROL_USERS,
+    CONF_CONTROL_WATCH_DEVICES,
     POLICY_TOGGLES,
     TIME_LIMIT_INTERNET,
     TargetKind,
 )
-from .controls.options import get_control_options
+from .controls.options import get_control_options, watched_options_for_picks
 from .coordinator import (
     async_update_entry_options,
     cache_pending_pairing_init_payload,
@@ -102,20 +101,17 @@ from .helpers.llm_support import llm_tools_supported
 from .managers import (
     FirewallaHostManager,
     FirewallaRuleManager,
-    FirewallaUserManager,
 )
 from .models import (
     FirewallaPolicyRule,
     FirewallaRuleTemplate,
+    FirewallaRuntimeSnapshot,
     format_policy_rule_label,
 )
 
 _STEP_ID_INIT: Final = "init"
 _STEP_ID_EDIT_CONTROLS: Final = "edit_controls"
-_STEP_ID_EDIT_DEVICE_TRACKERS: Final = "edit_device_trackers"
 _STEP_ID_EDIT_RULE_SELECTION: Final = "edit_rule_selection"
-_STEP_ID_EDIT_WATCHED_DEVICES: Final = "edit_watched_devices"
-_STEP_ID_EDIT_WATCHED_USERS: Final = "edit_watched_users"
 _STEP_ID_GENERAL_OPTIONS: Final = "general_options"
 _STEP_ID_REAUTH_CONFIRM: Final = "reauth_confirm"
 _STEP_ID_RECONFIGURE: Final = "reconfigure"
@@ -155,27 +151,6 @@ class SystemSettingsOptionsInput(TypedDict):
     enable_network_entities: bool
     enable_ssid_entities: bool
     llm_tool_mode: NotRequired[str]
-
-
-class DeviceTrackersOptionsInput(TypedDict, total=False):
-    """Validated device-tracker input for the options flow."""
-
-    device_trackers: list[str]
-    return_to_main_menu: bool
-
-
-class WatchedDevicesOptionsInput(TypedDict, total=False):
-    """Validated watched-device input for the options flow."""
-
-    watched_devices: list[str]
-    return_to_main_menu: bool
-
-
-class WatchedUsersOptionsInput(TypedDict, total=False):
-    """Validated watched-user input for the options flow."""
-
-    watched_users: list[str]
-    return_to_main_menu: bool
 
 
 def _normalize_host(host: str) -> str:
@@ -602,21 +577,6 @@ class FirewallaOptionsFlow(OptionsFlow):
                 f"{TRANS_KEY_OPTION_LABEL_UNAVAILABLE_RULE_SUFFIX}.message",
                 TRANS_KEY_OPTION_LABEL_UNAVAILABLE_RULE_SUFFIX,
             ),
-            TRANS_KEY_OPTION_LABEL_UNAVAILABLE_DEVICE: translations.get(
-                f"component.{DOMAIN}.exceptions."
-                f"{TRANS_KEY_OPTION_LABEL_UNAVAILABLE_DEVICE}.message",
-                TRANS_KEY_OPTION_LABEL_UNAVAILABLE_DEVICE,
-            ),
-            TRANS_KEY_OPTION_LABEL_UNAVAILABLE_DEVICE_TRACKER: translations.get(
-                f"component.{DOMAIN}.exceptions."
-                f"{TRANS_KEY_OPTION_LABEL_UNAVAILABLE_DEVICE_TRACKER}.message",
-                TRANS_KEY_OPTION_LABEL_UNAVAILABLE_DEVICE_TRACKER,
-            ),
-            TRANS_KEY_OPTION_LABEL_UNAVAILABLE_USER: translations.get(
-                f"component.{DOMAIN}.exceptions."
-                f"{TRANS_KEY_OPTION_LABEL_UNAVAILABLE_USER}.message",
-                TRANS_KEY_OPTION_LABEL_UNAVAILABLE_USER,
-            ),
         }
         return self._option_label_cache
 
@@ -628,26 +588,6 @@ class FirewallaOptionsFlow(OptionsFlow):
         rule_manager = getattr(runtime_data, "rule_manager", None)
         if isinstance(rule_manager, FirewallaRuleManager):
             return rule_manager
-        return None
-
-    def _get_host_manager(self) -> FirewallaHostManager | None:
-        """Return the loaded host manager when runtime data is available."""
-        runtime_data = getattr(self._config_entry, "runtime_data", None)
-        if runtime_data is None:
-            return None
-        host_manager = getattr(runtime_data, "host_manager", None)
-        if isinstance(host_manager, FirewallaHostManager):
-            return host_manager
-        return None
-
-    def _get_user_manager(self) -> FirewallaUserManager | None:
-        """Return the loaded user manager when runtime data is available."""
-        runtime_data = getattr(self._config_entry, "runtime_data", None)
-        if runtime_data is None:
-            return None
-        user_manager = getattr(runtime_data, "user_manager", None)
-        if isinstance(user_manager, FirewallaUserManager):
-            return user_manager
         return None
 
     def _get_rule_choices(self) -> dict[str, str]:
@@ -836,90 +776,6 @@ class FirewallaOptionsFlow(OptionsFlow):
             return []
         return [mac for mac in raw_device_trackers if isinstance(mac, str) and mac]
 
-    def _get_watched_device_choices(self) -> dict[str, str]:
-        """Return selectable watched devices keyed by MAC."""
-        if host_manager := self._get_host_manager():
-            return host_manager.get_watched_device_choices()
-
-        runtime_data = getattr(self._config_entry, "runtime_data", None)
-        if runtime_data is None:
-            return {}
-
-        snapshot = runtime_data.coordinator.data
-        if snapshot is None:
-            return {}
-
-        return FirewallaHostManager.get_watched_device_choices_for_hosts(snapshot.hosts)
-
-    def _get_device_tracker_choices(self) -> dict[str, str]:
-        """Return selectable device trackers keyed by MAC."""
-        if host_manager := self._get_host_manager():
-            return host_manager.get_device_tracker_choices()
-
-        runtime_data = getattr(self._config_entry, "runtime_data", None)
-        if runtime_data is None:
-            return {}
-
-        snapshot = runtime_data.coordinator.data
-        if snapshot is None:
-            return {}
-
-        return FirewallaHostManager.get_device_tracker_choices_for_hosts(snapshot.hosts)
-
-    def _get_missing_device_tracker_choices(
-        self,
-        live_device_tracker_choices: dict[str, str],
-        *,
-        unavailable_device_tracker_label: str,
-    ) -> dict[str, str]:
-        """Return device-tracker selections missing from the latest runtime."""
-        return {
-            mac: f"[{mac}] {unavailable_device_tracker_label}"
-            for mac in self._get_stored_device_trackers()
-            if mac not in live_device_tracker_choices
-        }
-
-    def _get_missing_watched_device_choices(
-        self,
-        live_watched_device_choices: dict[str, str],
-        *,
-        unavailable_watched_device_label: str,
-    ) -> dict[str, str]:
-        """Return watched-device selections missing from the latest runtime."""
-        return {
-            mac: f"[{mac}] {unavailable_watched_device_label}"
-            for mac in self._get_stored_watched_devices()
-            if mac not in live_watched_device_choices
-        }
-
-    def _get_watched_user_choices(self) -> dict[str, str]:
-        """Return selectable watched users keyed by user identifier."""
-        if user_manager := self._get_user_manager():
-            return user_manager.get_watched_user_choices()
-
-        runtime_data = getattr(self._config_entry, "runtime_data", None)
-        if runtime_data is None:
-            return {}
-
-        snapshot = runtime_data.coordinator.data
-        if snapshot is None:
-            return {}
-
-        return FirewallaUserManager.get_watched_user_choices_for_snapshot(snapshot)
-
-    def _get_missing_watched_user_choices(
-        self,
-        live_watched_user_choices: dict[str, str],
-        *,
-        unavailable_watched_user_label: str,
-    ) -> dict[str, str]:
-        """Return watched-user selections missing from the latest runtime."""
-        return {
-            user_id: f"[{user_id}] {unavailable_watched_user_label}"
-            for user_id in self._get_stored_watched_users()
-            if user_id not in live_watched_user_choices
-        }
-
     def _build_options_payload(
         self,
         *,
@@ -1016,9 +872,6 @@ class FirewallaOptionsFlow(OptionsFlow):
             menu_options=[
                 _STEP_ID_EDIT_CONTROLS,
                 _STEP_ID_RULE_SELECTION,
-                _STEP_ID_EDIT_WATCHED_DEVICES,
-                _STEP_ID_EDIT_DEVICE_TRACKERS,
-                _STEP_ID_EDIT_WATCHED_USERS,
                 _STEP_ID_GENERAL_OPTIONS,
             ],
         )
@@ -1046,6 +899,18 @@ class FirewallaOptionsFlow(OptionsFlow):
             return choices
 
         device_choices = _choices(TargetKind.DEVICE)
+        # Hosts that are not app-style targets (VPN peers ...) can still be
+        # picked; they only get the online sensor.
+        runtime_snapshot = getattr(
+            getattr(runtime_data, "coordinator", None), "data", None
+        )
+        if isinstance(runtime_snapshot, FirewallaRuntimeSnapshot):
+            known = {key.lower() for key in device_choices}
+            for key, label in FirewallaHostManager.get_watched_device_choices_for_hosts(
+                runtime_snapshot.hosts
+            ).items():
+                if key.lower() not in known:
+                    device_choices[key] = label
         group_choices = _choices(TargetKind.GROUP)
         user_choices = _choices(TargetKind.USER)
         network_choices = _choices(TargetKind.NETWORK)
@@ -1064,6 +929,10 @@ class FirewallaOptionsFlow(OptionsFlow):
                     str(item) for item in cast(list[str], raw) if str(item) in choices
                 )
 
+            picked_devices = _picked(CONF_CONTROL_DEVICES, device_choices)
+            picked_users = _picked(CONF_CONTROL_USERS, user_choices)
+            watch_devices = bool(user_input.get(CONF_CONTROL_WATCH_DEVICES, True))
+            track_devices = bool(user_input.get(CONF_CONTROL_TRACK_DEVICES, True))
             options = dict(self._config_entry.options)
             options.update(
                 {
@@ -1072,13 +941,23 @@ class FirewallaOptionsFlow(OptionsFlow):
                         CONF_CONTROL_NETWORKS, network_choices
                     ),
                     CONF_CONTROL_GROUPS: _picked(CONF_CONTROL_GROUPS, group_choices),
-                    CONF_CONTROL_USERS: _picked(CONF_CONTROL_USERS, user_choices),
-                    CONF_CONTROL_DEVICES: _picked(CONF_CONTROL_DEVICES, device_choices),
+                    CONF_CONTROL_USERS: picked_users,
+                    CONF_CONTROL_DEVICES: picked_devices,
+                    CONF_CONTROL_WATCH_DEVICES: watch_devices,
+                    CONF_CONTROL_TRACK_DEVICES: track_devices,
                     CONF_CONTROL_TILES: _picked(CONF_CONTROL_TILES, tile_choices),
                     CONF_CONTROL_APPS: _picked(CONF_CONTROL_APPS, app_choices),
                     CONF_CONTROL_TOGGLES: _picked(CONF_CONTROL_TOGGLES, toggle_choices),
                     CONF_CONTROL_TIME_LIMITS: _picked(
                         CONF_CONTROL_TIME_LIMITS, time_limit_choices
+                    ),
+                    # Picked devices and users bring their watched sensors and
+                    # device trackers along; there is no separate pick for them.
+                    **watched_options_for_picks(
+                        devices=picked_devices,
+                        users=picked_users,
+                        watch_devices=watch_devices,
+                        track_devices=track_devices,
                     ),
                 }
             )
@@ -1098,6 +977,12 @@ class FirewallaOptionsFlow(OptionsFlow):
                         CONF_CONTROL_DEVICES,
                         default=_keep(current.devices, device_choices),
                     ): cv.multi_select(device_choices),
+                    vol.Optional(
+                        CONF_CONTROL_WATCH_DEVICES, default=current.watch_devices
+                    ): bool,
+                    vol.Optional(
+                        CONF_CONTROL_TRACK_DEVICES, default=current.track_devices
+                    ): bool,
                     vol.Optional(
                         CONF_CONTROL_GROUPS,
                         default=_keep(current.groups, group_choices),
@@ -1203,184 +1088,6 @@ class FirewallaOptionsFlow(OptionsFlow):
                         CONF_SELECTED_RULE_IDS,
                         default=selected_rule_ids,
                     ): cv.multi_select(rule_choices),
-                    vol.Optional(
-                        _OPTION_RETURN_TO_MAIN_MENU,
-                        default=False,
-                    ): bool,
-                }
-            ),
-        )
-
-    async def async_step_edit_watched_devices(
-        self, user_input: dict[str, object] | None = None
-    ) -> ConfigFlowResult:
-        """Manage watched-device selection options."""
-        live_watched_device_choices = self._get_watched_device_choices()
-        option_labels = await self._async_get_option_labels()
-        missing_watched_device_choices = self._get_missing_watched_device_choices(
-            live_watched_device_choices,
-            unavailable_watched_device_label=option_labels[
-                TRANS_KEY_OPTION_LABEL_UNAVAILABLE_DEVICE
-            ],
-        )
-        watched_device_choices = {
-            **live_watched_device_choices,
-            **missing_watched_device_choices,
-        }
-
-        if user_input is not None:
-            typed_user_input = WatchedDevicesOptionsInput(
-                watched_devices=cast(
-                    list[str], user_input.get(CONF_WATCHED_DEVICES, [])
-                ),
-                return_to_main_menu=cast(
-                    bool, user_input.get(_OPTION_RETURN_TO_MAIN_MENU, False)
-                ),
-            )
-            if typed_user_input.get(_OPTION_RETURN_TO_MAIN_MENU, False):
-                return await self.async_step_init()
-
-            watched_devices = sorted(
-                mac
-                for mac in typed_user_input.get(CONF_WATCHED_DEVICES, [])
-                if mac in watched_device_choices
-            )
-            self._update_entry_options(
-                self._build_options_payload(watched_devices=watched_devices)
-            )
-            return await self.async_step_init()
-
-        selected_watched_devices = [
-            mac
-            for mac in self._get_stored_watched_devices()
-            if mac in watched_device_choices
-        ]
-        return self.async_show_form(
-            step_id=_STEP_ID_EDIT_WATCHED_DEVICES,
-            data_schema=vol.Schema(
-                {
-                    vol.Optional(
-                        CONF_WATCHED_DEVICES,
-                        default=selected_watched_devices,
-                    ): cv.multi_select(watched_device_choices),
-                    vol.Optional(
-                        _OPTION_RETURN_TO_MAIN_MENU,
-                        default=False,
-                    ): bool,
-                }
-            ),
-        )
-
-    async def async_step_edit_watched_users(
-        self, user_input: dict[str, object] | None = None
-    ) -> ConfigFlowResult:
-        """Manage watched-user selection options."""
-        live_watched_user_choices = self._get_watched_user_choices()
-        option_labels = await self._async_get_option_labels()
-        missing_watched_user_choices = self._get_missing_watched_user_choices(
-            live_watched_user_choices,
-            unavailable_watched_user_label=option_labels[
-                TRANS_KEY_OPTION_LABEL_UNAVAILABLE_USER
-            ],
-        )
-        watched_user_choices = {
-            **live_watched_user_choices,
-            **missing_watched_user_choices,
-        }
-
-        if user_input is not None:
-            typed_user_input = WatchedUsersOptionsInput(
-                watched_users=cast(list[str], user_input.get(CONF_WATCHED_USERS, [])),
-                return_to_main_menu=cast(
-                    bool, user_input.get(_OPTION_RETURN_TO_MAIN_MENU, False)
-                ),
-            )
-            if typed_user_input.get(_OPTION_RETURN_TO_MAIN_MENU, False):
-                return await self.async_step_init()
-
-            watched_users = sorted(
-                user_id
-                for user_id in typed_user_input.get(CONF_WATCHED_USERS, [])
-                if user_id in watched_user_choices
-            )
-            self._update_entry_options(
-                self._build_options_payload(watched_users=watched_users)
-            )
-            return await self.async_step_init()
-
-        selected_watched_users = [
-            user_id
-            for user_id in self._get_stored_watched_users()
-            if user_id in watched_user_choices
-        ]
-        return self.async_show_form(
-            step_id=_STEP_ID_EDIT_WATCHED_USERS,
-            data_schema=vol.Schema(
-                {
-                    vol.Optional(
-                        CONF_WATCHED_USERS,
-                        default=selected_watched_users,
-                    ): cv.multi_select(watched_user_choices),
-                    vol.Optional(
-                        _OPTION_RETURN_TO_MAIN_MENU,
-                        default=False,
-                    ): bool,
-                }
-            ),
-        )
-
-    async def async_step_edit_device_trackers(
-        self, user_input: dict[str, object] | None = None
-    ) -> ConfigFlowResult:
-        """Manage device-tracker selection options."""
-        live_device_tracker_choices = self._get_device_tracker_choices()
-        option_labels = await self._async_get_option_labels()
-        missing_device_tracker_choices = self._get_missing_device_tracker_choices(
-            live_device_tracker_choices,
-            unavailable_device_tracker_label=option_labels[
-                TRANS_KEY_OPTION_LABEL_UNAVAILABLE_DEVICE_TRACKER
-            ],
-        )
-        device_tracker_choices = {
-            **live_device_tracker_choices,
-            **missing_device_tracker_choices,
-        }
-
-        if user_input is not None:
-            typed_user_input = DeviceTrackersOptionsInput(
-                device_trackers=cast(
-                    list[str], user_input.get(CONF_DEVICE_TRACKERS, [])
-                ),
-                return_to_main_menu=cast(
-                    bool, user_input.get(_OPTION_RETURN_TO_MAIN_MENU, False)
-                ),
-            )
-            if typed_user_input.get(_OPTION_RETURN_TO_MAIN_MENU, False):
-                return await self.async_step_init()
-
-            device_trackers = sorted(
-                mac
-                for mac in typed_user_input.get(CONF_DEVICE_TRACKERS, [])
-                if mac in device_tracker_choices
-            )
-            self._update_entry_options(
-                self._build_options_payload(device_trackers=device_trackers)
-            )
-            return await self.async_step_init()
-
-        selected_device_trackers = [
-            mac
-            for mac in self._get_stored_device_trackers()
-            if mac in device_tracker_choices
-        ]
-        return self.async_show_form(
-            step_id=_STEP_ID_EDIT_DEVICE_TRACKERS,
-            data_schema=vol.Schema(
-                {
-                    vol.Optional(
-                        CONF_DEVICE_TRACKERS,
-                        default=selected_device_trackers,
-                    ): cv.multi_select(device_tracker_choices),
                     vol.Optional(
                         _OPTION_RETURN_TO_MAIN_MENU,
                         default=False,

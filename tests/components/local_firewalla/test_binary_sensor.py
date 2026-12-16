@@ -230,6 +230,16 @@ async def test_watched_device_binary_sensor_exposes_state_and_attributes(
     assert ATTR_WATCHED_DEVICE_WIFI_BAND not in watched_state.attributes
     assert ATTR_WATCHED_DEVICE_WIFI_RSSI not in watched_state.attributes
     assert ATTR_WATCHED_DEVICE_WIFI_AP not in watched_state.attributes
+    # The sensor sits on the device's own device, which its controls and its
+    # tracker share, not on the box.
+    entity_entry = er.async_get(hass).async_get(watched_state.entity_id)
+    assert entity_entry is not None
+    device = dr.async_get(hass).async_get(entity_entry.device_id)
+    assert device is not None
+    assert (
+        DOMAIN,
+        "license-123_tracked_client_aa:bb:cc:dd:ee:ff",
+    ) in device.identifiers
 
 
 async def test_watched_device_group_attribute_shows_the_user_for_a_legacy_tag(

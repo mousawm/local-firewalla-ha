@@ -432,7 +432,8 @@ TIME_LIMIT_ACTION: Final = "app_block"
 TIME_LIMIT_PERIOD_DAILY: Final = "0 0 * * *"
 TIME_LIMIT_MAX_MINUTES: Final = 24 * 60
 TIME_LIMIT_DEFAULT_MINUTES: Final = 60
-TIME_LIMIT_EXTRA_BUTTON_MINUTES: Final = 30
+# The app's "Give 15 Minutes / 30 Minutes / 1 Hour More Today" choices.
+TIME_LIMIT_EXTRA_BUTTON_MINUTES: Final[tuple[int, ...]] = (15, 30, 60)
 # Daily limits offered by the app's "Time Limit" picker, in minutes.
 TIME_LIMIT_PRESETS: Final[tuple[int, ...]] = (15, 30, 60, 90, 120, 180, 240)
 # Target kinds the app offers time limits on.
@@ -450,6 +451,11 @@ CONF_CONTROL_TILES: Final = "control_tiles"
 CONF_CONTROL_APPS: Final = "control_apps"
 CONF_CONTROL_TOGGLES: Final = "control_toggles"
 CONF_CONTROL_TIME_LIMITS: Final = "control_time_limits"
+# Picked devices also get a watched connectivity sensor / a device tracker.
+CONF_CONTROL_WATCH_DEVICES: Final = "control_watch_devices"
+CONF_CONTROL_TRACK_DEVICES: Final = "control_track_devices"
+# Set once the separate watched/tracker picks were folded into these options.
+CONF_CONTROL_WATCH_MERGED: Final = "control_watch_merged"
 CONF_ENABLE_PANEL: Final = "enable_panel"
 
 DEFAULT_CONTROL_TILES: Final[tuple[str, ...]] = tuple(

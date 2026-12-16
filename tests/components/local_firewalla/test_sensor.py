@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -874,6 +875,10 @@ async def test_sensor_setup_exposes_watched_user_usage_sensor(
         watched_user_state.attributes[ATTR_WATCHED_USER_LAST_ACTIVE_TIMESTAMP]
         == 1774287984.272
     )
+    # The sensor sits on the user's own device, beside its app-style controls.
+    device = dr.async_get(hass).async_get(watched_user_entry.device_id)
+    assert device is not None
+    assert (DOMAIN, "license-123_control_user_21") in device.identifiers
 
 
 async def test_watched_user_sensor_name_updates_after_user_rename(

@@ -43,6 +43,15 @@ const APP_ICONS = {
   youtube: "mdi:youtube",
 };
 
+// Activity pages: page key -> title. Each has a `_<key>Page()` renderer.
+const INSIGHT_PAGES = {
+  usage: "Data Usage",
+  flows: "Network Flows",
+  local: "Local Flows",
+  events: "Events",
+  health: "Network Health",
+};
+
 const DEVICE_ICONS = {
   phone: "mdi:cellphone",
   tablet: "mdi:tablet",
@@ -350,6 +359,50 @@ const STYLE = `
   .toast.err { background: #4a1416; }
   .busy { opacity: 0.55; pointer-events: none; }
 
+  /* ---- activity cards and charts ---- */
+  .chart { display: block; width: 100%; }
+  .chart-wrap { padding: 8px 20px 0; }
+  .axis { display: flex; justify-content: space-between; color: var(--fw-dim); font-size: 12px; padding: 6px 20px 12px; }
+  .big { display: flex; gap: 22px; padding: 6px 20px 12px; align-items: center; flex-wrap: wrap; }
+  .big > div { min-width: 0; }
+  .big .label { color: var(--fw-dim); font-size: 14px; }
+  .big .num { font-size: 26px; font-weight: 600; margin-top: 4px; white-space: nowrap; }
+  .big .num small { font-size: 14px; font-weight: 500; color: var(--fw-dim); margin-left: 4px; }
+  .big .num.red { color: var(--fw-red); }
+  .big .num.green { color: var(--fw-green); }
+  .big .grow { flex: 1; }
+  .legend { display: flex; gap: 6px 16px; flex-wrap: wrap; padding: 0 20px 14px; font-size: 13px; color: var(--fw-dim); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .legend b { color: var(--fw-text); font-weight: 600; margin-right: 4px; }
+  .split { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; margin: 6px 20px 12px; background: var(--fw-line); }
+  .split i { display: block; height: 100%; }
+  .ring { width: 84px; height: 84px; flex: none; }
+  .card-title .go { border: 0; background: none; color: var(--fw-dim); cursor: pointer; display: flex; align-items: center; gap: 2px; font-size: 14px; padding: 0; }
+  .card-title .go ha-icon { --mdc-icon-size: 20px; }
+  .card-title b { color: var(--fw-text); font-weight: 600; font-size: 17px; }
+  .seg-sm { margin: 0 20px 6px; }
+  .seg-sm button { padding: 6px; font-size: 14px; }
+  .dots { display: flex; align-items: center; padding: 10px 20px 6px; position: relative; }
+  .dots::before { content: ""; position: absolute; left: 20px; right: 20px; top: 50%; height: 2px; background: var(--fw-line); margin-top: 2px; }
+  .dots span { flex: 1; display: flex; justify-content: center; position: relative; }
+  .dots span i { width: 12px; height: 12px; border-radius: 50%; display: block; border: 2px solid var(--fw-card); }
+  .row .flag { font-size: 22px; width: 40px; height: 40px; display: grid; place-items: center; flex: none; }
+  .row.strike .title { text-decoration: line-through; color: var(--fw-red); }
+  .meter { height: 4px; border-radius: 2px; background: var(--fw-line); margin-top: 7px; overflow: hidden; }
+  .meter > i { display: block; height: 100%; background: var(--fw-blue); }
+  .meter.orange > i { background: var(--fw-orange); }
+  .day-head { color: var(--fw-dim); font-size: 13px; letter-spacing: 0.04em; padding: 10px 6px 8px; }
+  .details { padding: 0 20px 10px 76px; }
+  .details .kv { padding: 8px 0; font-size: 14px; }
+  .details .kv:first-child { border-top: 1px solid var(--fw-line); }
+  .hbar { display: flex; height: 18px; border-radius: 5px; overflow: hidden; margin: 4px 20px 0; background: var(--fw-green); position: relative; }
+  .hbar i { position: absolute; top: 0; bottom: 0; background: var(--fw-red); min-width: 2px; }
+  .chips.pad { padding: 0 20px 12px; }
+  .chip.small { padding: 5px 11px; font-size: 13px; }
+  .row .side b { display: block; color: var(--fw-text); font-weight: 500; font-size: 15px; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 12px; }
+  .toolbar .label { color: var(--fw-dim); font-size: 15px; }
+
   @media (max-width: 860px) {
     nav { display: none; }
     .tiles { gap: 16px 2px; }
@@ -409,6 +462,151 @@ function deviceIcon(type) {
   return "mdi:devices";
 }
 
+// ---- activity formatting and charts --------------------------------------
+
+const UPLOAD_COLOR = "#a970ff";
+const DOWNLOAD_COLOR = "var(--fw-blue)";
+const ACTION_COLORS = {
+  allow: "var(--fw-green)", disturb: "#f5b700", block: "var(--fw-red)",
+  qos: "var(--fw-blue)", route: "#5ac8fa", address: "#8e8e93",
+};
+const EVENT_COLORS = { block: "var(--fw-red)", inbound: "var(--fw-orange)", state: "var(--fw-blue)", health: "#f5b700" };
+
+function fmtBytes(value, digits = 2) {
+  let x = Number(value) || 0;
+  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+  let i = 0;
+  while (x >= 1000 && i < units.length - 1) { x /= 1000; i += 1; }
+  return `${i === 0 ? Math.round(x) : x.toFixed(digits)} ${units[i]}`;
+}
+
+function fmtCount(value) {
+  const n = Number(value) || 0;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e5) return `${(n / 1e3).toFixed(1)}K`;
+  return Math.round(n).toLocaleString();
+}
+
+// The country's name in the browser's language, for region codes ("CN" → China).
+function regionName(code) {
+  const c = String(code || "").toUpperCase();
+  try {
+    return (/^[A-Z]{2}$/.test(c) && new Intl.DisplayNames(undefined, { type: "region" }).of(c)) || code;
+  } catch (_e) {
+    return code;
+  }
+}
+
+function hitsLabel(n) {
+  return `${Number(n || 0).toLocaleString()} hit${n === 1 ? "" : "s"}`;
+}
+
+function flag(code) {
+  const c = String(code || "").toUpperCase();
+  if (!/^[A-Z]{2}$/.test(c)) return "";
+  return String.fromCodePoint(...[...c].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
+}
+
+function dur(secs) {
+  const s = Math.max(0, Math.round(Number(secs) || 0));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s`;
+  return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+function shortDate(ts) {
+  return ts ? new Date(ts * 1000).toLocaleDateString([], { month: "short", day: "numeric" }) : "";
+}
+
+function dayHead(ts) {
+  const d = new Date(ts * 1000);
+  const md = d.toLocaleDateString([], { month: "short", day: "numeric" }).toUpperCase();
+  if (d.toDateString() === new Date().toDateString()) return `TODAY, ${md}`;
+  if (d.toDateString() === new Date(Date.now() - 86400000).toDateString()) return `YESTERDAY, ${md}`;
+  return `${d.toLocaleDateString([], { weekday: "long" }).toUpperCase()}, ${md}`;
+}
+
+function hourLabel(ts) {
+  return new Date(ts * 1000).toLocaleTimeString([], { hour: "numeric" });
+}
+
+function pctText(value) {
+  return value == null ? "—" : `${Number(value).toFixed(1).replace(/\.0$/, "")}%`;
+}
+
+function gridLines(height) {
+  return [0.25, 0.5, 0.75].map((f) =>
+    `<line x1="0" x2="600" y1="${(height * f).toFixed(1)}" y2="${(height * f).toFixed(1)}" stroke="var(--fw-line)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"></line>`).join("");
+}
+
+function barsSvg(values, { height = 120, color = DOWNLOAD_COLOR, highlight = -1, empty = [] } = {}) {
+  const n = Math.max(1, values.length);
+  const top = Math.max(1, ...values.map((v) => Number(v) || 0));
+  const w = 600 / n;
+  const gap = Math.min(8, w * 0.3);
+  const bars = values.map((v, i) => {
+    const val = Number(v) || 0;
+    if (empty.includes(i)) return "";
+    const h = val > 0 ? Math.max(2, (val / top) * (height - 4)) : 0;
+    return `<rect x="${(i * w + gap / 2).toFixed(1)}" y="${(height - h).toFixed(1)}" width="${Math.max(1, w - gap).toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${i === highlight ? "var(--fw-orange)" : color}"></rect>`;
+  }).join("");
+  return `<svg class="chart" viewBox="0 0 600 ${height}" preserveAspectRatio="none" style="height:${height}px">${gridLines(height)}${bars}</svg>`;
+}
+
+function linesSvg(series, { height = 120, t0 = null, t1 = null } = {}) {
+  const all = series.flatMap((s) => s.points || []);
+  if (!all.length) return `<div class="empty" style="padding:20px">No data yet.</div>`;
+  const start = t0 ?? Math.min(...all.map((p) => p[0]));
+  const end = t1 ?? Math.max(...all.map((p) => p[0]));
+  const top = Math.max(1, ...all.map((p) => Number(p[1]) || 0));
+  const x = (t) => (end === start ? 300 : ((t - start) / (end - start)) * 600);
+  const y = (v) => height - 2 - ((Number(v) || 0) / top) * (height - 8);
+  const paths = series.map((s) => {
+    const pts = (s.points || []).filter((p) => p[0] >= start && p[0] <= end);
+    if (!pts.length) return "";
+    const line = pts.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`).join(" ");
+    const area = `${line} L${x(pts[pts.length - 1][0]).toFixed(1)} ${height} L${x(pts[0][0]).toFixed(1)} ${height} Z`;
+    return `${s.fill === false ? "" : `<path d="${area}" fill="${s.color}" fill-opacity="0.16" stroke="none"></path>`}
+      <path d="${line}" fill="none" stroke="${s.color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"></path>`;
+  }).join("");
+  return `<svg class="chart" viewBox="0 0 600 ${height}" preserveAspectRatio="none" style="height:${height}px">${gridLines(height)}${paths}</svg>`;
+}
+
+function ringSvg(pct, color = "var(--fw-red)") {
+  const r = 34;
+  const c = 2 * Math.PI * r;
+  const p = Math.max(0, Math.min(100, Number(pct) || 0));
+  return `<svg class="ring" viewBox="0 0 84 84">
+    <circle cx="42" cy="42" r="${r}" fill="none" stroke="var(--fw-line)" stroke-width="9"></circle>
+    <circle cx="42" cy="42" r="${r}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"
+      stroke-dasharray="${((c * p) / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 42 42)"></circle>
+    <text x="42" y="47" text-anchor="middle" fill="var(--fw-text)" font-size="15" font-weight="600">${p.toFixed(1)}%</text>
+  </svg>`;
+}
+
+function splitBar(parts) {
+  const total = parts.reduce((a, p) => a + (p.value || 0), 0);
+  if (!total) return `<div class="split"></div>`;
+  return `<div class="split">${parts.filter((p) => p.value > 0).map((p) =>
+    `<i style="width:${((p.value / total) * 100).toFixed(2)}%;background:${p.color}" title="${esc(p.label)}"></i>`).join("")}</div>`;
+}
+
+function axis(labels) {
+  return `<div class="axis">${labels.map((l) => `<span>${esc(l)}</span>`).join("")}</div>`;
+}
+
+function sum(points) {
+  return (points || []).reduce((a, p) => a + (Number(p[1]) || 0), 0);
+}
+
+function median(values) {
+  const v = values.filter((x) => x != null).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+
 class LocalFirewallaPanel extends HTMLElement {
   constructor() {
     super();
@@ -424,6 +622,15 @@ class LocalFirewallaPanel extends HTMLElement {
     this._busy = false;
     this._showMore = false;
     this._timer = null;
+    // Activity pages: fetched data per section, and each page's view choices.
+    this._insData = {};
+    this._usageMode = "days";
+    this._flowTab = "download";
+    this._flowCat = "";
+    this._flowBlocked = false;
+    this._localTab = "data";
+    this._ruleSort = "scope";
+    this._openEvent = null;
   }
 
   set hass(hass) {
@@ -568,6 +775,10 @@ class LocalFirewallaPanel extends HTMLElement {
       } else if (v.page === "services") {
         title = "Services";
         body = this._servicesPage();
+      } else if (INSIGHT_PAGES[v.page]) {
+        title = INSIGHT_PAGES[v.page];
+        back = this._history.length > 0;
+        body = this[`_${v.page}Page`]();
       } else if (v.page === "box") {
         title = "Protect";
         const boxT = box.targets.find((t) => t.kind === "box");
@@ -591,6 +802,12 @@ class LocalFirewallaPanel extends HTMLElement {
           ${nav("devices", "mdi:devices", "Devices")}
           ${nav("alarms", "mdi:bell", "Alarms")}
           ${nav("rules", "mdi:shield-check-outline", "Rules")}
+          <div class="nav-section">Activity</div>
+          ${nav("usage", "mdi:chart-bar", "Data Usage")}
+          ${nav("flows", "mdi:swap-vertical", "Network Flows")}
+          ${nav("local", "mdi:lan", "Local Flows")}
+          ${nav("events", "mdi:timeline-clock-outline", "Events")}
+          ${nav("health", "mdi:heart-pulse", "Network Health")}
           <div class="nav-section">Features</div>
           ${nav("box", "mdi:shield-half-full", "Protect")}
           ${nav("controls", "mdi:tune-variant", "Controls")}
@@ -622,7 +839,7 @@ class LocalFirewallaPanel extends HTMLElement {
     const tab = (page, label) =>
       `<button class="${this._view.page === page ? "on" : ""}" data-nav="${page}">${label}</button>`;
     return `<div class="content" style="padding-bottom:0"><div class="segments">
-      ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("rules", "Rules")}${tab("box", "Protect")}${tab("controls", "Controls")}${tab("network", "Network")}${tab("scan", "Scan")}${tab("services", "Services")}${tab("users", "Users")}${tab("features", "More")}
+      ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("rules", "Rules")}${tab("usage", "Usage")}${tab("flows", "Flows")}${tab("events", "Events")}${tab("health", "Health")}${tab("box", "Protect")}${tab("controls", "Controls")}${tab("network", "Network")}${tab("scan", "Scan")}${tab("services", "Services")}${tab("users", "Users")}${tab("features", "More")}
     </div></div>`;
   }
 
@@ -645,6 +862,14 @@ class LocalFirewallaPanel extends HTMLElement {
         </div>
       </div>
 
+      ${this._usageCard(false)}
+      ${this._flowsCard()}
+      ${this._localCard()}
+      ${this._planCard()}
+      ${this._ruleHitsCard(false)}
+      ${this._eventsCard()}
+      ${this._healthCard()}
+
       ${boxTarget ? `
       <div class="card">
         <div class="card-title"><span>Network-wide protection</span></div>
@@ -665,6 +890,537 @@ class LocalFirewallaPanel extends HTMLElement {
       </div>
       <div class="note">Updated ${esc(ago(box.updated_at))}. Changes go straight to your box over the local network.</div>
     `;
+  }
+
+  // ---- activity data --------------------------------------------------------
+
+  get _ins() {
+    return this._box?.insights || {};
+  }
+
+  // Returns the last data fetched for a page section, fetching it again when
+  // it is over a minute old. The page re-renders when the answer arrives.
+  _insight(section) {
+    const box = this._box;
+    if (!box || !this._hass) return null;
+    const key = section === "flows" && this._flowBlocked ? "flows:blocked" : section;
+    const cur = this._insData[key];
+    const mine = cur && cur.entry === box.entry_id ? cur : null;
+    if (mine && (mine.loading || Date.now() - mine.at < 60000)) return mine.data || null;
+    this._insData[key] = { ...(mine || {}), loading: true, entry: box.entry_id };
+    const payload = { type: `${DOMAIN}/controls/insights`, entry_id: box.entry_id, section };
+    if (section === "flows") payload.blocked = this._flowBlocked;
+    if (this._insFresh?.has(section)) {
+      payload.fresh = true;
+      this._insFresh.delete(section);
+    }
+    this._hass.callWS(payload)
+      .then((data) => { this._insData[key] = { data, at: Date.now(), entry: box.entry_id }; })
+      .catch((err) => {
+        this._insData[key] = { data: mine?.data || null, error: err?.message || String(err), at: Date.now(), entry: box.entry_id };
+      })
+      .finally(() => { if (!this._sheet) this._render(); });
+    return mine?.data || null;
+  }
+
+  _insightNote(section) {
+    const key = section === "flows" && this._flowBlocked ? "flows:blocked" : section;
+    const cur = this._insData[key];
+    if (cur?.error) return `<div class="card"><div class="empty">Could not read this from the box: ${esc(cur.error)}</div></div>`;
+    return `<div class="card"><div class="empty">Loading…</div></div>`;
+  }
+
+  _goBtn(page, label = "") {
+    return `<button class="go" data-go="${page}">${esc(label)}<ha-icon icon="mdi:chevron-right"></ha-icon></button>`;
+  }
+
+  // ---- data usage -------------------------------------------------------------
+
+  _usageModel() {
+    const ins = this._ins;
+    const now = Date.now() / 1000;
+    const dayLabel = (ts) => new Date(ts * 1000).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+    if (this._usageMode === "months") {
+      const pts = ins.usage?.months || [];
+      const total = sum(pts);
+      const label = (ts) => new Date(ts * 1000).toLocaleDateString([], { month: "short" });
+      return {
+        values: pts.map((p) => p[1]),
+        highlight: pts.length - 1,
+        avgLabel: "Monthly Average",
+        avg: pts.length ? total / pts.length : null,
+        totalLabel: pts.length ? `Total, ${label(pts[0][0])} - ${label(pts[pts.length - 1][0])}` : "Total",
+        total,
+        axis: pts.length ? [label(pts[0][0]), label(pts[Math.floor(pts.length / 2)][0]), label(pts[pts.length - 1][0])] : [],
+        rows: pts.map((p) => ({ ts: p[0], label: new Date(p[0] * 1000).toLocaleDateString([], { month: "long", year: "numeric" }), value: p[1] })),
+      };
+    }
+    const cyc = this._insight("usage");
+    if (cyc && cyc.cycle_start && cyc.cycle_end) {
+      const start = cyc.cycle_start;
+      const days = Math.max(1, Math.round((cyc.cycle_end - start) / 86400));
+      const slot = (ts) => Math.round((ts - start) / 86400);
+      const fill = (points) => {
+        const out = new Array(days).fill(0);
+        for (const [ts, v] of points || []) { const i = slot(ts); if (i >= 0 && i < days) out[i] += v; }
+        return out;
+      };
+      const values = fill(cyc.days);
+      const down = fill(cyc.download);
+      const up = fill(cyc.upload);
+      const today = Math.floor((now - start) / 86400);
+      const total = cyc.total ?? values.reduce((a, b) => a + b, 0);
+      const elapsed = Math.max(1, (Math.min(now, cyc.cycle_end) - start) / 86400);
+      return {
+        values,
+        highlight: today,
+        empty: values.map((_, i) => i).filter((i) => i > today),
+        avgLabel: "Daily Average",
+        avg: total / elapsed,
+        totalLabel: `Total, ${shortDate(start)} - ${shortDate(cyc.cycle_end - 1)}`,
+        total,
+        axis: [shortDate(start), shortDate(start + Math.floor(days / 2) * 86400), shortDate(cyc.cycle_end - 1)],
+        rows: values.map((v, i) => ({ ts: start + i * 86400, label: dayLabel(start + i * 86400), value: v, down: down[i], up: up[i] }))
+          .filter((_, i) => i <= today),
+      };
+    }
+    const pts = ins.usage?.days || [];
+    const total = sum(pts);
+    return {
+      values: pts.map((p) => p[1]),
+      highlight: pts.length - 1,
+      avgLabel: "Daily Average",
+      avg: pts.length ? total / pts.length : null,
+      totalLabel: "Total, last 30 days",
+      total,
+      axis: pts.length ? [shortDate(pts[0][0]), shortDate(pts[Math.floor(pts.length / 2)][0]), shortDate(pts[pts.length - 1][0])] : [],
+      rows: pts.map((p) => ({ ts: p[0], label: dayLabel(p[0]), value: p[1] })),
+    };
+  }
+
+  _usageCard(full) {
+    const m = this._usageModel();
+    if (!m.values.length && !full) return "";
+    const seg = (key, label) => `<button class="${this._usageMode === key ? "on" : ""}" data-usage-mode="${key}">${label}</button>`;
+    return `
+      <div class="card">
+        <div class="card-title"><b>Data Usage</b>${full ? "" : this._goBtn("usage")}</div>
+        <div class="segments seg-sm">${seg("months", "Months")}${seg("days", "Days")}</div>
+        <div class="big">
+          <div><div class="label">${esc(m.avgLabel)}</div><div class="num">${m.avg == null ? "—" : fmtBytes(m.avg)}</div></div>
+          <div><div class="label">${esc(m.totalLabel)}</div><div class="num">${fmtBytes(m.total)}</div></div>
+        </div>
+        <div class="chart-wrap">${barsSvg(m.values, { height: full ? 180 : 120, highlight: m.highlight, empty: m.empty || [] })}</div>
+        ${axis(m.axis)}
+        ${full ? "" : `<button class="row" data-go="usage">
+          <div class="ico"><ha-icon icon="mdi:calendar-month-outline"></ha-icon></div>
+          <div class="main"><div class="title">${this._usageMode === "months" ? "Monthly" : "Daily"} Data Usage</div></div>
+          <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon></button>`}
+      </div>`;
+  }
+
+  _planCard(full = false) {
+    const plan = this._box.data_plan || {};
+    if (plan.used == null) return "";
+    const pct = plan.total ? Math.round((plan.used / plan.total) * 100) : null;
+    const left = plan.cycle_end ? Math.max(0, Math.ceil((plan.cycle_end - Date.now() / 1000) / 86400)) : null;
+    return `
+      <div class="card">
+        <div class="card-title"><b>Monthly Data Usage</b>${full ? "" : this._goBtn("usage")}</div>
+        <div class="big">
+          <div class="grow"><div class="num">${fmtBytes(plan.used)} <small>used${plan.total ? ` of ${fmtBytes(plan.total, 0)}` : ""}</small></div></div>
+          ${left != null ? `<div><div class="label">${left} day${left === 1 ? "" : "s"} left</div></div>` : ""}
+        </div>
+        ${plan.total ? `<div class="bar ${pct >= 100 ? "red" : ""}" style="margin:0 20px 16px;height:8px"><i style="width:${Math.min(100, pct)}%"></i></div>`
+          : `<div class="card-desc">No data plan is set. Set one under All Features to track it.</div>`}
+      </div>`;
+  }
+
+  _usagePage() {
+    const m = this._usageModel();
+    const top = Math.max(1, ...m.rows.map((r) => r.value));
+    return `
+      ${this._usageCard(true)}
+      ${this._planCard(true)}
+      <div class="card">
+        <div class="card-title"><span>${this._usageMode === "months" ? "By month" : "By day"}</span></div>
+        ${m.rows.length ? [...m.rows].reverse().map((r) => `
+          <div class="row static">
+            <div class="main"><div class="title">${esc(r.label)}</div>
+              ${r.down != null && (r.down || r.up) ? `<div class="sub">↓ ${fmtBytes(r.down)} · ↑ ${fmtBytes(r.up)}</div>` : ""}
+              <div class="meter"><i style="width:${((r.value / top) * 100).toFixed(1)}%"></i></div></div>
+            <div class="side"><b>${fmtBytes(r.value)}</b></div>
+          </div>`).join("") : `<div class="empty">No usage recorded yet.</div>`}
+        <button class="more-btn" data-nav="features">Data Plan Settings</button>
+      </div>`;
+  }
+
+  // ---- flows --------------------------------------------------------------------
+
+  _flowsCard() {
+    const f = this._ins.flows;
+    if (!f || f.total == null) return "";
+    const pct = f.total ? (f.blocked / f.total) * 100 : 0;
+    const up = f.series?.upload || [];
+    const down = f.series?.download || [];
+    const ts = [...up, ...down].map((p) => p[0]);
+    return `
+      <div class="card">
+        <div class="card-title"><b>Flows</b>${this._goBtn("flows")}</div>
+        <div class="big">
+          <div class="grow"><div class="label">Flows in last 24hrs</div><div class="num">${fmtCount(f.total)}</div>
+            <div class="label" style="margin-top:10px">Blocked</div><div class="num red">${fmtCount(f.blocked)}</div></div>
+          ${ringSvg(pct)}
+        </div>
+        <div class="chart-wrap">${linesSvg([{ points: down, color: DOWNLOAD_COLOR }, { points: up, color: UPLOAD_COLOR }])}</div>
+        ${ts.length ? axis([hourLabel(Math.min(...ts)), hourLabel((Math.min(...ts) + Math.max(...ts)) / 2), hourLabel(Math.max(...ts))]) : ""}
+        <div class="legend">
+          <span><i style="background:${UPLOAD_COLOR}"></i><b>${fmtBytes(f.upload)}</b>Upload</span>
+          <span><i style="background:${DOWNLOAD_COLOR}"></i><b>${fmtBytes(f.download)}</b>Download</span>
+          <span><b>${fmtBytes((f.upload || 0) + (f.download || 0))}</b>Total</span>
+        </div>
+      </div>`;
+  }
+
+  _localCard() {
+    const l = this._ins.flows?.local;
+    if (!l || (l.bytes == null && l.flows == null)) return "";
+    return `
+      <div class="card">
+        <div class="card-title"><b>Local Flows</b>${this._goBtn("local")}</div>
+        <div class="chart-wrap">${linesSvg([{ points: l.series || [], color: "#5ac8fa" }], { height: 90 })}</div>
+        <div class="stats">
+          <div class="stat"><div class="label">Data Transferred</div><div class="value">${fmtBytes(l.bytes)}</div></div>
+          <div class="stat"><div class="label">Flows</div><div class="value">${fmtCount(l.flows)}</div></div>
+          <div class="stat"><div class="label">Blocked Flows</div><div class="value ${l.blocked ? "red" : ""}">${fmtCount(l.blocked)}</div></div>
+        </div>
+      </div>`;
+  }
+
+  _destRow(d, by, top) {
+    const color = by === "upload" ? UPLOAD_COLOR : DOWNLOAD_COLOR;
+    const who = d.devices.slice(0, 2).join(", ") + (d.devices.length > 2 ? ` +${d.devices.length - 2}` : "");
+    return `
+      <div class="row static">
+        <div class="flag">${flag(d.region) || `<ha-icon icon="mdi:web"></ha-icon>`}</div>
+        <div class="main"><div class="title">${esc(d.dest)}</div>
+          <div class="sub">${esc([who, d.category_label || d.category].filter(Boolean).join(" · "))}</div>
+          <div class="meter"><i style="width:${((d.bytes / top) * 100).toFixed(1)}%;background:${color}"></i></div></div>
+        <div class="side"><b>${fmtBytes(d.bytes)}</b></div>
+      </div>`;
+  }
+
+  _flowRecordRow(r) {
+    const name = r.dest || r.ip || "Unknown";
+    const bits = [clock(r.ts), r.device_name, r.category_label || r.category, r.blocked ? "Blocked" : ""].filter(Boolean);
+    const bytes = (r.upload || 0) + (r.download || 0);
+    return `
+      <div class="row static ${r.blocked ? "strike" : ""}">
+        <div class="flag">${flag(r.region) || `<ha-icon icon="${r.blocked ? "mdi:cancel" : "mdi:web"}"></ha-icon>`}</div>
+        <div class="main"><div class="title">${esc(name)}${r.port ? `<span style="color:var(--fw-dim)">:${esc(r.port)}</span>` : ""}</div>
+          <div class="sub">${esc(bits.join(" · "))}</div></div>
+        <div class="side">${r.blocked ? "" : `<b>${fmtBytes(bytes)}</b>`}${r.count > 1 ? `${fmtCount(r.count)}×` : ""}</div>
+      </div>`;
+  }
+
+  _flowsPage() {
+    const f = this._ins.flows || {};
+    const d = this._insight("flows");
+    const tab = (key, label) => `<button class="${this._flowTab === key ? "on" : ""}" data-flow-tab="${key}">${label}</button>`;
+    let list;
+    if (!d) {
+      list = this._insightNote("flows");
+    } else if (this._flowTab === "history") {
+      const cats = d.categories || [];
+      const rows = (d.records || []).filter((r) => !this._flowCat || r.category === this._flowCat);
+      list = `
+        <div class="card">
+          ${cats.length ? `<div class="chips pad" style="padding-top:14px">
+            <button class="chip small ${this._flowCat ? "" : "on"}" data-flow-cat="">All</button>
+            ${cats.slice(0, 14).map((c) => `<button class="chip small ${this._flowCat === c.key ? "on" : ""}" data-flow-cat="${esc(c.key)}">${esc(c.label)}</button>`).join("")}
+          </div>` : ""}
+          ${!d.records_available ? `<div class="empty">The box did not return its flow log.</div>`
+            : rows.length ? rows.slice(0, 300).map((r) => this._flowRecordRow(r)).join("")
+            : `<div class="empty">No ${d.blocked ? "blocked " : ""}flows${this._flowCat ? " in this category" : ""}.</div>`}
+        </div>
+        <div class="note">${d.blocked ? "Blocked flows" : "Flows and blocked flows"} from the last 24 hours, newest first${rows.length > 300 ? " (the latest 300)" : ""}.</div>`;
+    } else {
+      const by = this._flowTab;
+      const rows = d[by] || [];
+      const top = Math.max(1, ...rows.map((r) => r.bytes));
+      list = `<div class="card">${rows.length ? rows.map((r) => this._destRow(r, by, top)).join("")
+        : `<div class="empty">${d.window ? "No traffic." : "The box did not return a flow summary."}</div>`}</div>`;
+    }
+    return `
+      <div class="toolbar"><span class="label">Last 24 Hours</span>
+        <button class="chip ${this._flowBlocked ? "on" : ""}" data-flow-blocked="1">${this._flowBlocked ? "Showing Blocked" : "View Blocked"}</button></div>
+      <div class="card">
+        <div class="stats">
+          <div class="stat"><div class="label">Upload</div><div class="value" style="color:${UPLOAD_COLOR}">${fmtBytes(f.upload)}</div></div>
+          <div class="stat"><div class="label">Download</div><div class="value" style="color:${DOWNLOAD_COLOR}">${fmtBytes(f.download)}</div></div>
+        </div>
+        <div class="stats" style="border-top:1px solid var(--fw-line)">
+          <div class="stat"><div class="label">All Flows</div><div class="value">${fmtCount(f.total)}</div></div>
+          <div class="stat"><div class="label">Blocked</div><div class="value red">${fmtCount(f.blocked)}</div></div>
+        </div>
+      </div>
+      <div class="segments">${tab("upload", "Upload")}${tab("download", "Download")}${tab("history", "History")}</div>
+      ${list}`;
+  }
+
+  _localDeviceRow(x, targetFor) {
+    const t = targetFor(x.device);
+    const flows = this._localTab === "flows";
+    const top = this._localTop;
+    const value = flows ? x.flows : x.bytes;
+    const sub = flows
+      ? `${fmtCount(x.flows)} flows${x.blocked ? ` · ${fmtCount(x.blocked)} blocked` : ""}`
+      : `↑ ${fmtBytes(x.upload)} · ↓ ${fmtBytes(x.download)}`;
+    const inner = `
+      <div class="ico"><ha-icon icon="${t ? this._kindIcon(t) : "mdi:devices"}"></ha-icon></div>
+      <div class="main"><div class="title">${esc(t ? t.name : x.name)}</div>
+        <div class="sub">${esc(sub)}</div>
+        <div class="meter"><i style="width:${((value / top) * 100).toFixed(1)}%;background:#5ac8fa"></i></div></div>
+      <div class="side"><b>${flows ? fmtCount(x.flows) : fmtBytes(x.bytes)}</b></div>`;
+    return t ? `<button class="row" data-open="${esc(t.key)}">${inner}</button>` : `<div class="row static">${inner}</div>`;
+  }
+
+  _localPage() {
+    const l = this._ins.flows?.local || {};
+    const d = this._insight("local");
+    const tab = (key, label) => `<button class="${this._localTab === key ? "on" : ""}" data-local-tab="${key}">${label}</button>`;
+    const flows = this._localTab === "flows";
+    const devices = [...(d?.devices || [])].sort((a, b) => (flows ? b.flows - a.flows : b.bytes - a.bytes));
+    this._localTop = Math.max(1, ...devices.map((x) => (flows ? x.flows : x.bytes)));
+    const targetFor = (id) => this._box.targets.find((t) => t.mac && t.mac.toLowerCase() === String(id).toLowerCase());
+    const series = (flows ? l.flow_series : l.series) || [];
+    return `
+      <div class="toolbar"><span class="label">Last 24 Hours</span></div>
+      <div class="card">
+        <div class="big">
+          <div class="grow"><div class="label">Data from ${devices.length || "—"} Device${devices.length === 1 ? "" : "s"}</div><div class="num">${fmtBytes(l.bytes)}</div></div>
+          <div><div class="label">Local Flows</div><div class="num">${fmtCount(l.flows)}</div></div>
+          <div><div class="label">Blocked</div><div class="num ${l.blocked ? "red" : ""}">${fmtCount(l.blocked)}</div></div>
+        </div>
+        <div class="chart-wrap">${linesSvg([{ points: series, color: "#5ac8fa" }])}</div>
+        ${series.length ? axis([hourLabel(series[0][0]), hourLabel(series[series.length - 1][0])]) : ""}
+      </div>
+      <div class="segments">${tab("data", "Data")}${tab("flows", "Flows")}</div>
+      ${!d ? this._insightNote("local") : `
+      <div class="card">
+        ${devices.length ? devices.map((x) => this._localDeviceRow(x, targetFor)).join("")
+          : `<div class="empty">${d.available ? "No traffic between your devices in the last day." : "The box did not return a flow summary."}</div>`}
+      </div>`}
+      <div class="note">Traffic that stays inside your network, between your own devices.</div>`;
+  }
+
+  // ---- rule hits ------------------------------------------------------------------
+
+  _ruleHitsParts(byAction) {
+    const label = { allow: "Allow", disturb: "Disturb", block: "Block", qos: "Smart Queue", route: "Route", address: "DNS" };
+    const order = ["allow", "disturb", "block", "qos", "route", "address"];
+    return Object.entries(byAction || {}).filter(([, v]) => v > 0)
+      .sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))
+      .map(([k, v]) => ({ key: k, label: label[k] || k, value: v, color: ACTION_COLORS[k] || "#8e8e93" }));
+  }
+
+  _ruleHitsCard(full) {
+    const h = this._ins.rule_hits;
+    const rules = this._box.rules || [];
+    if (!h || (!full && !rules.length)) return "";
+    const parts = this._ruleHitsParts(h.by_action);
+    const since = h.since ? new Date(h.since * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+    return `
+      <div class="card">
+        <div class="card-title"><b>${full ? "Rule Hits" : "Rules"}</b>${full ? "" : this._goBtn("rules")}</div>
+        <div class="big">
+          ${full ? "" : `<div><div class="label">Rules</div><div class="num">${rules.length.toLocaleString()}</div></div>`}
+          <div><div class="label">Rule Hits</div><div class="num">${(h.total || 0).toLocaleString()}</div></div>
+        </div>
+        ${splitBar(parts)}
+        <div class="legend">${parts.map((p) => `<span><i style="background:${p.color}"></i><b>${p.value.toLocaleString()}</b>${esc(p.label.toUpperCase())}</span>`).join("")
+          || "<span>No hits yet</span>"}</div>
+        ${full ? `
+          ${since ? `<div class="card-desc">The number of total hits since ${esc(since)}.</div>` : ""}
+          <button class="more-btn red" data-reset-hits="1" ${h.total ? "" : "disabled"}>Reset Hit Count</button>` : ""}
+      </div>`;
+  }
+
+  // ---- events -----------------------------------------------------------------------
+
+  _eventRow(e, openable) {
+    const id = `${e.key}:${e.ts}`;
+    const open = openable && this._openEvent === id;
+    const when = dayHead(e.ts).startsWith("TODAY") ? "Today" : shortDate(e.ts);
+    const who = e.kind === "block" && e.who?.length ? e.who.slice(0, 3).join(", ") + (e.who.length > 3 ? ` +${e.who.length - 3}` : "") : "";
+    const hits = e.count && e.kind !== "health" ? `${fmtCount(e.count)} hit${e.count === 1 ? "" : "s"}` : "";
+    const sub = [when, who, hits].filter(Boolean).join(" · ");
+    const color = EVENT_COLORS[e.kind] || "var(--fw-blue)";
+    const items = (e.items || []).map((it) => `
+      <div class="kv"><span class="k">${it.region ? `${flag(it.region)} ` : ""}${esc(it.region && it.label === it.region ? regionName(it.label) : it.label)}${it.sub ? `<div style="color:var(--fw-dim);font-size:13px">${esc(it.sub)}</div>` : ""}</span>
+        <span class="v">${it.value != null ? `${esc(it.value)} ${esc(e.unit || "")}` : fmtCount(it.count)}</span></div>`).join("");
+    return `
+      <button class="row" ${openable ? `data-event-open="${esc(id)}"` : `data-go="events"`}>
+        <div class="ico" style="color:${color}"><ha-icon icon="${esc(e.icon)}"></ha-icon></div>
+        <div class="main"><div class="title">${esc(e.title)}</div><div class="sub">${esc(sub)}</div></div>
+        ${openable && e.items?.length ? `<ha-icon class="chev" icon="mdi:chevron-${open ? "up" : "down"}"></ha-icon>` : ""}
+      </button>
+      ${open ? `<div class="details">${items}</div>` : ""}`;
+  }
+
+  _eventsCard() {
+    const ins = this._ins;
+    const events = ins.events || [];
+    if (!events.length) return "";
+    const dots = events.slice(0, 8).reverse();
+    return `
+      <div class="card">
+        <div class="card-title"><b>System Events</b>${this._goBtn("events")}</div>
+        <div class="dots">${dots.map((e) => `<span title="${esc(e.title)}"><i style="background:${EVENT_COLORS[e.kind] || "var(--fw-blue)"}"></i></span>`).join("")}</div>
+        ${events.slice(0, 3).map((e) => this._eventRow(e, false)).join("")}
+        <button class="more-btn" data-go="events">View All Events${ins.event_count > 3 ? ` (${ins.event_count})` : ""}</button>
+      </div>`;
+  }
+
+  _eventsPage() {
+    const d = this._insight("events");
+    const events = d?.events || null;
+    if (!events) return this._insightNote("events");
+    if (!events.length) return `<div class="card"><div class="empty">No events in the last week.</div></div>`;
+    const days = new Map();
+    for (const e of events) {
+      const head = dayHead(e.ts);
+      if (!days.has(head)) days.set(head, []);
+      days.get(head).push(e);
+    }
+    return [...days.entries()].map(([head, list]) => `
+      <div class="day-head">${esc(head)}</div>
+      <div class="card">${list.map((e) => this._eventRow(e, true)).join("")}</div>`).join("")
+      + `<div class="note">Summaries the box keeps for the last week: what it blocked, where blocked connections came from, and changes on your network. Each covers its whole day.</div>`;
+  }
+
+  // ---- network health -----------------------------------------------------------
+
+  _healthCard() {
+    const ins = this._ins;
+    const h = ins.health || {};
+    const sp = (ins.speed || [])[0];
+    if (h.max_latency == null && h.max_loss == null && !sp) return "";
+    const mbps = (v) => (v == null ? "—" : Number(v).toFixed(1));
+    return `
+      <div class="card">
+        <div class="card-title"><b>Network Health</b>${this._goBtn("health")}</div>
+        <div class="stats">
+          <div class="stat"><div class="label">Max Latency</div><div class="value">${h.max_latency == null ? "—" : `${h.max_latency} ms`}</div></div>
+          <div class="stat"><div class="label">Max Packet Loss</div><div class="value">${pctText(h.max_loss)}</div></div>
+        </div>
+        ${sp ? `<button class="row" data-go="health">
+          <div class="ico"><ha-icon icon="mdi:speedometer"></ha-icon></div>
+          <div class="main"><div class="title">Internet Speed</div>
+            <div class="sub">↓ ${mbps(sp.download)} Mbps · ↑ ${mbps(sp.upload)} Mbps · ${esc(ago(sp.ts))}</div></div>
+          <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon></button>` : ""}
+      </div>`;
+  }
+
+  _outageBar(wanEvents, now) {
+    const dayAgo = now - 86400;
+    const states = (wanEvents || []).filter((e) => e.down != null).sort((a, b) => a.ts - b.ts);
+    const overall = states.filter((e) => e.family === "overall_wan_state");
+    const use = overall.length ? overall : states.filter((e) => e.family === "wan_state");
+    const spans = [];
+    let since = null;
+    for (const e of use) {
+      if (e.down && since == null) since = e.ts;
+      else if (!e.down && since != null) { spans.push([since, e.ts]); since = null; }
+    }
+    if (since != null) spans.push([since, now]);
+    return spans.filter(([, b]) => b > dayAgo).map(([a, b]) => {
+      const left = ((Math.max(a, dayAgo) - dayAgo) / 86400) * 100;
+      const width = ((b - Math.max(a, dayAgo)) / 86400) * 100;
+      return `<i style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%"></i>`;
+    }).join("");
+  }
+
+  _speedCard(d, wan, now) {
+    const wans = d.wans || [];
+    const tests = (d.speed || []).filter((t) => !wan || !t.wan || t.wan === wan);
+    const latest = tests[0];
+    const week = tests.filter((t) => t.ts >= now - 7 * 86400).sort((a, b) => a.ts - b.ts);
+    const num = (v, digits = 1) => (v == null ? "—" : Number(v).toFixed(digits));
+    return `
+      <div class="card">
+        <div class="card-title"><b>Internet Speed</b>${latest ? `<span>${esc(clock(latest.ts))}</span>` : ""}</div>
+        ${wans.length > 1 ? `<div class="picker" style="padding:0 20px 8px"><select data-speed-wan="1">
+          ${wans.map((w) => `<option value="${esc(w.id)}" ${w.id === wan ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select></div>` : ""}
+        <div class="big">
+          <div><div class="label">Download</div><div class="num" style="color:${DOWNLOAD_COLOR}">${num(latest?.download)}<small>Mbps</small></div></div>
+          <div><div class="label">Upload</div><div class="num" style="color:${UPLOAD_COLOR}">${num(latest?.upload)}<small>Mbps</small></div></div>
+          ${latest?.latency != null ? `<div><div class="label">Latency</div><div class="num">${num(latest.latency, 0)}<small>ms</small></div></div>` : ""}
+        </div>
+        ${week.length > 1 ? `<div class="chart-wrap">${linesSvg([
+          { points: week.map((t) => [t.ts, t.download || 0]), color: DOWNLOAD_COLOR, fill: false },
+          { points: week.map((t) => [t.ts, t.upload || 0]), color: UPLOAD_COLOR, fill: false }])}</div>
+          ${axis([shortDate(week[0].ts), shortDate(week[week.length - 1].ts)])}
+          <div class="legend"><span><i style="background:${DOWNLOAD_COLOR}"></i>Download</span><span><i style="background:${UPLOAD_COLOR}"></i>Upload</span></div>` : ""}
+        ${latest ? `<div class="card-desc">Last tested ${esc(ago(latest.ts))}${latest.server ? ` · ${esc(latest.server)}` : ""}${latest.isp ? ` · ${esc(latest.isp)}` : ""}</div>`
+          : `<div class="card-desc">No speed test yet.</div>`}
+        <button class="more-btn" data-speed-test="${esc(wan)}" ${wans.length ? "" : "disabled"}>Test Internet Speed</button>
+      </div>`;
+  }
+
+  _qualityCard(d, wan, now) {
+    const dayAgo = now - 86400;
+    const quality = (d.quality || []).filter((q) => q.ts >= dayAgo && (!wan || !q.wan || q.wan === wan)).sort((a, b) => a.ts - b.ts);
+    const maxLat = quality.length ? Math.max(...quality.map((q) => q.max ?? q.latency ?? 0)) : null;
+    const medLat = median(quality.map((q) => q.median ?? q.latency));
+    return `
+      <div class="card">
+        <div class="card-title"><b>Internet Quality</b><span>Last 24 Hours</span></div>
+        <div class="big">
+          <div><div class="label">Max Latency</div><div class="num">${maxLat == null ? "—" : maxLat.toFixed(1)}<small>ms</small></div></div>
+          <div><div class="label">Median Latency</div><div class="num">${medLat == null ? "—" : medLat.toFixed(1)}<small>ms</small></div></div>
+        </div>
+        ${quality.length ? `<div class="chart-wrap">${linesSvg([
+          { points: quality.map((q) => [q.ts, q.max ?? q.latency ?? 0]), color: "var(--fw-orange)", fill: false },
+          { points: quality.map((q) => [q.ts, q.median ?? q.latency ?? 0]), color: "var(--fw-green)" }], { t0: dayAgo, t1: now })}</div>
+          ${axis(["24h ago", "12h ago", "Now"])}
+          <div class="legend"><span><i style="background:var(--fw-orange)"></i>Max</span><span><i style="background:var(--fw-green)"></i>Median</span></div>`
+          : `<div class="card-desc">No quality samples from the box yet.</div>`}
+      </div>`;
+  }
+
+  _healthPage() {
+    const d = this._insight("health");
+    if (!d) return this._insightNote("health");
+    const now = Date.now() / 1000;
+    const wans = d.wans || [];
+    const wan = this._speedWan && wans.some((w) => w.id === this._speedWan) ? this._speedWan : wans[0]?.id || "";
+    const faults = (d.wan_events || []).filter((e) => e.type === "action" && e.value != null).slice(-20).reverse();
+    const faultValue = (e) => (e.kind === "rtt" ? `${Math.round(e.value)} ms` : pctText(e.value <= 1 ? e.value * 100 : e.value));
+    return `
+      <div class="card">
+        <div class="card-title"><b>Event Summary</b><span>Last 24 Hours</span></div>
+        <div class="stats">
+          <div class="stat"><div class="label">Total Outage</div><div class="value ${d.outage ? "red" : ""}">${d.outage == null ? "—" : dur(d.outage)}</div></div>
+          <div class="stat"><div class="label">Max Latency</div><div class="value">${d.max_latency == null ? "—" : `${d.max_latency} ms`}</div></div>
+          <div class="stat"><div class="label">Max Packet Loss</div><div class="value">${pctText(d.max_loss)}</div></div>
+        </div>
+        <div class="hbar">${this._outageBar(d.wan_events, now)}</div>
+        ${axis(["24h ago", "12h ago", "Now"])}
+        ${d.wan_error ? `<div class="card-desc">WAN events could not be read: ${esc(d.wan_error)}</div>` : ""}
+      </div>
+      ${this._speedCard(d, wan, now)}
+      ${this._qualityCard(d, wan, now)}
+      ${faults.length ? `
+      <div class="card">
+        <div class="card-title"><b>Latency and Loss Alerts</b></div>
+        ${faults.map((e) => `
+          <div class="row static">
+            <div class="ico" style="color:var(--fw-orange)"><ha-icon icon="${e.kind === "rtt" ? "mdi:timer-alert-outline" : "mdi:wifi-strength-alert-outline"}"></ha-icon></div>
+            <div class="main"><div class="title">${e.kind === "rtt" ? "High latency" : "Packet loss"}: ${esc(faultValue(e))}</div>
+              <div class="sub">${esc([clock(e.ts), e.wan_name, e.target, e.limit != null ? `limit ${faultValue({ ...e, value: e.limit })}` : ""].filter(Boolean).join(" · "))}</div></div>
+          </div>`).join("")}
+      </div>` : ""}`;
   }
 
   _blockedRow(t) {
@@ -1045,8 +1801,8 @@ class LocalFirewallaPanel extends HTMLElement {
       ? `Until ${clock(r.schedule.end_at)}` : r.schedule.label);
     if (r.ends_at && r.schedule.mode === "always") bits.push(`Until ${clock(r.ends_at)}`);
     if (r.paused) bits.push("Paused");
-    if (r.hits || !["qos", "route", "address"].includes(r.action)) bits.push(r.hits ? `${r.hits.toLocaleString()} hits` : "Never hit");
-    if (r.last_hit) bits.push(ago(r.last_hit));
+    if (r.hits || !["qos", "route", "address"].includes(r.action)) bits.push(r.hits ? `${r.hits.toLocaleString()} hit${r.hits === 1 ? "" : "s"}` : "Never hit");
+    if (r.last_hit) bits.push(r.last_hit_target ? `Last: ${r.last_hit_target} ${ago(r.last_hit)}` : ago(r.last_hit));
     return bits.join(" · ");
   }
 
@@ -1084,7 +1840,25 @@ class LocalFirewallaPanel extends HTMLElement {
     const names = [...groups.keys()].sort((a, b) =>
       a === "All Devices" ? -1 : b === "All Devices" ? 1 : a.localeCompare(b));
     const allows = rules.filter((r) => r.action === "allow").length;
+    const sort = this._ruleSort;
+    const sortBtn = (key, label) => `<button class="${sort === key ? "on" : ""}" data-rule-sort="${key}">${label}</button>`;
+    const hitsOf = (list) => list.reduce((a, r) => a + (r.hits || 0), 0);
+    const title = (r) => (r.name || r.target_label || r.target || "").toLowerCase();
+    const flat = sort === "scope" ? null : [...shown].sort((a, b) =>
+      sort === "az" ? title(a).localeCompare(title(b))
+        : sort === "recent" ? (b.last_hit || 0) - (a.last_hit || 0)
+          : (b.hits || 0) - (a.hits || 0));
+    const body = flat
+      ? (flat.length ? `<div class="card">${flat.map((r) => this._ruleRow(r, true)).join("")}</div>`
+        : `<div class="card"><div class="empty">No rules${q ? " match" : ""}.</div></div>`)
+      : names.length ? names.map((name) => `
+        <div class="card">
+          <div class="scope-title" style="display:flex;justify-content:space-between"><span>${esc(name)}</span>
+            <span>${hitsLabel(hitsOf(groups.get(name)))}</span></div>
+          ${groups.get(name).map((r) => this._ruleRow(r, false)).join("")}
+        </div>`).join("") : `<div class="card"><div class="empty">No rules${q ? " match" : ""}.</div></div>`;
     return `
+      ${this._ruleHitsCard(true)}
       <div class="card"><div class="stats">
         <div class="stat"><div class="label">Rules</div><div class="value">${rules.length}</div></div>
         <div class="stat"><div class="label">Allow</div><div class="value green">${allows}</div></div>
@@ -1095,11 +1869,8 @@ class LocalFirewallaPanel extends HTMLElement {
       <div class="card"><button class="more-btn" data-rule-new="">Add Rule</button></div>
       <div class="search"><ha-icon icon="mdi:magnify"></ha-icon>
         <input id="rq" placeholder="Search rules" value="${esc(this._ruleQuery || "")}"></div>
-      ${names.length ? names.map((name) => `
-        <div class="card">
-          <div class="scope-title">${esc(name)}</div>
-          ${groups.get(name).map((r) => this._ruleRow(r, false)).join("")}
-        </div>`).join("") : `<div class="card"><div class="empty">No rules${q ? " match" : ""}.</div></div>`}`;
+      <div class="segments">${sortBtn("scope", "By Scope")}${sortBtn("az", "A-Z")}${sortBtn("recent", "Recent Hit")}${sortBtn("most", "Most Hits")}</div>
+      ${body}`;
   }
 
   _rulesCard(t) {
@@ -1116,6 +1887,12 @@ class LocalFirewallaPanel extends HTMLElement {
 
   _rule(id) {
     return (this._box.rules || []).find((r) => r.id === id) || null;
+  }
+
+  _deviceName(id) {
+    if (!id) return "";
+    const t = this._box.targets.find((x) => x.mac && x.mac.toLowerCase() === String(id).toLowerCase());
+    return t ? t.name : String(id);
   }
 
   _newSchedule(sched) {
@@ -1252,6 +2029,8 @@ class LocalFirewallaPanel extends HTMLElement {
       ${r.qos ? `<div class="kv"><span class="k">Smart Queue</span><span class="v">${esc(this._ruleSub({ ...r, name: "", hits: 0, last_hit: null, paused: false, ends_at: null, schedule: { mode: "always" } }, false))}</span></div>` : ""}
       ${r.route ? `<div class="kv"><span class="k">Goes out</span><span class="v">${esc(r.route.via_label)} · ${r.route.strict ? "Strict" : "Fallback allowed"}</span></div>` : ""}
       <div class="kv"><span class="k">Direction</span><span class="v">${esc(r.direction)}</span></div>
+      <div class="kv"><span class="k">Hits</span><span class="v">${(r.hits || 0).toLocaleString()}</span></div>
+      ${r.last_hit ? `<div class="kv"><span class="k">Last hit</span><span class="v">${esc([r.last_hit_target, this._deviceName(r.last_hit_device), clock(r.last_hit)].filter(Boolean).join(" · "))}</span></div>` : ""}
       ${r.notes ? `<div class="kv"><span class="k">Notes</span><span class="v">${esc(r.notes)}</span></div>` : ""}`;
     const pause = r.paused
       ? `<button class="sheet-btn solo" data-rule-act="resume">Resume Rule</button>`
@@ -1274,6 +2053,7 @@ class LocalFirewallaPanel extends HTMLElement {
             ? `<button class="sheet-btn" data-rule-act="disturb-mode">${r.action === "disturb" ? "Change Disturb Level" : "Change to Disturb"}</button>` : ""}
         </div>` : ""}
       <button class="sheet-btn solo" data-sheet-mode="name">Name &amp; Notes</button>
+      ${r.hits ? `<button class="sheet-btn solo" data-rule-act="reset-hits">Reset Hit Count</button>` : ""}
       <button class="sheet-btn solo red" data-rule-act="delete">Delete Rule</button>`;
   }
 
@@ -1382,6 +2162,7 @@ class LocalFirewallaPanel extends HTMLElement {
     if (act === "pause") return this._call({ ...base, action: "pause", minutes: minutes || null }, minutes ? `Rule paused for ${mins(minutes)}` : "Rule paused");
     if (act === "resume") return this._call({ ...base, action: "resume" }, "Rule resumed");
     if (act === "delete") return this._call({ ...base, action: "delete" }, "Rule deleted");
+    if (act === "reset-hits") return this._call({ ...base, action: "reset_hits" }, "Hit count reset");
     if (act === "to-block" || act === "to-allow") {
       const action = act.slice(3);
       return this._call({ ...base, action: "update", rule: { action } }, `Rule changed to ${action}`);
@@ -1820,6 +2601,9 @@ class LocalFirewallaPanel extends HTMLElement {
     } else if (s.kind === "userdel") {
       body = `<div class="picker"><div class="card-desc" style="padding:0 0 12px">Delete ${esc(s.sub)}? Its devices stay on the network and keep their own settings. This can't be undone.</div>
         <button class="sheet-btn solo red" data-user-delete-yes="1">Delete User</button></div>`;
+    } else if (s.kind === "resethits") {
+      body = `<div class="picker"><div class="card-desc" style="padding:0 0 12px">Reset the hit count of all ${(this._box.rules || []).length} rules? Every count starts again from zero, and the last hit is forgotten. This can't be undone.</div>
+        <button class="sheet-btn solo red" data-reset-hits-yes="1">Reset Hit Count</button></div>`;
     } else if (s.kind === "vpnpick") {
       const cur = (this._target(s.targetKey) || {}).vpn || "";
       const opt = (id, name, sub) => `
@@ -1870,7 +2654,7 @@ class LocalFirewallaPanel extends HTMLElement {
     }
     const sub = s.kind === "limit"
       ? this._limitSheetSub(s)
-      : ["rule", "newrule", "vpnpick", "userdevs", "userdel"].includes(s.kind)
+      : ["rule", "newrule", "vpnpick", "userdevs", "userdel", "resethits"].includes(s.kind)
       ? esc(s.sub || "")
       : s.kind === "toggle"
       ? esc(s.sub || "")
@@ -1959,9 +2743,59 @@ class LocalFirewallaPanel extends HTMLElement {
       });
     }
 
+    root.querySelectorAll("[data-go]").forEach((el) =>
+      el.addEventListener("click", () => this._go({ page: el.dataset.go })));
+    root.querySelectorAll("[data-usage-mode]").forEach((el) =>
+      el.addEventListener("click", () => { this._usageMode = el.dataset.usageMode; this._render(); }));
+    root.querySelectorAll("[data-flow-tab]").forEach((el) =>
+      el.addEventListener("click", () => { this._flowTab = el.dataset.flowTab; this._render(); }));
+    root.querySelectorAll("[data-flow-cat]").forEach((el) =>
+      el.addEventListener("click", () => { this._flowCat = el.dataset.flowCat; this._render(); }));
+    root.querySelector("[data-flow-blocked]")?.addEventListener("click", () => {
+      this._flowBlocked = !this._flowBlocked;
+      this._flowCat = "";
+      this._flowTab = "history";
+      this._render();
+    });
+    root.querySelectorAll("[data-local-tab]").forEach((el) =>
+      el.addEventListener("click", () => { this._localTab = el.dataset.localTab; this._render(); }));
+    root.querySelectorAll("[data-rule-sort]").forEach((el) =>
+      el.addEventListener("click", () => { this._ruleSort = el.dataset.ruleSort; this._render(); }));
+    root.querySelectorAll("[data-event-open]").forEach((el) =>
+      el.addEventListener("click", () => {
+        this._openEvent = this._openEvent === el.dataset.eventOpen ? null : el.dataset.eventOpen;
+        this._render();
+      }));
+    root.querySelector("[data-speed-wan]")?.addEventListener("change", (ev) => {
+      this._speedWan = ev.target.value;
+      this._render();
+    });
+    root.querySelector("[data-speed-test]")?.addEventListener("click", async (ev) => {
+      const wan = ev.currentTarget.dataset.speedTest;
+      this._flash("Testing Internet speed. This takes about a minute…");
+      await this._call({ type: `${DOMAIN}/controls/scan`, action: "speed_test", ...(wan ? { wan } : {}) }, "Speed test finished");
+      delete this._insData.health;
+      this._render();
+    });
+    root.querySelector("[data-reset-hits]")?.addEventListener("click", () => {
+      this._sheet = { kind: "resethits", title: "Reset Hit Count", icon: "mdi:counter", sub: "All rules" };
+      this._render();
+    });
+    root.querySelector("[data-reset-hits-yes]")?.addEventListener("click", () => {
+      this._sheet = null;
+      this._call({ type: `${DOMAIN}/controls/rule`, action: "reset_hits" }, "Hit count reset");
+    });
+
     root.querySelector('[data-act="back"]')?.addEventListener("click", () => this._back());
     root.querySelector('[data-act="refresh"]')?.addEventListener("click", async () => {
       if (!this._box) return this._load();
+      for (const key of Object.keys(this._insData)) {
+        if (key.split(":")[0] === this._view.page || (this._view.page === "home" && key === "usage")) {
+          delete this._insData[key];
+          // The server keeps the flow rollup for a minute; ask it to read the box again.
+          (this._insFresh ||= new Set()).add(key.split(":")[0]);
+        }
+      }
       await this._call({ type: `${DOMAIN}/controls/refresh` }, "Refreshed");
     });
     root.querySelector('[data-act="menu"]')?.addEventListener("click", () => {

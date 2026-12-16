@@ -7,10 +7,17 @@
     "panel_custom",
     "websocket_api"
   ],
+  "categories": [
+    "computers_network.routers_network",
+    "presence_location.network_presence"
+  ],
   "codeowners": [
     "@mousawm"
   ],
   "config_flow": true,
+  "connectivity": [
+    "network"
+  ],
   "documentation": "https://github.com/mousawm/local-firewalla-ha",
   "integration_type": "device",
   "iot_class": "local_polling",

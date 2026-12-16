@@ -40,6 +40,22 @@ from .catalog import (
     TIMER_PRESETS,
     TargetKind,
 )
+from .insights import (
+    build_events,
+    build_flow_summary,
+    build_health,
+    build_rule_hits,
+    build_usage_history,
+    flow_categories,
+    json_safe,
+    local_devices,
+    outage_seconds,
+    shape_flow_records,
+    shape_quality_sample,
+    shape_speed_test,
+    shape_wan_event,
+    top_destinations,
+)
 from .manager import FirewallaControlManager
 from .model import ControlTarget
 from .rules import (
@@ -875,6 +891,7 @@ def _entry_view(entry: Any, manager: FirewallaControlManager) -> dict[str, Any]:
             )
     targets = sorted(snapshot.targets.values(), key=lambda t: t.name.lower())
     devices = [t for t in targets if t.kind is TargetKind.DEVICE]
+    rules = [rule.as_dict() for rule in manager.rules]
     return {
         "entry_id": entry.entry_id,
         "title": entry.title,
@@ -892,7 +909,8 @@ def _entry_view(entry: Any, manager: FirewallaControlManager) -> dict[str, Any]:
         },
         "apps": snapshot.apps,
         "alarms": alarms,
-        "rules": [rule.as_dict() for rule in manager.rules],
+        "rules": rules,
+        "insights": _insights_view(entry, manager, rules),
         "adblock_mode": manager.adblock_mode,
         "vpn_clients": [c.as_dict() for c in manager.vpn_clients],
         "exits": manager.exits,
@@ -913,6 +931,39 @@ def _entry_view(entry: Any, manager: FirewallaControlManager) -> dict[str, Any]:
             for t in targets
         ],
     }
+
+
+def _speed_tests(entry: Any, limit: int) -> list[dict[str, Any]]:
+    integration = getattr(entry.runtime_data, "integration_manager", None)
+    if integration is None:
+        return []
+    return [shape_speed_test(r) for r in integration.get_speed_tests(limit=limit)]
+
+
+def _insights_view(
+    entry: Any, manager: FirewallaControlManager, rules: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Return the home page's activity cards: flows, usage, hits, events."""
+    payload = entry.runtime_data.coordinator.last_init_payload
+    events = build_events(payload, manager.device_names(), manager.wan_names())
+    view: dict[str, Any] = json_safe(
+        {
+            "flows": build_flow_summary(payload),
+            "usage": build_usage_history(payload),
+            "rule_hits": build_rule_hits(payload, rules),
+            # The home card lists the latest few; the Events page asks for all.
+            "events": [
+                {k: v for k, v in e.items() if k != "items"} for e in events[:8]
+            ],
+            "event_count": len(events),
+            "health": build_health(events, time.time()),
+            "speed": _speed_tests(entry, 1)[:1],
+            "wans": [
+                {"id": uuid, "name": name} for uuid, name in manager.wan_names().items()
+            ],
+        }
+    )
+    return view
 
 
 def _catalog_view() -> dict[str, Any]:
@@ -976,7 +1027,16 @@ def _ws_error(connection: Any, msg: dict[str, Any], err: Exception) -> None:
         vol.Required("type"): f"{DOMAIN}/controls/rule",
         vol.Required("entry_id"): str,
         vol.Required("action"): vol.In(
-            ("add", "schedule", "pause", "resume", "delete", "update", "adblock_mode")
+            (
+                "add",
+                "schedule",
+                "pause",
+                "resume",
+                "delete",
+                "update",
+                "adblock_mode",
+                "reset_hits",
+            )
         ),
         vol.Optional("rule_id"): str,
         vol.Optional("rule"): dict,
@@ -1023,6 +1083,8 @@ async def _ws_rule(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) ->
         elif action == "adblock_mode":
             mode = str((msg.get("rule") or {}).get("mode"))
             await manager.async_set_adblock_mode(mode)
+        elif action == "reset_hits":
+            await manager.async_reset_rule_hits(rule_id or None)
         else:
             rule = msg.get("rule") or {}
             await manager.async_update_rule(
@@ -1192,8 +1254,17 @@ async def _ws_vpn(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> 
         vol.Required("type"): f"{DOMAIN}/controls/scan",
         vol.Required("entry_id"): str,
         vol.Required("action"): vol.In(
-            ("refresh", "open_ports", "vulnerabilities", "stop", "dns", "dap_learn")
+            (
+                "refresh",
+                "open_ports",
+                "vulnerabilities",
+                "stop",
+                "dns",
+                "dap_learn",
+                "speed_test",
+            )
         ),
+        vol.Optional("wan"): str,
         vol.Optional("domain"): str,
         vol.Optional("address"): str,
         vol.Optional("target"): str,
@@ -1219,6 +1290,8 @@ async def _ws_scan(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) ->
                     msg.get("target") or None,
                 )
             }
+        elif action == "speed_test":
+            result = await _run_speed_test(hass, msg["entry_id"], msg.get("wan"))
         else:
             await manager.async_dap_restart_learning(str(msg.get("target") or ""))
     except Exception as err:
@@ -1272,6 +1345,160 @@ async def _ws_users(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
     connection.send_result(msg["id"], result)
 
 
+# The flow rollup asks the box for every device's last day, so the Network
+# Flows and Local Flows pages share one read for a minute.
+_ROLLUP_TTL = 60.0
+_DATA_ROLLUPS = f"{DOMAIN}_panel_rollups"
+_BOX_TARGET = "0.0.0.0"
+
+
+async def _box_rollup(hass: HomeAssistant, entry: Any, fresh: bool = False) -> Any:
+    cache: dict[str, tuple[float, Any]] = hass.data.setdefault(_DATA_ROLLUPS, {})
+    hit = cache.get(entry.entry_id)
+    if hit and not fresh and time.monotonic() - hit[0] < _ROLLUP_TTL:
+        return hit[1]
+    rollup = await entry.runtime_data.flow_manager.async_get_rollup(
+        target_type="host", target=_BOX_TARGET, window_hours=24
+    )
+    cache[entry.entry_id] = (time.monotonic(), rollup)
+    return rollup
+
+
+def _window(rollup: Any) -> dict[str, Any] | None:
+    if rollup is None:
+        return None
+    return {
+        "begin": rollup.window.begin_timestamp,
+        "end": rollup.window.end_timestamp,
+    }
+
+
+async def _run_speed_test(
+    hass: HomeAssistant, entry_id: str, wan: str | None
+) -> dict[str, Any]:
+    entry, manager = _managers(hass)[entry_id]
+    wans = manager.wan_names()
+    if not wans:
+        raise HomeAssistantError("This box has no WAN to test")
+    if wan and wan not in wans:
+        raise HomeAssistantError(f"Unknown WAN {wan}")
+    uuid = wan or next(iter(wans))
+    await entry.runtime_data.integration_manager.async_run_internet_speed_test(uuid)
+    await entry.runtime_data.coordinator.async_request_refresh()
+    return {"ok": True, "wan": uuid, "results": _speed_tests(entry, 1)}
+
+
+async def _insights_section(
+    hass: HomeAssistant,
+    entry: Any,
+    manager: FirewallaControlManager,
+    msg: dict[str, Any],
+) -> dict[str, Any]:
+    section = msg["section"]
+    payload = entry.runtime_data.coordinator.last_init_payload
+    names = manager.device_names()
+    if section == "usage":
+        return {
+            **await manager.async_cycle_usage(),
+            "plan": manager.data_plan,
+            "history": build_usage_history(payload),
+        }
+    if section == "events":
+        return {"events": build_events(payload, names, manager.wan_names())}
+    if section == "health":
+        integration = entry.runtime_data.integration_manager
+        if not integration.get_internet_quality_samples(limit=1):
+            await integration.async_refresh_internet_quality()
+        wan_error = None
+        try:
+            wan_events = [
+                shape_wan_event(e)
+                for e in await integration.async_get_wan_events(
+                    limit=200, offset=0, window_days=1
+                )
+            ]
+        except Exception as err:  # one missing card, not a failed page
+            LOGGER.debug("WAN events unavailable: %s", err)
+            wan_events, wan_error = [], str(err)
+        events = build_events(payload, names, manager.wan_names())
+        now = time.time()
+        return {
+            "speed": _speed_tests(entry, 60),
+            "quality": [
+                shape_quality_sample(s)
+                for s in integration.get_internet_quality_samples(limit=2000)
+            ],
+            "wan_events": wan_events,
+            "wan_error": wan_error,
+            "outage": outage_seconds(wan_events, now),
+            **build_health(events, now),
+            "wans": [{"id": u, "name": n} for u, n in manager.wan_names().items()],
+        }
+    rollup = await _box_rollup(hass, entry, bool(msg.get("fresh")))
+    if section == "local":
+        return {
+            "window": _window(rollup),
+            "summary": build_flow_summary(payload)["local"],
+            "devices": local_devices(rollup, names) if rollup else [],
+            "available": rollup is not None,
+        }
+    flows = entry.runtime_data.flow_manager
+    if msg.get("blocked"):
+        records = await flows.async_get_block_log(
+            target_type="host", target=_BOX_TARGET, page_size=_FLOW_PAGE
+        )
+    else:
+        records = await flows.async_get_flow_log(
+            target_type="host",
+            target=_BOX_TARGET,
+            page_size=_FLOW_PAGE,
+            include_blocked=True,
+        )
+    shaped = shape_flow_records(records.records if records else (), names)
+    return {
+        "window": _window(rollup),
+        "summary": build_flow_summary(payload),
+        "upload": top_destinations(rollup, "upload", names) if rollup else [],
+        "download": top_destinations(rollup, "download", names) if rollup else [],
+        "records": shaped,
+        "records_available": records is not None,
+        "categories": flow_categories(shaped),
+        "blocked": bool(msg.get("blocked")),
+    }
+
+
+_FLOW_PAGE = 500
+
+
+@require_admin
+@websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/controls/insights",
+        vol.Required("entry_id"): str,
+        vol.Required("section"): vol.In(
+            ("usage", "flows", "local", "health", "events")
+        ),
+        vol.Optional("blocked"): bool,
+        # Read the box again instead of the copy kept for a minute.
+        vol.Optional("fresh"): bool,
+    }
+)
+@async_response
+async def _ws_insights(
+    hass: HomeAssistant, connection: Any, msg: dict[str, Any]
+) -> None:
+    """Data for the Data Usage, Network Flows, Local Flows, Health and Events pages."""
+    try:
+        if msg["entry_id"] not in _managers(hass):
+            raise HomeAssistantError("That Firewalla box is not loaded")
+        entry, manager = _managers(hass)[msg["entry_id"]]
+        result = json_safe(await _insights_section(hass, entry, manager, msg))
+    except Exception as err:
+        _ws_error(connection, msg, err)
+        return
+    connection.send_result(msg["id"], result)
+
+
 @require_admin
 @websocket_command(
     {
@@ -1310,6 +1537,7 @@ async def async_setup_controls_api(hass: HomeAssistant) -> None:
             _ws_scan,
             _ws_users,
             _ws_refresh,
+            _ws_insights,
         ):
             websocket_api.async_register_command(hass, handler)
 

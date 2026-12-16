@@ -33,7 +33,7 @@ matter.
 | **host** | One device on your Firewalla network. This is the integration's own word for it, used in entity names, attributes, service arguments, and tool names (`get_hosts`, `host_mac`, `hosts_online`). |
 | **device** | A Home Assistant device-registry entry, which is a different concept. When this guide says "device" it means the Home Assistant object, not a host. |
 | **device_tracker** | The Home Assistant platform for presence tracking. A platform name, so it stays spelled as Home Assistant spells it. |
-| **watched device** | A host you have chosen to monitor. An established feature name, used for the options-flow step, the entity purpose, and the `Watched-device online window` setting; the data underneath it is still `host_*`. |
+| **watched device** | A host you have chosen to monitor. An established feature name, used for the App controls checkbox, the entity purpose, and the `Watched-device online window` setting; the data underneath it is still `host_*`. |
 | **box** / **appliance** | The Firewalla hardware itself. |
 | **rule** | A Firewalla policy rule — the thing that blocks, allows, shapes, or routes traffic. |
 | **scope** vs **applies to** | A rule's `scope` is the hosts it is attached to directly; `applies_to` is the groups, users, or networks it governs. Attachment **replaces** rather than adds: once a host belongs to a group or user, its rules come from that group or user, and its own host-level rules no longer reach it. To find what governs a host, read its `group_name` and pass that as `applies_to`. |
@@ -529,24 +529,25 @@ system-status attribute `runtime_data_updated_at` on the main Firewalla device.
 Use the integration options flow to manage which runtime surfaces you want in
 Home Assistant.
 
+- **App controls:** Pick the devices, groups, users and networks you want in
+  Home Assistant, and which controls they get. A picked device also gets a
+  watched-device connectivity binary sensor and a router-based device tracker,
+  each behind its own checkbox (*Online sensor for each picked device*,
+  *Device tracker for each picked device*); a picked user also gets its
+  watched-user daily-usage sensor. They sit on the device's or the user's own
+  Home Assistant device, beside its controls. A VPN peer can be picked too: it
+  gets the connectivity sensor only.
 - **Manage rule selection:** Choose which supported Firewalla rules should be
   exposed as Home Assistant switches.
-- **Manage watched devices:** Choose which endpoints should appear as
-  watched-device connectivity binary sensors.
-- **Manage watched users:** Choose which Firewalla users should appear as
-  watched-user daily-usage sensors.
-- **Manage device trackers:** Choose which MAC-backed LAN clients should appear
-  as Home Assistant router-based device trackers.
-- **Manage network entities:** Toggle per-network status binary sensors for
-  every LAN, VLAN, VPN, and WAN.
-- **Manage SSID entities:** Toggle per-SSID status binary sensors and toggle
-  switches for every wireless network when Firewalla AP7 access points are
-  present.
-- **General options:** Adjust the local polling interval and timing settings
-  without re-pairing the box.
-- **AI assistant (MCP) tool access:** Choose how much of the integration to
-  expose to AI assistants. Shown only on Home Assistant Core 2026.10 or newer;
-  see [AI assistants and MCP](#ai-assistants-and-mcp).
+- **General options → System settings:**
+  - the local polling interval and the watched-device and device-tracker
+    timing windows, without re-pairing the box
+  - per-network status binary sensors for every LAN, VLAN, VPN, and WAN
+  - per-SSID status binary sensors and toggle switches for every wireless
+    network when Firewalla AP7 access points are present
+  - **AI assistant (MCP) tool access:** how much of the integration to expose
+    to AI assistants. Shown only on Home Assistant Core 2026.10 or newer; see
+    [AI assistants and MCP](#ai-assistants-and-mcp).
 
 ## Rich data lives in entity attributes
 
@@ -880,8 +881,8 @@ name.
 
 ## Watched-user monitoring
 
-Watched users are opt-in. After selecting users in the options flow, the
-integration creates one watched-user sensor per selected Firewalla user.
+Watched users are opt-in. Each user picked in **App controls** gets one
+watched-user sensor, on the user's own Home Assistant device.
 
 - each watched-user entity exposes today's total usage minutes as the primary
   state
@@ -903,9 +904,9 @@ integration creates one watched-user sensor per selected Firewalla user.
 
 ## Host-tracker monitoring
 
-Device trackers are opt-in. After selecting eligible devices in the options
-flow, the integration creates one Home Assistant `device_tracker` entity per
-selected MAC-backed LAN client.
+Device trackers follow the devices picked in **App controls** while its
+*Device tracker for each picked device* checkbox is on: the integration creates
+one Home Assistant `device_tracker` entity per picked MAC-backed LAN client.
 
 - each selected device tracker creates a distinct tracked-client device in Home
   Assistant and links it back to the primary Firewalla router device
@@ -947,8 +948,8 @@ its tracker stays associated with the client host and keeps its name.
 
 ### Host-tracker lifecycle behavior
 
-- deselecting a device tracker removes the integration-managed tracker entity
-  and tracked-client host for that config entry
+- unpicking the device in App controls, or turning the tracker checkbox off,
+  removes the integration-managed tracker entity
 - reloading or temporarily unloading the config entry preserves the registry
   identity so the tracker and tracked-client host come back with the same
   entity and host identity on setup
@@ -1024,6 +1025,37 @@ Two things worth knowing:
 
 The hidden attribute `last_hit` is a dictionary; `hit_count` is a number. Both
 update on each refresh.
+
+To start counting again, use **Reset Hit Count** on the panel's Rules page (every
+rule) or in one rule's sheet (that rule only). Like the app, this sets the counts
+to zero and forgets each rule's last hit; the Rules page then shows hits "since"
+the time of the reset. It cannot be undone.
+
+## Activity pages in the sidebar panel
+
+The **Firewalla** sidebar panel's Home page carries the app's activity cards, and
+each opens a page of its own. They read the box directly, so they work whether or
+not you picked any entities in the options:
+
+| Page | What it shows | Where it comes from |
+| --- | --- | --- |
+| Data Usage | Months and Days bars, average, total, data plan bar with days left, use per day or month | the box's monthly and daily usage history, and the current plan cycle |
+| Network Flows | upload, download, all and blocked flows in the last 24 hours; top destinations; a filterable history where blocked flows are struck through | the box's 24-hour counters, its flow rollup and flow log |
+| Local Flows | traffic between your own devices, per device | the box's local (intranet) counters |
+| Events | the box's event list by day, each with the sites, devices or regions behind it | the box's event and block summaries |
+| Network Health | outage, highest latency and packet loss, an outage bar, speed tests (with a Test button), Internet Quality and alerts | WAN events, speed tests and quality samples |
+| Rules | total hits split by Allow / Block / Disturb, sorting by scope, name, recent hit or most hits, the site each rule last hit | the rules' own hit data (see above) |
+
+Some notes on the numbers:
+
+- **Flows in the last 24 hours** counts allowed connections plus blocked
+  connections and blocked DNS lookups, and **Blocked** counts the last two. The
+  app does not document its own sum, so it may differ a little from the app.
+- **Packet loss** is shown as a percent; the box stores it as a fraction.
+- The flow pages read up to 500 flows and keep the box's answer for a minute.
+  The refresh button at the top of a page reads it again.
+- **Test Internet Speed** tests the first WAN unless you pick another one on the
+  Network Health page.
 
 ### Persistent rules versus temporary rules
 

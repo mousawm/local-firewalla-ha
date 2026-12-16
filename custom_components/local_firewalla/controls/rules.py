@@ -21,6 +21,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..models import FirewallaFlowRecord
+from ..utils.flow import build_flow_record
 from .catalog import APP_RULE_TARGET_PREFIX, BLOCK_TILES, TargetKind
 from .model import ControlSnapshot, _as_float, _as_list, _rule_end, _truthy
 
@@ -273,6 +275,10 @@ class RuleEntry:
     qos: dict[str, Any] | None = None
     route: dict[str, Any] | None = None
     resolver: str | None = None  # the answer of a Custom DNS Rule
+    # What the rule last matched (from the box's `lastHitFlow`): the site or
+    # address, and the device id (a MAC, or a VPN peer / interface id).
+    last_hit_target: str | None = None
+    last_hit_device: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return the rule for the panel and services."""
@@ -298,6 +304,8 @@ class RuleEntry:
             "qos": self.qos,
             "route": self.route,
             "resolver": self.resolver,
+            "last_hit_target": self.last_hit_target,
+            "last_hit_device": self.last_hit_device,
         }
 
 
@@ -356,6 +364,23 @@ def read_route(rule: Mapping[str, Any], exits: Mapping[str, str]) -> dict[str, A
     }
 
 
+def _last_hit_flow(rule: Mapping[str, Any]) -> FirewallaFlowRecord:
+    """Return the flow a rule last matched; empty when the box kept none.
+
+    Init sends it as an object; a rule read straight from the box's store keeps
+    it as JSON text, so both are read.
+    """
+    raw = rule.get("lastHitFlow")
+    if isinstance(raw, str) and raw.strip():
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = None
+    if not isinstance(raw, Mapping):
+        return FirewallaFlowRecord()
+    return build_flow_record(raw)
+
+
 def build_rule_entries(
     payload: Mapping[str, Any] | None,
     snapshot: ControlSnapshot,
@@ -402,7 +427,8 @@ def build_rule_entries(
             except ValueError:
                 method = None
         hits = _as_float(rule.get("hitCount"))
-        last_hit = _as_float(rule.get("lastHitTs"))
+        hit_flow = _last_hit_flow(rule)
+        last_hit = _as_float(rule.get("lastHitTs")) or hit_flow.timestamp
         if last_hit and last_hit > 1e12:
             last_hit /= 1000
         entries.append(
@@ -442,6 +468,8 @@ def build_rule_entries(
                 resolver=str(rule.get("resolver") or "") or None
                 if action == "address"
                 else None,
+                last_hit_target=hit_flow.destination,
+                last_hit_device=hit_flow.device_id,
             )
         )
     entries.sort(

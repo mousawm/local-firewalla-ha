@@ -687,8 +687,15 @@ async def test_time_limit_entities(hass: HomeAssistant) -> None:
             "internet_quota",
             "internet_used",
             "internet_active",
+            "internet_extra_15",
             "internet_extra",
+            "internet_extra_60",
         }
+        assert (
+            hass.states.get(ids["internet_extra_60"])
+            .attributes["friendly_name"]
+            .endswith("extra 1 hour")
+        )
         number = hass.states.get(ids["internet_quota"])
         assert float(number.state) == 120
         assert number.attributes["used_minutes"] == 45
@@ -715,6 +722,11 @@ async def test_time_limit_entities(hass: HomeAssistant) -> None:
             "button", "press", {"entity_id": ids["internet_extra"]}, blocking=True
         )
         assert update.await_args.args[0]["appTimeUsage"]["extraQuota"] == 30
+        for key, minutes in (("internet_extra_15", 15), ("internet_extra_60", 60)):
+            await hass.services.async_call(
+                "button", "press", {"entity_id": ids[key]}, blocking=True
+            )
+            assert update.await_args.args[0]["appTimeUsage"]["extraQuota"] == minutes
 
         await hass.services.async_call(
             DOMAIN,
@@ -2274,6 +2286,55 @@ async def test_quarantine_and_data_plan() -> None:
     with pytest.raises(FirewallaControlError):
         await manager.async_set_data_plan(reset_day=40)
 
+    # A plan set on the WAN wins over the top-level one, in the app and in the
+    # box's usage alarms, so it is what is shown and what a save changes.
+    coordinator.last_init_payload = {
+        **payload,
+        "dataUsagePlan": {
+            "total": 5_000_000_000_000,
+            "date": 1,
+            "wanConfs": {
+                "wan-a": {"total": 1_000_000_000_000, "date": 1, "enable": True},
+                "wan-b": {"enable": False},
+            },
+        },
+    }
+    plan = manager.data_plan
+    assert (plan["total"], plan["reset_day"]) == (1_000_000_000_000, 1)
+    await manager.async_set_data_plan(total_gb=5000)
+    assert client.sets[-1][1] == {
+        "total": 5_000_000_000_000,
+        "date": 1,
+        "wanConfs": {
+            "wan-a": {"total": 5_000_000_000_000, "date": 1, "enable": True},
+            "wan-b": {"enable": False},
+        },
+    }
+    # Changing only the reset day leaves every total as it is.
+    await manager.async_set_data_plan(reset_day=15)
+    assert client.sets[-1][1] == {
+        "total": 5_000_000_000_000,
+        "date": 15,
+        "wanConfs": {
+            "wan-a": {"total": 1_000_000_000_000, "date": 15, "enable": True},
+            "wan-b": {"enable": False},
+        },
+    }
+
+    # WANs that disagree have no single value; the top-level one is shown.
+    coordinator.last_init_payload = {
+        **payload,
+        "dataUsagePlan": {
+            "total": 5_000_000_000_000,
+            "date": 1,
+            "wanConfs": {
+                "wan-a": {"total": 1_000_000_000_000},
+                "wan-b": {"total": 2_000_000_000_000},
+            },
+        },
+    }
+    assert manager.data_plan["total"] == 5_000_000_000_000
+
 
 def test_time_used_is_shown_as_hours_minutes_seconds() -> None:
     from custom_components.local_firewalla.controls.entities import _hms
@@ -2283,3 +2344,49 @@ def test_time_used_is_shown_as_hours_minutes_seconds() -> None:
     assert _hms(None) == "00:00:00"
     assert _hms(1.5) == "00:01:30"
     assert _hms(1500) == "25:00:00"
+
+
+def test_watched_and_tracked_picks_fold_into_app_controls() -> None:
+    from custom_components.local_firewalla.controls.options import (
+        get_control_options,
+        merge_watched_into_controls,
+    )
+
+    old = {
+        "control_devices": ["AA:BB:CC:DD:EE:01"],
+        "control_users": ["7"],
+        "watched_devices": ["AA:BB:CC:DD:EE:02", "wg_peer:test-peer"],
+        "device_trackers": ["aa:bb:cc:dd:ee:01", "AA:BB:CC:DD:EE:03"],
+        "watched_users": ["7", "9"],
+        "update_interval": 5,
+    }
+    merged = merge_watched_into_controls(old)
+    assert merged is not None
+    # Nothing watched or tracked is dropped, and ids keep their stored case.
+    assert merged["control_devices"] == [
+        "AA:BB:CC:DD:EE:01",
+        "AA:BB:CC:DD:EE:02",
+        "AA:BB:CC:DD:EE:03",
+        "wg_peer:test-peer",
+    ]
+    assert merged["control_users"] == ["7", "9"]
+    # The watched and tracked lists stay until App controls is saved.
+    assert merged["watched_devices"] == old["watched_devices"]
+    assert merged["device_trackers"] == old["device_trackers"]
+    assert merged["update_interval"] == 5
+    options = get_control_options(merged)
+    assert (options.watch_devices, options.track_devices) == (True, True)
+    # It runs once.
+    assert merge_watched_into_controls(merged) is None
+
+    # A switch never used beside picked devices starts off; nothing new appears.
+    merged = merge_watched_into_controls({"control_devices": ["AA:BB:CC:DD:EE:01"]})
+    assert merged is not None
+    options = get_control_options(merged)
+    assert (options.watch_devices, options.track_devices) == (False, False)
+
+    # A fresh entry starts with both on.
+    merged = merge_watched_into_controls({})
+    assert merged is not None
+    options = get_control_options(merged)
+    assert (options.watch_devices, options.track_devices) == (True, True)

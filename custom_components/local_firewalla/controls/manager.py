@@ -42,6 +42,7 @@ from .catalog import (
     TIMER_PRESETS_BY_KEY,
     TargetKind,
 )
+from .insights import build_cycle_usage
 from .model import (
     BOX_POLICY_TARGET,
     BlockState,
@@ -92,6 +93,24 @@ if TYPE_CHECKING:
 
 class FirewallaControlError(HomeAssistantError):
     """A control could not be applied."""
+
+
+def _plan_value(plan: Mapping[str, Any], key: str) -> float | None:
+    """Return the data plan's `total` or `date` as the app shows it.
+
+    A value set on the WANs in `wanConfs` wins over the top-level one, which
+    only covers WANs that set none. When the WANs disagree there is no single
+    value to show, and the top-level one is returned.
+    """
+    wan_confs = plan.get("wanConfs")
+    values = {
+        value
+        for conf in (wan_confs.values() if isinstance(wan_confs, Mapping) else ())
+        if isinstance(conf, Mapping) and (value := _as_float(conf.get(key)))
+    }
+    if len(values) == 1:
+        return values.pop()
+    return _as_float(plan.get(key))
 
 
 class FirewallaControlManager:
@@ -1058,39 +1077,79 @@ class FirewallaControlManager:
                 (_as_float(usage.get("totalDownload")) or 0)
                 + (_as_float(usage.get("totalUpload")) or 0)
             )
-        total = _as_float(plan.get("total"))
+        total = _plan_value(plan, "total")
+        day = _plan_value(plan, "date")
         return {
             "total": int(total) if total else None,
-            "reset_day": int(_as_float(plan.get("date")) or 1) if plan else None,
+            "reset_day": int(day or 1) if plan else None,
             "used": used,
             "cycle_start": _as_float(usage.get("monthlyBeginTs")),
             "cycle_end": _as_float(usage.get("monthlyEndTs")),
         }
 
+    async def async_cycle_usage(self) -> dict[str, Any]:
+        """Return this data-plan cycle's Internet use per day (app's Days view)."""
+        raw = await self._client.async_get_item("monthlyDataUsage")
+        return build_cycle_usage(raw)
+
+    async def async_reset_rule_hits(self, rule_id: str | None = None) -> None:
+        """Reset the hit count of one rule, or of every rule (Reset Hit Count)."""
+        value: dict[str, Any] = {}
+        if rule_id:
+            value["policyIDs"] = [self.require_rule(rule_id).rule_id]
+        await self._client.async_run_command("policy:resetStats", value)
+        await self._coordinator.async_request_refresh()
+
+    def device_names(self) -> dict[str, str]:
+        """Return device names by lower-case MAC, for activity lists."""
+        return self._device_names()
+
+    def wan_names(self) -> dict[str, str]:
+        """Return WAN names by uuid."""
+        return dict(self._wans())
+
     async def async_set_data_plan(
         self, *, total_gb: float | None = None, reset_day: int | None = None
     ) -> None:
-        """Set the monthly data plan (size in GB, 1000-based like the app)."""
+        """Set the monthly data plan (size in GB, 1000-based like the app).
+
+        The box keeps a plan per WAN in `wanConfs` that wins over the top-level
+        one, for the app's display and for the usage alarms. A value set there
+        is overwritten too, as the app's single Data Plan field does; keys the
+        WAN does not set (it falls back to the top level) and others such as
+        its alarm switch are left as they are.
+        """
         payload = self._coordinator.last_init_payload or {}
         plan = payload.get("dataUsagePlan")
         plan = dict(plan) if isinstance(plan, Mapping) else {}
+        total = _as_float(plan.get("total")) or _plan_value(plan, "total")
+        day = _as_float(plan.get("date")) or _plan_value(plan, "date")
         if total_gb is not None:
             if total_gb <= 0:
                 raise FirewallaControlError("The data plan must be above 0 GB")
-            plan["total"] = int(total_gb * 1000**3)
+            total = int(total_gb * 1000**3)
         if reset_day is not None:
             if not 1 <= reset_day <= 31:
                 raise FirewallaControlError("The reset day is 1 to 31")
-            plan["date"] = reset_day
-        if not plan.get("total"):
+            day = reset_day
+        if not total:
             raise FirewallaControlError("Give the data plan size in GB")
+        wan_confs = plan.get("wanConfs")
+        wan_confs = wan_confs if isinstance(wan_confs, Mapping) else {}
+        new_confs: dict[str, Any] = {}
+        for wan, conf in wan_confs.items():
+            if not isinstance(conf, Mapping):
+                new_confs[wan] = conf
+                continue
+            conf = dict(conf)
+            if total_gb is not None and "total" in conf:
+                conf["total"] = int(total)
+            if reset_day is not None and "date" in conf:
+                conf["date"] = day
+            new_confs[wan] = conf
         await self._client.async_set_item(
             "dataPlan",
-            {
-                "total": plan["total"],
-                "date": plan.get("date") or 1,
-                "wanConfs": plan.get("wanConfs") or {},
-            },
+            {"total": int(total), "date": int(day or 1), "wanConfs": new_confs},
         )
         if "data_plan" in self.snapshot.features and not self.snapshot.features.get(
             "data_plan"
