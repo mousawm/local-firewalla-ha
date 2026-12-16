@@ -115,7 +115,7 @@ const STYLE = `
   .nav-item.active ha-icon { color: var(--fw-blue); }
 
   /* ---- main column ---- */
-  main { flex: 1; min-width: 0; overflow-y: auto; background: var(--fw-bg); }
+  main { flex: 1; min-width: 0; overflow-x: hidden; overflow-y: auto; background: var(--fw-bg); }
   .topbar {
     position: sticky; top: 0; z-index: 3; display: grid;
     grid-template-columns: 56px 1fr 56px; align-items: center;
@@ -142,23 +142,40 @@ const STYLE = `
     display: flex; justify-content: space-between; align-items: center;
     padding: 18px 20px 6px; color: var(--fw-dim); font-size: 15px;
   }
-  .stats { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 18px 8px; }
-  .stat { padding: 0 16px; border-left: 1px solid var(--fw-line); }
+  .stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 18px 8px; }
+  .stat { padding: 0 16px; border-left: 1px solid var(--fw-line); min-width: 0; }
   .stat:first-child { border-left: 0; }
-  .stat .label { color: var(--fw-dim); font-size: 15px; }
+  .stat .label { color: var(--fw-dim); font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .stat .value { font-size: 26px; font-weight: 500; margin-top: 6px; }
   .stat .value.green { color: var(--fw-green); }
   .stat .value.red { color: var(--fw-red); }
 
   /* ---- segmented tabs (Networks | Groups | Users | All) ---- */
   .segments {
-    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
     background: var(--fw-card); border-radius: 12px; padding: 4px; margin: 0 0 16px;
   }
   .segments button {
     border: 0; background: none; padding: 9px 6px; border-radius: 9px; cursor: pointer;
-    color: var(--fw-dim); font-size: 15px;
+    color: var(--fw-dim); font-size: 15px; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+
+  /* ---- phone page tabs: one row that scrolls sideways on its own ---- */
+  .mtabs {
+    display: none; position: sticky; top: 64px; z-index: 2; background: rgba(0,0,0,0.92);
+    backdrop-filter: blur(8px); padding: 4px 12px 10px;
+  }
+  .mtabs .strip {
+    display: flex; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain;
+    scrollbar-width: none; background: var(--fw-card); border-radius: 12px; padding: 4px;
+  }
+  .mtabs .strip::-webkit-scrollbar { display: none; }
+  .mtabs button {
+    flex: none; border: 0; background: none; padding: 8px 12px; border-radius: 9px;
+    cursor: pointer; color: var(--fw-dim); font-size: 15px; white-space: nowrap;
+  }
+  .mtabs button.on { background: var(--fw-card-2); color: var(--fw-text); font-weight: 600; }
   .segments button.on { background: var(--fw-card-2); color: var(--fw-text); font-weight: 600; }
 
   .search {
@@ -403,10 +420,21 @@ const STYLE = `
   .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 12px; }
   .toolbar .label { color: var(--fw-dim); font-size: 15px; }
 
+  /* Narrow screens swap the side menu for the tab row, so one is always there. */
   @media (max-width: 860px) {
     nav { display: none; }
+    .mtabs { display: block; }
     .tiles { gap: 16px 2px; }
     .circle { width: 58px; height: 58px; }
+  }
+  /* Phones: tighter edges so rows of four or five numbers still fit. */
+  @media (max-width: 520px) {
+    .content { padding: 4px 12px 40px; }
+    .stats { padding: 16px 4px; }
+    .stat { padding: 0 10px; }
+    .stat .label { font-size: 13px; }
+    .stat .value { font-size: 22px; }
+    .segments button { font-size: 14px; padding: 9px 4px; }
   }
 `;
 
@@ -731,6 +759,12 @@ class LocalFirewallaPanel extends HTMLElement {
   _render() {
     const root = this.shadowRoot;
     const box = this._box;
+    // Rendering replaces the page, so keep where the user had scrolled to
+    // while they stay on the same page; a new page starts at the top.
+    const pageKey = JSON.stringify(this._view);
+    const samePage = pageKey === this._renderedPage;
+    const keepTop = samePage ? root.querySelector("main")?.scrollTop || 0 : 0;
+    const keepLeft = root.querySelector(".mtabs .strip")?.scrollLeft || 0;
     let body;
     let title = "Firewalla";
     let back = false;
@@ -825,20 +859,32 @@ class LocalFirewallaPanel extends HTMLElement {
             <h1>${esc(title)}${this._view.page === "home" ? '<span class="badge">Local</span>' : ""}</h1>
             <button class="icon-btn" data-act="refresh" title="Refresh"><ha-icon icon="mdi:refresh"></ha-icon></button>
           </div>
-          ${this._narrow ? this._mobileTabs() : ""}
+          ${this._mobileTabs()}
           <div class="content">${body}</div>
         </main>
       </div>
       ${this._sheet ? this._sheetHtml() : ""}
       ${this._toast ? `<div class="toast ${this._toast.isError ? "err" : ""}">${esc(this._toast.text)}</div>` : ""}
     `;
+    this._renderedPage = pageKey;
+    const main = root.querySelector("main");
+    if (main && keepTop) main.scrollTop = keepTop;
+    const strip = root.querySelector(".mtabs .strip");
+    if (strip) {
+      strip.scrollLeft = keepLeft;
+      // Bring the current page's tab into view when it is off to a side.
+      const on = strip.querySelector("button.on");
+      if (on && (on.offsetLeft < strip.scrollLeft || on.offsetLeft + on.offsetWidth > strip.scrollLeft + strip.clientWidth)) {
+        strip.scrollLeft = on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
+      }
+    }
     this._bind();
   }
 
   _mobileTabs() {
     const tab = (page, label) =>
       `<button class="${this._view.page === page ? "on" : ""}" data-nav="${page}">${label}</button>`;
-    return `<div class="content" style="padding-bottom:0"><div class="segments">
+    return `<div class="mtabs"><div class="strip">
       ${tab("home", "Home")}${tab("devices", "Devices")}${tab("alarms", "Alarms")}${tab("rules", "Rules")}${tab("usage", "Usage")}${tab("flows", "Flows")}${tab("events", "Events")}${tab("health", "Health")}${tab("box", "Protect")}${tab("controls", "Controls")}${tab("network", "Network")}${tab("scan", "Scan")}${tab("services", "Services")}${tab("users", "Users")}${tab("features", "More")}
     </div></div>`;
   }
