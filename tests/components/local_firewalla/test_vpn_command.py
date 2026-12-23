@@ -371,3 +371,30 @@ async def test_a_change_that_fails_halfway_is_read_again(
     # The old rule is gone, so the next click must not delete it again.
     await _ws(hass, controls_api._ws_block, **tile)
     assert box.deleted == ["500"]
+
+
+async def test_an_assigned_vpn_that_is_off_shows_off_and_can_be_picked(
+    hass: HomeAssistant, box: _Box
+) -> None:
+    select = _id(hass, f"_{_TV_KEY}_vpn_client")
+    await _switch(hass, "turn_off", "wg1")
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    # The box still keeps the TV on this VPN. Home Assistant sends nothing when
+    # the option already shown is picked, so it must not be the one shown.
+    state = hass.states.get(select)
+    assert state.state == "Off"
+    assert state.attributes["assigned"] == "Office"
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": select, "option": "Office"},
+        blocking=True,
+    )
+    assert box.commands[-1] == (
+        "startVpnClient",
+        {"type": "wireguard", "profileId": "wg1"},
+    )
+    assert box.turned_on() == {"wg1": True}
+    assert hass.states.get(select).state == "Office"

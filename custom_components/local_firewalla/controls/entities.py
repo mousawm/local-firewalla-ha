@@ -525,7 +525,12 @@ class FirewallaVpnSelect(
 
     @property
     def current_option(self) -> str | None:
-        """Return the client in use, or Off."""
+        """Return the client in use, or Off.
+
+        A client that is turned off carries nothing, so it shows as Off. Home
+        Assistant also ignores picking the option already shown, which would
+        leave no way to connect it from here.
+        """
         if self._commanded is not None:
             return self._commanded
         if self.control_target is None:
@@ -533,8 +538,19 @@ class FirewallaVpnSelect(
         profile = self.control_manager.target_vpn(self._target_key)
         for client in self.control_manager.vpn_clients:
             if client.profile_id == profile:
-                return client.name
+                return client.name if client.enabled else _NO_VPN
         return _NO_VPN if profile is None else profile
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the client the box keeps for this target, and its link."""
+        if self.control_target is None:
+            return {}
+        profile = self.control_manager.target_vpn(self._target_key)
+        for client in self.control_manager.vpn_clients:
+            if client.profile_id == profile:
+                return {"assigned": client.name, "connected": client.connected}
+        return {"assigned": profile, "connected": False}
 
     async def async_select_option(self, option: str) -> None:
         """Send the target through a client, or stop."""
