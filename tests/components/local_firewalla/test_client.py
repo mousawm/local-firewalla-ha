@@ -3038,3 +3038,33 @@ async def test_a_malformed_flow_page_raises_rather_than_returning_nothing(
                 target="31",
                 count=300,
             )
+
+
+@pytest.mark.asyncio
+async def test_a_refused_command_says_why() -> None:
+    """The box answers HTTP 200 and puts its error code and reason inside."""
+    async with ClientSession() as session:
+        client = FirewallaApiClient(
+            session=session,
+            host="192.168.200.1",
+            gid="gid-123",
+            eid="eid-123",
+            aid="aid-123",
+            symmetric_key=TEST_SYMMETRIC_KEY,
+            device_name="Home Assistant",
+        )
+        encrypted = aes256_cbc_encrypt_to_base64(
+            json.dumps({"code": 408, "data": None, "message": "Failed to connect"}),
+            TEST_SYMMETRIC_KEY,
+        )
+        with (
+            patch.object(
+                client,
+                "_async_post_local_payload",
+                AsyncMock(return_value=(200, json.dumps({"message": encrypted}))),
+            ),
+            pytest.raises(
+                FirewallaProtocolError, match="returned code 408: Failed to connect"
+            ),
+        ):
+            await client.async_run_command("startVpnClient", {})

@@ -854,7 +854,7 @@ async def test_reset_hits_and_speed_test_over_the_websocket(
         controls_api._ws_rule,
         {"entry_id": "box1", "action": "reset_hits", "rule_id": "11"},
     )
-    assert connection.send_result.call_args[0][1] == {"ok": True}
+    assert connection.send_result.call_args[0][1]["ok"] is True
     assert client.commands[-1] == ("policy:resetStats", {"policyIDs": ["11"]})
     await _ws(hass, controls_api._ws_rule, {"entry_id": "box1", "action": "reset_hits"})
     assert client.commands[-1] == ("policy:resetStats", {})

@@ -143,12 +143,12 @@ class FirewallaEntity(CoordinatorEntity[FirewallaDataUpdateCoordinator]):
         }
 
 
-class FirewallaCommandSwitch(FirewallaEntity, SwitchEntity):
-    """A switch that shows what was asked for while the box catches up.
+class FirewallaCommandEntity[StateT](FirewallaEntity):
+    """An entity that shows what was asked for while the box catches up.
 
     A write is followed by a full read of the box, which takes seconds and is
     held back by the refresh cooldown when another one just ran. Until a read
-    that started after the write comes in, the switch shows the commanded state;
+    that started after the write comes in, the entity shows the commanded state;
     from then on the box's own state wins. A failed command drops it at once.
     """
 
@@ -159,27 +159,17 @@ class FirewallaCommandSwitch(FirewallaEntity, SwitchEntity):
     ) -> None:
         """Initialize the command state."""
         super().__init__(entry, coordinator)
-        self._commanded: bool | None = None
+        self._commanded: StateT | None = None
         self._commands_running = 0
         self._command_lock = asyncio.Lock()
         # The last read that is too old to confirm the finished command.
         self._unconfirmed_since: int | None = None
 
-    @property
-    def live_is_on(self) -> bool | None:
-        """Return the state the box last reported."""
-        raise NotImplementedError
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return the commanded state until the box confirms or refutes it."""
-        return self.live_is_on if self._commanded is None else self._commanded
-
     async def _async_command(
-        self, is_on: bool, command: Callable[[], Awaitable[None]]
+        self, wanted: StateT, command: Callable[[], Awaitable[None]]
     ) -> None:
-        """Show `is_on` right away, then run the command that makes it so."""
-        self._commanded = is_on
+        """Show `wanted` right away, then run the command that makes it so."""
+        self._commanded = wanted
         self._commands_running += 1
         self.async_write_ha_state()
         succeeded = False
@@ -219,3 +209,17 @@ class FirewallaCommandSwitch(FirewallaEntity, SwitchEntity):
         """Settle the last command before writing the refreshed state."""
         self._settle_command()
         super()._handle_coordinator_update()
+
+
+class FirewallaCommandSwitch(FirewallaCommandEntity[bool], SwitchEntity):
+    """A switch that shows what was asked for while the box catches up."""
+
+    @property
+    def live_is_on(self) -> bool | None:
+        """Return the state the box last reported."""
+        raise NotImplementedError
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the commanded state until the box confirms or refutes it."""
+        return self.live_is_on if self._commanded is None else self._commanded

@@ -351,6 +351,10 @@ class _FakeCoordinator:
     def __init__(self, payload: dict[str, Any]) -> None:
         self.last_init_payload = payload
         self.refreshes = 0
+        self.last_refresh_request = 0
+        self.last_completed_read = 1
+        self.last_update_success = True
+        self.last_exception: Exception | None = None
 
     async def async_request_refresh(self) -> None:
         self.refreshes += 1
@@ -1824,6 +1828,11 @@ async def test_vpn_and_route_actions() -> None:
     manager, client = _network_manager()
 
     await manager.async_set_vpn_client("ov2", True)
+    # The command is what connects it; the policy keeps it that way.
+    assert client.commands[-1] == (
+        "startVpnClient",
+        {"type": "openvpn", "profileId": "ov2"},
+    )
     assert client.policies[-1] == (
         "0.0.0.0",
         {
@@ -1840,6 +1849,10 @@ async def test_vpn_and_route_actions() -> None:
         },
     )
     await manager.async_set_vpn_client("office", False)
+    assert client.commands[-1] == (
+        "stopVpnClient",
+        {"type": "wireguard", "profileId": "wg1"},
+    )
     assert client.policies[-1][1]["vpnClient"]["multiClients"][0]["state"] is False
     with pytest.raises(FirewallaControlError):
         await manager.async_set_vpn_client("nope", True)
@@ -2098,6 +2111,10 @@ async def test_network_services_and_entities(hass: HomeAssistant) -> None:
         sent = set_policy.await_args.args
         assert sent[0] == "0.0.0.0"
         assert sent[1]["vpnClient"]["multiClients"][0]["state"] is False
+        assert run_command.await_args.args == (
+            "stopVpnClient",
+            {"type": "wireguard", "profileId": "wg1"},
+        )
         assert ids["license-123_control_box_box_toggle_smart_queue"]
 
 

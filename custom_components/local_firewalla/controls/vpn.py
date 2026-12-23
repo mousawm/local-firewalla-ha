@@ -4,7 +4,9 @@ The box lists its client profiles in init under one key per protocol
 (`ovpnClientProfiles`, `wgvpnClientProfiles`, ...). Each has a `profileId`,
 `settings.displayName`, `status` (the link is up) and `internet`.
 
-Connecting one is the box policy `vpnClient`:
+The commands `startVpnClient` and `stopVpnClient` (`{"type": ..., "profileId":
+...}`) bring one up or down and report whether that worked. Which clients the box
+keeps up is its policy `vpnClient`:
 `{"multiClients": [{"type": "wireguard", "state": true,
 "wireguard": {"profileId": "..."}}, ...]}`. Older boxes store a single
 client the same way without the list.

@@ -415,7 +415,9 @@ wrong.
 - optimistic changes must remain in memory only
 - the next coordinator refresh remains the source of truth
 - if refreshed state disagrees with optimistic state, the refreshed state wins and the discrepancy must be handled as reconciliation, not hidden silently
-- switches that write to the box must extend `FirewallaCommandSwitch` and run their command through `_async_command()`: it shows the commanded state at once and hands back to the box's state on the first read that started after the write, or immediately when the command fails
+- switches that write to the box must extend `FirewallaCommandSwitch` (other entities `FirewallaCommandEntity`) and run their command through `_async_command()`: it shows the commanded state at once and hands back to the box's state on the first read that started after the write, or immediately when the command fails
+- a panel action whose result is known up front must pass `_call()` an `edit`, which does the same on the page: the websocket reply's `too_old` and the state's `read` tell when the box has caught up
+- changes built from what the box last reported and sent by the panel must run inside `FirewallaControlManager.in_order()`, since the page no longer waits between two clicks
 
 ## Runtime registry standards
 

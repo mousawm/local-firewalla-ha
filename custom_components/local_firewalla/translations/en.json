@@ -3006,7 +3006,7 @@
     },
     "set_vpn_client": {
       "name": "Connect VPN client",
-      "description": "Turn one of the box's VPN client profiles on or off, like its switch on the app's VPN Client page.",
+      "description": "Connect or disconnect one of the box's VPN client profiles, like its switch on the app's VPN Client page. Connecting waits until the tunnel is up, and fails if the box cannot connect within a minute.",
       "fields": {
         "vpn": {
           "name": "VPN client",
@@ -3024,7 +3024,7 @@
     },
     "set_target_vpn": {
       "name": "Use VPN client",
-      "description": "Send a device, group, user or network through a VPN client. Leave the VPN empty to stop.",
+      "description": "Send a device, group, user or network through a VPN client, connecting it first if it is off. Leave the VPN empty to stop; the VPN client itself stays connected.",
       "fields": {
         "target": {
           "name": "Target",
