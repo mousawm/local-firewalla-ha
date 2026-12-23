@@ -70,7 +70,12 @@ from .const import (
     TRANS_PLACEHOLDER_WAN_NAME,
 )
 from .controls.catalog import TargetKind
-from .controls.entities import build_control_sensors, target_device_info
+from .controls.entities import (
+    app_usage_for,
+    build_app_sensors,
+    build_control_sensors,
+    target_device_info,
+)
 from .coordinator import FirewallaConfigEntry
 from .entity import FirewallaEntity
 from .models import (
@@ -115,6 +120,13 @@ async def async_setup_entry(
             ],
             *build_control_sensors(entry),
         ]
+    )
+    entry.async_on_unload(
+        app_usage_for(entry).add_found_listener(
+            lambda target, app_ids: async_add_entities(
+                build_app_sensors(entry, target, app_ids)
+            )
+        )
     )
 
 

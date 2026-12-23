@@ -536,7 +536,9 @@ Home Assistant.
   *Device tracker for each picked device*); a picked user also gets its
   watched-user daily-usage sensor. They sit on the device's or the user's own
   Home Assistant device, beside its controls. A VPN peer can be picked too: it
-  gets the connectivity sensor only.
+  gets the connectivity sensor only. *Add apps automatically* also gives each
+  picked device and user the apps it uses; see
+  [Apps added automatically](#apps-added-automatically).
 - **Manage rule selection:** Choose which supported Firewalla rules should be
   exposed as Home Assistant switches.
 - **General options → System settings:**
@@ -594,6 +596,9 @@ its own entity would create unstable identities that churn the recorder and
 break automations. Attributes keep that detail available without polluting your
 entity registry. Use the report services when you need a full, queryable
 payload rather than a summary.
+
+Apps added automatically are the opt-in exception: an app that was found keeps
+its entities, so they do not come and go with the day's usage.
 
 ## Main Firewalla device
 
@@ -901,6 +906,32 @@ watched-user sensor, on the user's own Home Assistant device.
 - if a selected user disappears from the current Firewalla payload, the entity
   remains in Home Assistant and becomes unavailable instead of being silently
   removed
+
+## Apps added automatically
+
+*Add apps automatically* in **App controls** is off by default. When it is on,
+each picked device and user gets entities for the apps it uses itself:
+
+- a `Block (app)` switch, the same one *App blocks to create* makes, off until
+  you turn it on
+- an `(app) used today` sensor with today's minutes, back to 0 each day. A
+  user's minute on two devices at once counts once
+
+How apps are found:
+
+- an app is added once it was used for 5 minutes in one day, without a reload or
+  restart
+- only apps that Firewalla itself recognises can be found
+- a user's minutes come with every update of the box. A device has to be asked
+  separately, which happens about every 30 minutes, so a new app and new minutes
+  can take that long to show on a device
+- groups, networks and the box get no automatic apps
+
+An app that was found keeps its entities on days it is not used. To remove one,
+pick it under *Apps to never add automatically*. That applies to every device and
+user, and leaves a switch picked under *App blocks to create* in place. Turning
+the option off removes all automatic app entities; turning it on again brings
+back the apps found before.
 
 ## Host-tracker monitoring
 

@@ -8,6 +8,8 @@ Home Assistant device, and on it:
 - one switch per policy toggle (Ad Block, Safe Search, Emergency Access ...),
 - one select for the block timer ("Always", "30 minutes", "1 hour" ...), which
   decides how long the next block switched on from Home Assistant lasts,
+- with automatic apps on, per app a picked device or user uses: its block switch
+  and a sensor for the minutes used today,
 - per picked time limit (Internet or an app): a number for the daily limit in
   minutes (0 removes it), a sensor for the minutes used today, a switch that
   pauses or resumes the limit, and a button that gives 30 more minutes today.
@@ -25,6 +27,7 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.sensor import (
+    SensorDeviceClass,
     SensorEntity,
     SensorStateClass,
 )
@@ -43,6 +46,7 @@ from ..entity import (
     FirewallaEntity,
 )
 from ..helpers.device_registry import via_device_kwargs
+from .app_usage import FirewallaAppUsage
 from .catalog import (
     APP_ICONS,
     BLOCK_TILES,
@@ -80,6 +84,14 @@ def control_manager_for(entry: FirewallaConfigEntry) -> FirewallaControlManager:
     return manager
 
 
+def app_usage_for(entry: FirewallaConfigEntry) -> FirewallaAppUsage:
+    """Return the entry's app usage, which setup always creates."""
+    app_usage = entry.runtime_data.app_usage
+    if app_usage is None:
+        raise RuntimeError("Firewalla app usage is used before setup finished")
+    return app_usage
+
+
 def selected_targets(
     manager: FirewallaControlManager, options: ControlOptions
 ) -> list[ControlTarget]:
@@ -115,6 +127,9 @@ def build_control_switches(
                 entities.append(FirewallaBlockSwitch(entry, target, tile.key))
         for app_id in options.apps:
             entities.append(FirewallaBlockSwitch(entry, target, f"app:{app_id}"))
+        entities.extend(
+            build_app_switches(entry, target, app_usage_for(entry).apps(target))
+        )
         for toggle in POLICY_TOGGLES:
             if toggle.key in options.toggles and toggle.key in target.toggles:
                 entities.append(FirewallaToggleSwitch(entry, target, toggle.key))
@@ -128,6 +143,25 @@ def build_control_switches(
                 for client in manager.vpn_clients
             )
     return entities
+
+
+def build_app_switches(
+    entry: FirewallaConfigEntry, target: ControlTarget, app_ids: list[str]
+) -> list[SwitchEntity]:
+    """Return the block switches of apps found on a target."""
+    picked = get_control_options(entry.options).apps
+    return [
+        FirewallaBlockSwitch(entry, target, f"app:{app_id}")
+        for app_id in app_ids
+        if app_id not in picked
+    ]
+
+
+def build_app_sensors(
+    entry: FirewallaConfigEntry, target: ControlTarget, app_ids: list[str]
+) -> list[SensorEntity]:
+    """Return the used-today sensors of apps found on a target."""
+    return [FirewallaAppUsedSensor(entry, target, app_id) for app_id in app_ids]
 
 
 def _limit_keys(target: ControlTarget, options: ControlOptions) -> list[str]:
@@ -171,11 +205,16 @@ def _picked_box(entry: FirewallaConfigEntry) -> ControlTarget | None:
 
 
 def build_control_sensors(entry: FirewallaConfigEntry) -> list[SensorEntity]:
-    """Return time-used-today sensors, and the Scan results on the box."""
+    """Return time and app used-today sensors, and the Scan results on the box."""
     sensors: list[SensorEntity] = [
         FirewallaTimeUsedSensor(entry, target, key)
         for target, key in _limit_pairs(entry)
     ]
+    app_usage = app_usage_for(entry)
+    for target in selected_targets(
+        control_manager_for(entry), get_control_options(entry.options)
+    ):
+        sensors.extend(build_app_sensors(entry, target, app_usage.apps(target)))
     box = _picked_box(entry)
     if box is not None:
         sensors.extend(FirewallaScanSensor(entry, box, kind) for kind in _SCAN_SENSORS)
@@ -316,7 +355,8 @@ class FirewallaBlockSwitch(FirewallaControlEntity, FirewallaCommandSwitch):
         if target is None:
             return None
         if self._block_key.startswith("app:"):
-            return target.apps.get(self._block_key[4:])
+            # An app the box counts but no rule names is not blocked.
+            return target.apps.get(self._block_key[4:], BlockState())
         return target.tiles.get(self._block_key)
 
     @property
@@ -361,6 +401,41 @@ class FirewallaBlockSwitch(FirewallaControlEntity, FirewallaCommandSwitch):
                 self._target_key, self._block_key
             ),
         )
+
+
+class FirewallaAppUsedSensor(FirewallaControlEntity, SensorEntity):
+    """Minutes a device or user spent in one app today."""
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+
+    def __init__(
+        self, entry: FirewallaConfigEntry, target: ControlTarget, app_id: str
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(entry, target)
+        self._app_id = app_id
+        label = control_manager_for(entry).snapshot.apps.get(
+            app_id, app_id.replace("_", " ").title()
+        )
+        self._attr_name = f"{label} used today"
+        self._attr_icon = APP_ICONS.get(app_id, "mdi:application-outline")
+        self._attr_unique_id = f"{self._base_unique_id()}_app_{app_id}_used"
+
+    async def async_added_to_hass(self) -> None:
+        """Follow device minutes, which are read apart from the box's updates."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            app_usage_for(self._entry).add_usage_listener(self.async_write_ha_state)
+        )
+
+    @property
+    def native_value(self) -> int | None:
+        """Return today's minutes; unknown until the box was asked."""
+        target = self.control_target
+        minutes = app_usage_for(self._entry).minutes(target) if target else None
+        return None if minutes is None else minutes.get(self._app_id, 0)
 
 
 class FirewallaToggleSwitch(FirewallaControlEntity, FirewallaCommandSwitch):

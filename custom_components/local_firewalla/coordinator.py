@@ -44,6 +44,7 @@ _PENDING_PAIRING_INIT_PAYLOADS: str = "pending_pairing_init_payloads"
 
 if TYPE_CHECKING:
     from .controls import FirewallaControlManager
+    from .controls.app_usage import FirewallaAppUsage
     from .managers import (
         FirewallaAlarmManager,
         FirewallaFlowManager,
@@ -397,6 +398,8 @@ class FirewallaRuntimeData:
     flow_manager: FirewallaFlowManager
     # App-style controls (block tiles, app blocks, timers, toggles).
     control_manager: FirewallaControlManager | None = None
+    # Apps found on the picked devices and users.
+    app_usage: FirewallaAppUsage | None = None
 
 
 type FirewallaConfigEntry = ConfigEntry[FirewallaRuntimeData]

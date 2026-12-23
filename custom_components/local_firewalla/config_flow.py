@@ -78,6 +78,8 @@ from .const import (
 from .controls.catalog import (
     BLOCK_TILES,
     CONF_CONTROL_APPS,
+    CONF_CONTROL_AUTO_APPS,
+    CONF_CONTROL_AUTO_APPS_EXCLUDED,
     CONF_CONTROL_BOX,
     CONF_CONTROL_DEVICES,
     CONF_CONTROL_GROUPS,
@@ -916,6 +918,15 @@ class FirewallaOptionsFlow(OptionsFlow):
         network_choices = _choices(TargetKind.NETWORK)
         tile_choices = {tile.key: tile.label for tile in BLOCK_TILES}
         app_choices = dict(snapshot.apps)
+        app_usage = getattr(runtime_data, "app_usage", None)
+        found = app_usage.known_apps() if app_usage is not None else set()
+        excludable_choices = {
+            app_id: app_choices.get(app_id, app_id.replace("_", " ").title())
+            for app_id in (
+                *app_choices,
+                *sorted({*found, *current.auto_apps_excluded} - app_choices.keys()),
+            )
+        }
         toggle_choices = {toggle.key: toggle.label for toggle in POLICY_TOGGLES}
         time_limit_choices = {TIME_LIMIT_INTERNET: "Internet", **snapshot.apps}
 
@@ -947,6 +958,12 @@ class FirewallaOptionsFlow(OptionsFlow):
                     CONF_CONTROL_TRACK_DEVICES: track_devices,
                     CONF_CONTROL_TILES: _picked(CONF_CONTROL_TILES, tile_choices),
                     CONF_CONTROL_APPS: _picked(CONF_CONTROL_APPS, app_choices),
+                    CONF_CONTROL_AUTO_APPS: bool(
+                        user_input.get(CONF_CONTROL_AUTO_APPS, False)
+                    ),
+                    CONF_CONTROL_AUTO_APPS_EXCLUDED: _picked(
+                        CONF_CONTROL_AUTO_APPS_EXCLUDED, excludable_choices
+                    ),
                     CONF_CONTROL_TOGGLES: _picked(CONF_CONTROL_TOGGLES, toggle_choices),
                     CONF_CONTROL_TIME_LIMITS: _picked(
                         CONF_CONTROL_TIME_LIMITS, time_limit_choices
@@ -1003,6 +1020,13 @@ class FirewallaOptionsFlow(OptionsFlow):
                         CONF_CONTROL_APPS,
                         default=_keep(current.apps, app_choices),
                     ): cv.multi_select(app_choices),
+                    vol.Optional(
+                        CONF_CONTROL_AUTO_APPS, default=current.auto_apps
+                    ): bool,
+                    vol.Optional(
+                        CONF_CONTROL_AUTO_APPS_EXCLUDED,
+                        default=_keep(current.auto_apps_excluded, excludable_choices),
+                    ): cv.multi_select(excludable_choices),
                     vol.Optional(
                         CONF_CONTROL_TOGGLES,
                         default=_keep(current.toggles, toggle_choices),

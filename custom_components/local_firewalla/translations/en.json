@@ -104,6 +104,8 @@
           "control_networks": "Networks",
           "control_tiles": "Block tiles to create",
           "control_apps": "App blocks to create",
+          "control_auto_apps": "Add apps automatically",
+          "control_auto_apps_excluded": "Apps to never add automatically",
           "control_toggles": "Toggles to create",
           "control_time_limits": "Time limits to create",
           "return_to_main_menu": "Back to main menu without saving"
@@ -111,6 +113,8 @@
         "data_description": {
           "control_tiles": "Internet, Gaming, Social, Video, Porn, Gambling, Violence, Drug & Alcohol, P2P, Shopping, VPN sites.",
           "control_apps": "Each picked app becomes a 'Block (app name)' switch on every picked target.",
+          "control_auto_apps": "An app that a picked device or user uses for 5 minutes in a day gets a 'Block (app name)' switch and a minutes-used-today sensor on that device or user only, and keeps them. Only apps Firewalla recognises are found. A new app can take up to 30 minutes to appear on a device.",
+          "control_auto_apps_excluded": "These apps get no automatic entities. Picking one here also removes the ones it already has, except switches picked under App blocks to create.",
           "control_toggles": "Emergency Access and Rules Active follow the target's Block timer: they switch back by themselves when it runs out.",
           "control_time_limits": "Daily time limits for Internet or an app, like the app's Time Limit. Each picked device, group, user or network gets a daily-limit number (0 = no limit), a time-used-today sensor, an on/off switch and +15 minutes, +30 minutes and +1 hour buttons.",
           "control_watch_devices": "A connectivity sensor that is on while the device was seen within the watched-device online window (General options).",

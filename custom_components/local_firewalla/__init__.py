@@ -24,6 +24,7 @@ from .const import (
 )
 from .controls import FirewallaControlManager
 from .controls.api import async_setup_controls_api
+from .controls.app_usage import FirewallaAppUsage, found_apps_store
 from .controls.options import merge_watched_into_controls
 from .controls.setup import async_reconcile_control_entities
 from .coordinator import (
@@ -194,6 +195,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: FirewallaConfigEntry) ->
             ],
         ),
     )
+    app_usage = FirewallaAppUsage(hass, entry)
+    await app_usage.async_load()
+    entry.runtime_data.app_usage = app_usage
     await async_reconcile_control_entities(hass, entry)
     entry.async_on_unload(
         entry.add_update_listener(coordinator.async_handle_entry_reload_requested)
@@ -203,8 +207,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: FirewallaConfigEntry) ->
 
     if PLATFORMS:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # The platforms listen for new apps by now.
+    app_usage.async_start()
 
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: FirewallaConfigEntry) -> None:
+    """Forget the apps found for a removed entry."""
+    await found_apps_store(hass, entry.entry_id).async_remove()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FirewallaConfigEntry) -> bool:
