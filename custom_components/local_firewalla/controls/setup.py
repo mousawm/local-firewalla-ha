@@ -7,7 +7,13 @@ from homeassistant.helpers import entity_registry as er
 
 from ..const import DOMAIN
 from ..coordinator import FirewallaConfigEntry
-from .entities import build_control_selects, build_control_switches
+from .entities import (
+    build_control_buttons,
+    build_control_numbers,
+    build_control_selects,
+    build_control_sensors,
+    build_control_switches,
+)
 
 _CONTROL_MARKER = "_control_"
 
@@ -18,7 +24,13 @@ async def async_reconcile_control_entities(
     """Remove control entities whose target or control was deselected."""
     expected = {
         entity.unique_id
-        for entity in (*build_control_switches(entry), *build_control_selects(entry))
+        for entity in (
+            *build_control_switches(entry),
+            *build_control_selects(entry),
+            *build_control_numbers(entry),
+            *build_control_sensors(entry),
+            *build_control_buttons(entry),
+        )
         if entity.unique_id
     }
     registry = er.async_get(hass)

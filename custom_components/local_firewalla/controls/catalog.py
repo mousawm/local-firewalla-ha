@@ -441,6 +441,10 @@ TIME_LIMIT_KINDS: Final = frozenset(
     {TargetKind.DEVICE, TargetKind.GROUP, TargetKind.USER, TargetKind.NETWORK}
 )
 
+# An app gets entities on a device or user that used it this long in one day.
+AUTO_APP_KINDS: Final = frozenset({TargetKind.DEVICE, TargetKind.USER})
+AUTO_APP_MINUTES: Final = 5
+
 # Options keys for which targets get entities.
 CONF_CONTROL_DEVICES: Final = "control_devices"
 CONF_CONTROL_GROUPS: Final = "control_groups"
@@ -449,6 +453,9 @@ CONF_CONTROL_NETWORKS: Final = "control_networks"
 CONF_CONTROL_BOX: Final = "control_box"
 CONF_CONTROL_TILES: Final = "control_tiles"
 CONF_CONTROL_APPS: Final = "control_apps"
+# Apps found on the picked devices and users get entities by themselves.
+CONF_CONTROL_AUTO_APPS: Final = "control_auto_apps"
+CONF_CONTROL_AUTO_APPS_EXCLUDED: Final = "control_auto_apps_excluded"
 CONF_CONTROL_TOGGLES: Final = "control_toggles"
 CONF_CONTROL_TIME_LIMITS: Final = "control_time_limits"
 # Picked devices also get a watched connectivity sensor / a device tracker.

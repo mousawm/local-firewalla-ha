@@ -9,6 +9,8 @@ from typing import Any
 from ..const import CONF_DEVICE_TRACKERS, CONF_WATCHED_DEVICES, CONF_WATCHED_USERS
 from .catalog import (
     CONF_CONTROL_APPS,
+    CONF_CONTROL_AUTO_APPS,
+    CONF_CONTROL_AUTO_APPS_EXCLUDED,
     CONF_CONTROL_BOX,
     CONF_CONTROL_DEVICES,
     CONF_CONTROL_GROUPS,
@@ -43,6 +45,9 @@ class ControlOptions:
     # Picked devices also get a connectivity sensor / a device tracker.
     watch_devices: bool = True
     track_devices: bool = True
+    # Apps a picked device or user uses get entities there, except these.
+    auto_apps: bool = False
+    auto_apps_excluded: tuple[str, ...] = ()
 
 
 def _strings(
@@ -72,6 +77,8 @@ def get_control_options(options: Mapping[str, Any]) -> ControlOptions:
         ),
         watch_devices=bool(options.get(CONF_CONTROL_WATCH_DEVICES, True)),
         track_devices=bool(options.get(CONF_CONTROL_TRACK_DEVICES, True)),
+        auto_apps=bool(options.get(CONF_CONTROL_AUTO_APPS, False)),
+        auto_apps_excluded=_strings(options, CONF_CONTROL_AUTO_APPS_EXCLUDED),
     )
 
 

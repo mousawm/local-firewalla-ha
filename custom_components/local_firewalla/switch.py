@@ -49,7 +49,11 @@ from .const import (
     TRANS_PLACEHOLDER_SSID_KIND,
     TRANS_PLACEHOLDER_SSID_NAME,
 )
-from .controls.entities import build_control_switches
+from .controls.entities import (
+    app_usage_for,
+    build_app_switches,
+    build_control_switches,
+)
 from .coordinator import FirewallaConfigEntry, get_enabled_ssid_entities
 from .entity import FirewallaCommandSwitch
 from .managers.wireless_manager import FirewallaSsidProfile
@@ -86,6 +90,13 @@ async def async_setup_entry(
             *ssid_switches,
             *build_control_switches(entry),
         ]
+    )
+    entry.async_on_unload(
+        app_usage_for(entry).add_found_listener(
+            lambda target, app_ids: async_add_entities(
+                build_app_switches(entry, target, app_ids)
+            )
+        )
     )
 
 

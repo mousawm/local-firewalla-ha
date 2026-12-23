@@ -1570,6 +1570,35 @@ async def test_app_controls_switches_turn_watched_sensors_and_trackers_off(
     assert entry.options["control_track_devices"] is False
 
 
+async def test_app_controls_automatic_apps_and_never_add_list(hass) -> None:
+    """Test automatic apps are off by default, and a found app can be excluded."""
+    entry = _controls_entry({"control_auto_apps_excluded": ["gone_app"]})
+    entry.runtime_data.app_usage = SimpleNamespace(known_apps=lambda: {"new_app"})
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input={"next_step_id": "edit_controls"}
+    )
+    schema = result["data_schema"].schema
+    defaults = {str(key): key.default() for key in schema if key.default}
+    assert defaults["control_auto_apps"] is False
+    assert defaults["control_auto_apps_excluded"] == ["gone_app"]
+    choices = schema["control_auto_apps_excluded"].options
+    assert choices["youtube"] == "YouTube"
+    assert choices["new_app"] == "New App"
+
+    await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        user_input={
+            "control_auto_apps": True,
+            "control_auto_apps_excluded": ["new_app", "youtube"],
+        },
+    )
+    assert entry.options["control_auto_apps"] is True
+    assert set(entry.options["control_auto_apps_excluded"]) == {"new_app", "youtube"}
+
+
 async def test_options_flow_system_settings_enforces_update_interval_bounds(
     hass,
 ) -> None:

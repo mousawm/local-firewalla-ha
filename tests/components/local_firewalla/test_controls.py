@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -10,8 +13,14 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.local_firewalla.api.exceptions import (
+    FirewallaApiError,
+    FirewallaConnectionError,
+    FirewallaProtocolError,
+)
 from custom_components.local_firewalla.const import (
     CONF_AID,
     CONF_EID,
@@ -2648,3 +2657,251 @@ async def test_a_user_without_a_device_group_is_set_on_the_device() -> None:
     phone = _key(manager, TargetKind.DEVICE, PHONE)
     await manager.async_set_user_devices(areen, [tv, phone])
     assert client.policies == [(TV, {"userTags": ["7"]})]
+
+
+# --- Apps added automatically ------------------------------------------------------
+
+
+_TV_KEY = "license-123_control_device_aabbcc000001"
+_PHONE_KEY = "license-123_control_device_aabbcc000002"
+_USER_KEY = "license-123_control_user_7"
+
+
+def _usage(**minutes: int) -> dict[str, Any]:
+    """Return app usage as the box sends it, with its totals over all apps."""
+    apps: dict[str, Any] = {
+        app_id: {"category": "none", "totalMins": value + 3, "uniqueMins": value}
+        for app_id, value in minutes.items()
+    }
+    return {**apps, "totalMins": 99, "uniqueMins": 99}
+
+
+def _user_payload(**minutes: int) -> dict[str, Any]:
+    payload = _payload()
+    payload["userTags"]["7"]["appTimeUsageToday"] = _usage(**minutes)
+    return payload
+
+
+@asynccontextmanager
+async def _auto_apps_entry(
+    hass: HomeAssistant, **options: Any
+) -> AsyncIterator[tuple[MockConfigEntry, AsyncMock, AsyncMock, AsyncMock]]:
+    """Set up an entry; yields it with its init, usage and create-rule mocks."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="license-123",
+        title="Firewalla (192.168.200.1)",
+        data={
+            CONF_LICENSE: "license-123",
+            CONF_HOST: "192.168.200.1",
+            CONF_GID: "gid-123",
+            CONF_EID: "eid-123",
+            CONF_AID: "aid-123",
+            CONF_SYMMETRIC_KEY: "symmetric-key",
+        },
+        options={
+            "control_devices": [TV],
+            "control_tiles": [],
+            "control_toggles": [],
+            "control_auto_apps": True,
+            **options,
+        },
+    )
+    entry.add_to_hass(hass)
+    client = "custom_components.local_firewalla.api.client.FirewallaApiClient"
+    with (
+        patch(
+            f"{client}.async_get_runtime_init_payload",
+            new=AsyncMock(return_value=_payload()),
+        ) as init,
+        patch(f"{client}.build_runtime_snapshot", return_value=_snapshot()),
+        patch(
+            f"{client}.async_get_usage_history_payload",
+            new=AsyncMock(return_value={"appTimeUsage": _usage(roblox=20)}),
+        ) as history,
+        patch(
+            f"{client}.async_create_rule_raw", new=AsyncMock(return_value="99")
+        ) as create,
+    ):
+        yield entry, init, history, create
+        if hass.config_entries.async_get_entry(entry.entry_id):
+            await hass.config_entries.async_unload(entry.entry_id)
+            await hass.async_block_till_done()
+
+
+async def _set_up(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def _refresh(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+def _app_ids(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, str]:
+    return {
+        e.unique_id: e.entity_id
+        for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        if "_app_" in e.unique_id
+    }
+
+
+async def test_apps_are_not_looked_for_unless_turned_on(hass: HomeAssistant) -> None:
+    async with _auto_apps_entry(hass, control_auto_apps=False, control_users=["7"]) as (
+        entry,
+        init,
+        history,
+        _create,
+    ):
+        init.return_value = _user_payload(roblox=30)
+        await _set_up(hass, entry)
+        assert _app_ids(hass, entry) == {}
+        history.assert_not_awaited()
+
+
+async def test_a_used_app_gets_its_entities_on_that_target_only(
+    hass: HomeAssistant,
+) -> None:
+    async with _auto_apps_entry(
+        hass,
+        control_users=["7"],
+        control_apps=["youtube"],
+        control_auto_apps_excluded=["netflix"],
+    ) as (entry, init, history, create):
+        # Four minutes of TikTok is too little; Netflix is on the never-add list.
+        history.return_value = {
+            "appTimeUsage": _usage(roblox=20, tiktok=4, netflix=50, new_app=5)
+        }
+        await _set_up(hass, entry)
+        # The app picked by hand is on both targets, without a usage sensor.
+        picked = {f"{_TV_KEY}_app_youtube", f"{_USER_KEY}_app_youtube"}
+        found = {
+            f"{_TV_KEY}_app_{app}{suffix}"
+            for app in ("roblox", "new_app")
+            for suffix in ("", "_used")
+        }
+        ids = _app_ids(hass, entry)
+        assert set(ids) == picked | found
+        used = hass.states.get(ids[f"{_TV_KEY}_app_roblox_used"])
+        assert used.state == "20"
+        assert used.attributes["unit_of_measurement"] == "min"
+        assert used.attributes["friendly_name"].endswith("Roblox used today")
+        assert hass.states.get(ids[f"{_TV_KEY}_app_new_app"]).state == "off"
+
+        # Asked for the TV itself, from the start of the day until now.
+        query = history.await_args.kwargs
+        assert (query["scope_type"], query["target"]) == ("host", TV)
+        begin = dt_util.as_local(dt_util.utc_from_timestamp(query["begin_timestamp"]))
+        assert (begin.hour, begin.minute) == (0, 0)
+
+        # The user opens two apps: entities appear without a reload, and the
+        # YouTube switch that was picked by hand is not made twice.
+        init.return_value = _user_payload(youtube=9, roblox=6)
+        await _refresh(hass, entry)
+        ids = _app_ids(hass, entry)
+        assert set(ids) == picked | found | {
+            f"{_USER_KEY}_app_youtube_used",
+            f"{_USER_KEY}_app_roblox",
+            f"{_USER_KEY}_app_roblox_used",
+        }
+        assert hass.states.get(ids[f"{_USER_KEY}_app_youtube_used"]).state == "9"
+        # The devices are not asked again with every update.
+        assert history.await_count == 1
+
+        await hass.services.async_call(
+            "switch",
+            "turn_on",
+            {"entity_id": ids[f"{_TV_KEY}_app_new_app"]},
+            blocking=True,
+        )
+        assert create.await_args.args[0]["target"] == "TLX-fw-new_app"
+        assert create.await_args.args[0]["scope"] == [TV]
+
+
+async def test_found_apps_stay_until_they_are_excluded(hass: HomeAssistant) -> None:
+    async with _auto_apps_entry(hass, control_time_limits=["internet"]) as (
+        entry,
+        _init,
+        history,
+        _create,
+    ):
+        await _set_up(hass, entry)
+        ids = _app_ids(hass, entry)
+        roblox = {f"{_TV_KEY}_app_roblox", f"{_TV_KEY}_app_roblox_used"}
+        assert set(ids) == roblox
+
+        # Renamed by hand, then not used again: same entities after a reload.
+        er.async_get(hass).async_update_entity(
+            ids[f"{_TV_KEY}_app_roblox_used"], new_entity_id="sensor.my_roblox"
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+        history.return_value = {"appTimeUsage": {}}
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert set(_app_ids(hass, entry)) == roblox
+        assert hass.states.get("sensor.my_roblox").state == "0"
+
+        hass.config_entries.async_update_entry(
+            entry,
+            options={**entry.options, "control_auto_apps_excluded": ["roblox"]},
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert _app_ids(hass, entry) == {}
+
+
+async def test_app_minutes_start_over_at_midnight(hass: HomeAssistant) -> None:
+    async with _auto_apps_entry(hass) as (entry, _init, _history, _create):
+        await _set_up(hass, entry)
+        usage = entry.runtime_data.app_usage
+        tv = entry.runtime_data.control_manager.snapshot.find(TargetKind.DEVICE, TV)
+        assert usage.minutes(tv) == {"roblox": 20}
+        tomorrow = dt_util.now() + timedelta(days=1)
+        with patch(
+            "custom_components.local_firewalla.controls.app_usage.dt_util.now",
+            return_value=tomorrow,
+        ):
+            assert usage.minutes(tv) == {}
+
+
+@pytest.mark.parametrize(
+    ("error", "calls", "calls_after_refresh"),
+    [
+        # The box answered that it cannot: the other device is still read.
+        (FirewallaProtocolError("no"), 2, 2),
+        # The box is unreachable: stop, and try again with the next update.
+        (FirewallaConnectionError("gone"), 1, 3),
+    ],
+)
+async def test_a_failed_usage_read_does_not_break_the_entry(
+    hass: HomeAssistant,
+    error: FirewallaApiError,
+    calls: int,
+    calls_after_refresh: int,
+) -> None:
+    async with _auto_apps_entry(hass, control_devices=[TV, PHONE]) as (
+        entry,
+        _init,
+        history,
+        _create,
+    ):
+        good = {"appTimeUsage": _usage(roblox=20)}
+        history.side_effect = [error, good, good, good]
+        await _set_up(hass, entry)
+        assert history.await_count == calls
+        await _refresh(hass, entry)
+        assert history.await_count == calls_after_refresh
+        assert entry.runtime_data.coordinator.last_update_success
+        assert f"{_PHONE_KEY}_app_roblox" in _app_ids(hass, entry)
+
+
+async def test_removing_the_entry_forgets_its_apps(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    async with _auto_apps_entry(hass) as (entry, _init, _history, _create):
+        await _set_up(hass, entry)
+        key = f"{DOMAIN}.{entry.entry_id}.found_apps"
+        assert hass_storage[key]["data"] == {"device_aabbcc000001": ["roblox"]}
+        await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+        assert key not in hass_storage
