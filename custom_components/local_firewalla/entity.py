@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
+
+from homeassistant.components.switch import SwitchEntity
+from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -135,3 +141,81 @@ class FirewallaEntity(CoordinatorEntity[FirewallaDataUpdateCoordinator]):
             ATTR_ACTIVITY_REFERENCE_AT_TIMESTAMP: basis.reference_at,
             ATTR_ONLINE_WINDOW_SECONDS: basis.window_seconds,
         }
+
+
+class FirewallaCommandSwitch(FirewallaEntity, SwitchEntity):
+    """A switch that shows what was asked for while the box catches up.
+
+    A write is followed by a full read of the box, which takes seconds and is
+    held back by the refresh cooldown when another one just ran. Until a read
+    that started after the write comes in, the switch shows the commanded state;
+    from then on the box's own state wins. A failed command drops it at once.
+    """
+
+    def __init__(
+        self,
+        entry: FirewallaConfigEntry,
+        coordinator: FirewallaDataUpdateCoordinator,
+    ) -> None:
+        """Initialize the command state."""
+        super().__init__(entry, coordinator)
+        self._commanded: bool | None = None
+        self._commands_running = 0
+        self._command_lock = asyncio.Lock()
+        # The last read that is too old to confirm the finished command.
+        self._unconfirmed_since: int | None = None
+
+    @property
+    def live_is_on(self) -> bool | None:
+        """Return the state the box last reported."""
+        raise NotImplementedError
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the commanded state until the box confirms or refutes it."""
+        return self.live_is_on if self._commanded is None else self._commanded
+
+    async def _async_command(
+        self, is_on: bool, command: Callable[[], Awaitable[None]]
+    ) -> None:
+        """Show `is_on` right away, then run the command that makes it so."""
+        self._commanded = is_on
+        self._commands_running += 1
+        self.async_write_ha_state()
+        succeeded = False
+        try:
+            async with self._command_lock:
+                if self._unconfirmed_since is not None:
+                    # Commands act on what the box reported, such as the rules
+                    # an unblock deletes, so read what the last one changed.
+                    await self.coordinator.async_refresh()
+                    if not self.coordinator.last_update_success:
+                        raise HomeAssistantError(str(self.coordinator.last_exception))
+                await command()
+                self._unconfirmed_since = self.coordinator.last_refresh_request
+                succeeded = True
+        finally:
+            self._commands_running -= 1
+            if not succeeded and not self._commands_running:
+                self._commanded = None
+            self._settle_command()
+            # The entry can be reloaded while a command waits for the box.
+            if self.hass is not None:
+                self.async_write_ha_state()
+
+    @callback
+    def _settle_command(self) -> None:
+        """Hand the state back to the box once it was read after the write."""
+        if (
+            self._unconfirmed_since is not None
+            and self.coordinator.last_completed_read > self._unconfirmed_since
+        ):
+            self._unconfirmed_since = None
+        if self._unconfirmed_since is None and not self._commands_running:
+            self._commanded = None
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Settle the last command before writing the refreshed state."""
+        self._settle_command()
+        super()._handle_coordinator_update()

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -52,7 +51,7 @@ from .const import (
 )
 from .controls.entities import build_control_switches
 from .coordinator import FirewallaConfigEntry, get_enabled_ssid_entities
-from .entity import FirewallaEntity
+from .entity import FirewallaCommandSwitch
 from .managers.wireless_manager import FirewallaSsidProfile
 from .models import (
     FirewallaPolicyRule,
@@ -90,7 +89,7 @@ async def async_setup_entry(
     )
 
 
-class FirewallaRuleSwitch(FirewallaEntity, SwitchEntity):
+class FirewallaRuleSwitch(FirewallaCommandSwitch):
     """Expose one persisted Firewalla rule template as a switch."""
 
     def __init__(
@@ -264,7 +263,7 @@ class FirewallaRuleSwitch(FirewallaEntity, SwitchEntity):
         return super().available and bool(self._matching_rules)
 
     @property
-    def is_on(self) -> bool:
+    def live_is_on(self) -> bool:
         """Return whether a matching enabled rule currently exists."""
         return bool(self.rule_manager.get_enabled_matching_rules(self._template))
 
@@ -279,19 +278,25 @@ class FirewallaRuleSwitch(FirewallaEntity, SwitchEntity):
     async def async_turn_on(self, **kwargs: object) -> None:
         """Enable matching disabled rules without recreating them."""
         del kwargs
-        if self.is_on:
+        await self._async_command(True, self._async_enable)
+
+    async def _async_enable(self) -> None:
+        if self.live_is_on:
             return
         await self.rule_manager.async_set_template_enabled(self._template, enabled=True)
 
     async def async_turn_off(self, **kwargs: object) -> None:
         """Disable matching enabled rules without deleting them."""
         del kwargs
-        await self.rule_manager.async_set_template_enabled(
-            self._template, enabled=False
+        await self._async_command(
+            False,
+            lambda: self.rule_manager.async_set_template_enabled(
+                self._template, enabled=False
+            ),
         )
 
 
-class FirewallaSsidSwitch(FirewallaEntity, SwitchEntity):
+class FirewallaSsidSwitch(FirewallaCommandSwitch):
     """Expose one Firewalla AP7 SSID (wireless network) toggle."""
 
     _attr_translation_key = TRANS_KEY_ENTITY_SWITCH_SSID
@@ -333,7 +338,7 @@ class FirewallaSsidSwitch(FirewallaEntity, SwitchEntity):
         return super().available and self._profile is not None
 
     @property
-    def is_on(self) -> bool:
+    def live_is_on(self) -> bool:
         """Return whether the SSID is enabled (not paused)."""
         profile = self._profile
         return profile is not None and not profile.paused
@@ -364,7 +369,10 @@ class FirewallaSsidSwitch(FirewallaEntity, SwitchEntity):
     async def async_turn_on(self, **kwargs: object) -> None:
         """Enable (unpause) the SSID."""
         del kwargs
-        if self.is_on:
+        await self._async_command(True, self._async_unpause)
+
+    async def _async_unpause(self) -> None:
+        if self.live_is_on:
             return
         await self.wireless_manager.async_set_ssid_paused(
             self._profile_uuid, paused=False
@@ -373,6 +381,9 @@ class FirewallaSsidSwitch(FirewallaEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: object) -> None:
         """Pause the SSID."""
         del kwargs
+        await self._async_command(False, self._async_pause)
+
+    async def _async_pause(self) -> None:
         await self.wireless_manager.async_set_ssid_paused(
             self._profile_uuid, paused=True
         )
