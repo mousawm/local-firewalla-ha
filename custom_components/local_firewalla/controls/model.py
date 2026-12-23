@@ -126,8 +126,11 @@ class ControlTarget:
     target_id: str
     name: str
     # Where `set policy` writes: a MAC, `tag:<uid>`, `network:<uuid>` or 0.0.0.0.
+    # For a user the uid is its affiliated group's.
     policy_target: str
     policy: dict[str, Any] = field(default_factory=dict)
+    # A user's settings on its own id, where earlier versions wrote them.
+    misplaced_policy: dict[str, Any] = field(default_factory=dict)
     # How rules name this target: scope MACs or tag refs.
     rule_scope: list[str] = field(default_factory=list)
     rule_tags: list[str] = field(default_factory=list)
@@ -736,6 +739,13 @@ def build_control_snapshot(
             tag_policies[f"{prefix}{uid}"] = (
                 policy if isinstance(policy, Mapping) else {}
             )
+    # The app keeps a user's settings on the affiliated group, which is what the
+    # user's devices are in, not on the user's own id.
+    own_policies: dict[str, Mapping[str, Any]] = {}
+    for uid, group in user_backing.items():
+        if f"tag:{group}" in tag_policies:
+            own_policies[uid] = tag_policies[f"userTag:{uid}"]
+            tag_policies[f"userTag:{uid}"] = tag_policies[f"tag:{group}"]
 
     group_names: dict[str, str] = {}
     for uid, tag in groups.items():
@@ -758,15 +768,15 @@ def build_control_snapshot(
     for uid, tag in users.items():
         name = str(tag.get("name") or f"User {uid}")
         group_names[f"userTag:{uid}"] = name
-        policy = tag.get("policy")
         backing = user_backing.get(uid)
         targets.append(
             ControlTarget(
                 kind=TargetKind.USER,
                 target_id=uid,
                 name=name,
-                policy_target=f"tag:{uid}",
-                policy=dict(policy) if isinstance(policy, Mapping) else {},
+                policy_target=f"tag:{backing or uid}",
+                policy=dict(tag_policies[f"userTag:{uid}"]),
+                misplaced_policy=dict(own_policies.get(uid, {})),
                 # New rules use the box's own form, listed first.
                 rule_tags=[f"userTag:{uid}"] + ([f"tag:{backing}"] if backing else []),
             )
