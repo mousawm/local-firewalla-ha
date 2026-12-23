@@ -1853,7 +1853,8 @@ async def test_vpn_and_route_actions() -> None:
         "stopVpnClient",
         {"type": "wireguard", "profileId": "wg1"},
     )
-    assert client.policies[-1][1]["vpnClient"]["multiClients"][0]["state"] is False
+    # Like the app: a client that was stopped is taken off the list.
+    assert client.policies[-1] == ("0.0.0.0", {"vpnClient": {"multiClients": []}})
     with pytest.raises(FirewallaControlError):
         await manager.async_set_vpn_client("nope", True)
 
@@ -2110,7 +2111,7 @@ async def test_network_services_and_entities(hass: HomeAssistant) -> None:
         )
         sent = set_policy.await_args.args
         assert sent[0] == "0.0.0.0"
-        assert sent[1]["vpnClient"]["multiClients"][0]["state"] is False
+        assert sent[1] == {"vpnClient": {"multiClients": []}}
         assert run_command.await_args.args == (
             "stopVpnClient",
             {"type": "wireguard", "profileId": "wg1"},

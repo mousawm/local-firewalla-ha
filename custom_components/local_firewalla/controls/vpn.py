@@ -9,7 +9,8 @@ The commands `startVpnClient` and `stopVpnClient` (`{"type": ..., "profileId":
 keeps up is its policy `vpnClient`:
 `{"multiClients": [{"type": "wireguard", "state": true,
 "wireguard": {"profileId": "..."}}, ...]}`. Older boxes store a single
-client the same way without the list.
+client the same way without the list. The app lists only clients that are on:
+it adds one once `startVpnClient` worked and removes it once `stopVpnClient` did.
 
 A device, group, user or network is sent through a client with its own
 `vpnClient: {"state": true, "profileId": "..."}`.
@@ -130,10 +131,25 @@ def _type_from_key(key: str) -> str:
 
 
 def build_box_vpn_policy(
-    box_policy: Mapping[str, Any], client: VpnClient, enabled: bool
+    box_policy: Mapping[str, Any],
+    client: VpnClient,
+    enabled: bool,
+    *,
+    stopped: bool = False,
 ) -> dict[str, Any]:
-    """Return the box's vpnClient policy with one client turned on or off."""
+    """Return the box's vpnClient policy with one client turned on or off.
+
+    A client that has `stopped` is taken off the list, like the app does. One
+    that has not is listed as off, which tells the box to stop it.
+    """
     entries = _box_clients(box_policy)
+    raw = box_policy.get("vpnClient")
+    if stopped and isinstance(raw, Mapping) and "multiClients" in raw:
+        return {
+            "multiClients": [
+                e for e in entries if _entry_profile(e) != client.profile_id
+            ]
+        }
     for entry in entries:
         if _entry_profile(entry) == client.profile_id:
             entry["state"] = enabled

@@ -257,6 +257,7 @@ class FirewallaControlManager:
             await self._async_switch_vpn_client(client, enabled)
 
     async def _async_switch_vpn_client(self, client: VpnClient, enabled: bool) -> None:
+        stopped = not enabled
         try:
             await self._client.async_run_command(
                 "startVpnClient" if enabled else "stopVpnClient",
@@ -268,10 +269,13 @@ class FirewallaControlManager:
                     f"The box could not connect {client.name}: {err}"
                 ) from err
             # The box also stops a client once its policy says off.
+            stopped = False
             LOGGER.warning("Stopping VPN client %s failed: %s", client.name, err)
         # Every client is in one policy value, so never build it on old data.
         async with self.in_order("box/vpnClient"):
-            value = build_box_vpn_policy(self._box_policy(), client, enabled)
+            value = build_box_vpn_policy(
+                self._box_policy(), client, enabled, stopped=stopped
+            )
             await self._client.async_set_target_policy("0.0.0.0", {"vpnClient": value})
             await self._coordinator.async_request_refresh()
 

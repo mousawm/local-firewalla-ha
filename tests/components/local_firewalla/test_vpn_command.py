@@ -201,7 +201,7 @@ async def test_two_clients_switched_together_both_stick(
     await _switch(hass, "turn_on", "ov2", wait=False)
     await _switch(hass, "turn_off", "wg1", wait=False)
     await hass.async_block_till_done()
-    assert box.turned_on() == {"wg1": False, "ov2": True}
+    assert box.turned_on() == {"ov2": True}
 
 
 async def test_a_targets_vpn_choice_shows_at_once(
@@ -311,7 +311,7 @@ async def test_turning_a_vpn_off_while_it_connects_wins(
     box.gate.set()
     await asyncio.gather(on, use, off, none)
     assert box.commands[-1][0] == "stopVpnClient"
-    assert box.turned_on()["ov2"] is False
+    assert "ov2" not in box.turned_on()
     assert box.payload["hosts"][0]["policy"]["vpnClient"]["state"] is False
 
 
@@ -398,3 +398,15 @@ async def test_an_assigned_vpn_that_is_off_shows_off_and_can_be_picked(
     )
     assert box.turned_on() == {"wg1": True}
     assert hass.states.get(select).state == "Office"
+
+
+async def test_turning_off_an_only_client_stored_without_a_list(
+    hass: HomeAssistant, box: _Box
+) -> None:
+    # An older box has no list to be taken off, so it is told the client is off.
+    single = {"type": "wireguard", "state": True, "wireguard": {"profileId": "wg1"}}
+    box.payload["policy"]["vpnClient"] = single
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    await entry.runtime_data.coordinator.async_refresh()
+    await _switch(hass, "turn_off", "wg1")
+    assert box.turned_on() == {"wg1": False}
