@@ -22,6 +22,10 @@ dev = [
     # constrains in `package_constraints.txt`.
     "gazetteer-matcher==1.1.0",
     "hassil==3.12.1",
+    # The test harness patches `habluetooth.util.recover_adapter` before every
+    # test but leaves the package unpinned, and newer releases removed that name.
+    # Pinned to Home Assistant's own constraint, like the two above.
+    "habluetooth==7.1.2",
     "mypy>=1.15.0",
     "pytest>=8.3.5",
     "pytest-asyncio>=0.26.0",
