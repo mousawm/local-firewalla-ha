@@ -25,7 +25,7 @@ import time
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
@@ -36,6 +36,7 @@ from .catalog import (
     APP_RULE_TARGET_PREFIX,
     BLOCK_TILES_BY_KEY,
     DEFAULT_TIMER_PRESET,
+    POLICY_TOGGLES,
     POLICY_TOGGLES_BY_KEY,
     TIME_LIMIT_ACTION,
     TIME_LIMIT_INTERNET,
@@ -115,6 +116,17 @@ def _plan_value(plan: Mapping[str, Any], key: str) -> float | None:
     if len(values) == 1:
         return values.pop()
     return _as_float(plan.get(key))
+
+
+# The settings a user can have; false or `state: false` is "no setting".
+_USER_POLICY_KEYS: Final = frozenset(
+    {"vpnClient"}
+    | {
+        toggle.policy_key
+        for toggle in POLICY_TOGGLES
+        if TargetKind.USER in toggle.kinds
+    }
+)
 
 
 class FirewallaControlManager:
@@ -302,10 +314,31 @@ class FirewallaControlManager:
                 current = self.require_target(unique_key).policy.get("vpnClient")
                 value = dict(current) if isinstance(current, dict) else {}
                 value["state"] = False
-            await self._client.async_set_target_policy(
-                target.policy_target, {"vpnClient": value}
-            )
+            await self._async_write_policy(target, {"vpnClient": value})
             await self._coordinator.async_request_refresh()
+
+    async def _async_write_policy(
+        self, target: ControlTarget, value: dict[str, Any]
+    ) -> None:
+        """Write a target's settings.
+
+        Earlier versions wrote a user's settings to the user's own id. The box
+        still applies those to the user's devices, but the app does not show
+        them, so clear the ones being written now.
+        """
+        await self._client.async_set_target_policy(target.policy_target, value)
+        cleared: dict[str, Any] = {}
+        for key in value.keys() & _USER_POLICY_KEYS:
+            old = target.misplaced_policy.get(key, False)
+            if isinstance(old, Mapping):
+                if old.get("state", False) is not False:
+                    cleared[key] = {**old, "state": False}
+            elif old is not False:
+                cleared[key] = False
+        if cleared:
+            await self._client.async_set_target_policy(
+                f"tag:{target.target_id}", cleared
+            )
 
     def require_rule(self, rule_id: str) -> RuleEntry:
         """Return one rule or raise."""
@@ -554,7 +587,7 @@ class FirewallaControlManager:
                 }
             else:
                 value["aclTimer"] = {}
-        await self._client.async_set_target_policy(target.policy_target, value)
+        await self._async_write_policy(target, value)
         await self._coordinator.async_request_refresh()
 
     async def async_set_policy(
@@ -562,7 +595,7 @@ class FirewallaControlManager:
     ) -> None:
         """Write raw policy keys (for anything the catalog does not name)."""
         target = self.require_target(unique_key)
-        await self._client.async_set_target_policy(target.policy_target, policy_value)
+        await self._async_write_policy(target, policy_value)
         await self._coordinator.async_request_refresh()
 
     # --- time limits ---------------------------------------------------------
@@ -1101,7 +1134,11 @@ class FirewallaControlManager:
     async def _set_device_user(
         self, device: ControlTarget, user: ControlTarget | None
     ) -> None:
-        """Put a device in one user (or none), like the app's Manage Devices."""
+        """Put a device in one user (or none), like the app's Manage Devices.
+
+        The app puts the device in the user's hidden group, where the user's
+        settings are; the device's own `userTags` stays empty.
+        """
         groups = [str(g) for g in _as_list(device.policy.get("tags"))]
         # Leave every user's hidden device group; keep ordinary groups.
         hidden = {
@@ -1111,12 +1148,15 @@ class FirewallaControlManager:
             for g in [self._affiliated_group(t.target_id)]
             if g
         }
-        value: dict[str, Any] = {
-            "userTags": [user.target_id] if user is not None else []
-        }
-        kept = [g for g in groups if g not in hidden]
-        if kept != groups:
-            value["tags"] = kept
+        wanted = [g for g in groups if g not in hidden]
+        group = self._affiliated_group(user.target_id) if user is not None else None
+        value: dict[str, Any] = {"userTags": []}
+        if group:
+            wanted.append(group)
+        elif user is not None:
+            value["userTags"] = [user.target_id]
+        if wanted != groups:
+            value["tags"] = wanted
         await self._client.async_set_target_policy(device.policy_target, value)
 
     async def async_set_user_devices(
@@ -1132,8 +1172,13 @@ class FirewallaControlManager:
             wanted.append(device)
         current = {t.unique_key for t in self.user_devices(unique_key)}
         wanted_keys = {t.unique_key for t in wanted}
+        group = self._affiliated_group(user.target_id)
         for device in wanted:
-            if device.unique_key not in current:
+            # Earlier versions left devices outside the user's hidden group.
+            outside = group and group not in map(
+                str, _as_list(device.policy.get("tags"))
+            )
+            if device.unique_key not in current or outside:
                 await self._set_device_user(device, user)
         for key in current - wanted_keys:
             await self._set_device_user(self.require_target(key), None)

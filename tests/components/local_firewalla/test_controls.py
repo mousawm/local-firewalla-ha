@@ -28,6 +28,7 @@ from custom_components.local_firewalla.controls import (
     build_control_snapshot,
 )
 from custom_components.local_firewalla.controls.options import get_control_options
+from custom_components.local_firewalla.controls.vpn import target_vpn
 from custom_components.local_firewalla.models import (
     FirewallaApplianceIdentityInput,
     FirewallaApplianceRuntimeInput,
@@ -2016,7 +2017,10 @@ async def test_network_services_and_entities(hass: HomeAssistant) -> None:
             {"user": "user:7", "devices": [TV]},
             blocking=True,
         )
-        assert set_policy.await_args_list[-2].args == (TV, {"userTags": ["7"]})
+        assert set_policy.await_args_list[-2].args == (
+            TV,
+            {"userTags": [], "tags": ["5", "8"]},
+        )
         await hass.services.async_call(
             DOMAIN, "set_data_plan", {"total_gb": 500, "reset_day": 2}, blocking=True
         )
@@ -2346,7 +2350,7 @@ async def test_users_create_rename_delete_and_devices() -> None:
     tv = _key(manager, TargetKind.DEVICE, TV)
     await manager.async_set_user_devices(areen, [tv])
     assert client.policies[-2:] == [
-        (TV, {"userTags": ["7"]}),
+        (TV, {"userTags": [], "tags": ["5", "8"]}),
         (PHONE, {"userTags": []}),
     ]
     with pytest.raises(FirewallaControlError):
@@ -2541,3 +2545,106 @@ def test_watched_and_tracked_picks_fold_into_app_controls() -> None:
     assert merged is not None
     options = get_control_options(merged)
     assert (options.watch_devices, options.track_devices) == (True, True)
+
+
+# --- A user's settings are on its affiliated group --------------------------------
+
+
+async def test_a_users_vpn_is_written_to_its_device_group() -> None:
+    manager, client = _network_manager()
+    areen = _key(manager, TargetKind.USER, "7")
+    await manager.async_set_target_vpn(areen, "Office")
+    # Its devices are in group 8, and nothing was left on user 7 to clear.
+    assert client.policies == [
+        ("tag:8", {"vpnClient": {"state": True, "profileId": "wg1"}})
+    ]
+    await manager.async_set_toggle(areen, "ad_block", True)
+    assert [target for target, _ in client.policies] == ["tag:8", "tag:8"]
+
+
+async def test_saving_a_users_setting_clears_the_misplaced_one() -> None:
+    manager, client = _network_manager()
+    payload = manager._coordinator.last_init_payload
+    payload["userTags"]["7"]["policy"] = {
+        "vpnClient": {"state": True, "profileId": "ov2"},
+        "adblock": True,
+        "family": None,
+    }
+    areen = _key(manager, TargetKind.USER, "7")
+    await manager.async_set_target_vpn(areen, None)
+    assert client.policies == [
+        ("tag:8", {"vpnClient": {"state": False}}),
+        ("tag:7", {"vpnClient": {"state": False, "profileId": "ov2"}}),
+    ]
+    client.policies.clear()
+    await manager.async_set_toggle(areen, "ad_block", True)
+    assert client.policies == [
+        ("tag:8", {"adblock": True}),
+        ("tag:7", {"adblock": False}),
+    ]
+    client.policies.clear()
+    await manager.async_set_toggle(areen, "family_protect", True)
+    assert client.policies == [
+        ("tag:8", {"family": True}),
+        ("tag:7", {"family": False}),
+    ]
+
+
+def test_a_users_settings_are_read_from_its_device_group() -> None:
+    payload = _network_payload()
+    payload["tags"]["8"]["policy"] = {
+        "userTags": ["7"],
+        "vpnClient": {"state": True, "profileId": "wg1"},
+        "adblock": True,
+    }
+    # Written by earlier versions; the app does not show it.
+    payload["userTags"]["7"]["policy"] = {
+        "vpnClient": {"state": True, "profileId": "ov2"},
+        "family": True,
+    }
+    snap = build_control_snapshot(payload, now=NOW)
+    areen = snap.find(TargetKind.USER, "7")
+    assert target_vpn(areen.policy) == "wg1"
+    assert areen.toggles["ad_block"] is True
+    assert areen.toggles["family_protect"] is False
+    phone = snap.find(TargetKind.DEVICE, PHONE)
+    assert phone.toggles["family_protect"] is False
+
+
+def test_a_user_without_a_device_group_keeps_its_own_settings() -> None:
+    payload = _network_payload()
+    del payload["userTags"]["7"]["affiliatedTag"]
+    payload["userTags"]["7"]["policy"] = {
+        "vpnClient": {"state": True, "profileId": "ov2"}
+    }
+    areen = build_control_snapshot(payload, now=NOW).find(TargetKind.USER, "7")
+    assert areen.policy_target == "tag:7"
+    assert target_vpn(areen.policy) == "ov2"
+
+
+async def test_saving_a_users_devices_moves_them_into_its_group() -> None:
+    manager, client, _ = _manager()
+    areen = _key(manager, TargetKind.USER, "7")
+    phone = _key(manager, TargetKind.DEVICE, PHONE)
+    # An earlier version put the phone on user 7 itself, outside group 8.
+    await manager.async_set_user_devices(areen, [phone])
+    assert client.policies == [(PHONE, {"userTags": [], "tags": ["8"]})]
+
+    # Once it is in the group, saving again changes nothing.
+    payload = _payload()
+    payload["hosts"][1]["policy"] = {"tags": ["8"]}
+    manager._coordinator.last_init_payload = payload
+    client.policies.clear()
+    await manager.async_set_user_devices(areen, [phone])
+    assert client.policies == []
+
+
+async def test_a_user_without_a_device_group_is_set_on_the_device() -> None:
+    manager, client, _ = _manager()
+    payload = manager._coordinator.last_init_payload
+    del payload["userTags"]["7"]["affiliatedTag"]
+    areen = _key(manager, TargetKind.USER, "7")
+    tv = _key(manager, TargetKind.DEVICE, TV)
+    phone = _key(manager, TargetKind.DEVICE, PHONE)
+    await manager.async_set_user_devices(areen, [tv, phone])
+    assert client.policies == [(TV, {"userTags": ["7"]})]
