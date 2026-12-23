@@ -16,18 +16,21 @@ on the coordinator's latest init payload and writes through the API client:
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import re
 import secrets
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from ..api.exceptions import FirewallaProtocolError
 from ..const import LOGGER
 from .catalog import (
     APP_RULE_TARGET_PREFIX,
@@ -138,6 +141,9 @@ class FirewallaControlManager:
         # Per-target timer choice for the next block ("Always", "1 hour" ...).
         self._timer_choice: dict[str, str] = {}
         self._listeners: list[Callable[[], None]] = []
+        # Changes that build on each other, by what they change. See `in_order`.
+        self._order_locks: dict[str, asyncio.Lock] = {}
+        self._unconfirmed: dict[str, int] = {}
 
     # --- reading -----------------------------------------------------------
 
@@ -161,6 +167,34 @@ class FirewallaControlManager:
             )
             self._rules_payload = payload
         return self._rules
+
+    @property
+    def last_refresh_request(self) -> int:
+        """Return the last read that started before the latest change."""
+        return self._coordinator.last_refresh_request
+
+    @asynccontextmanager
+    async def in_order(self, key: str) -> AsyncIterator[None]:
+        """Run changes to the same thing one by one, each on current data.
+
+        A change is built from what the box last reported (the rules an unblock
+        deletes, the policy a toggle edits), so one that quickly follows another
+        waits for it and then reads the box again first.
+        """
+        async with self._order_locks.setdefault(key, asyncio.Lock()):
+            since = self._unconfirmed.get(key)
+            if since is not None and self._coordinator.last_completed_read <= since:
+                await self._coordinator.async_refresh()
+                if not self._coordinator.last_update_success:
+                    raise FirewallaControlError(str(self._coordinator.last_exception))
+            try:
+                yield
+            except Exception:
+                # It may have failed halfway, so what is known may be wrong now.
+                await self._coordinator.async_request_refresh()
+                raise
+            finally:
+                self._unconfirmed[key] = self._coordinator.last_refresh_request
 
     # --- VPN clients and route exits ------------------------------------------
 
@@ -210,30 +244,64 @@ class FirewallaControlManager:
         return target_vpn(self.require_target(unique_key).policy)
 
     async def async_set_vpn_client(self, profile: str, enabled: bool) -> None:
-        """Connect or disconnect a VPN client, like its switch in the app."""
+        """Connect or disconnect a VPN client, like its switch in the app.
+
+        The command brings the tunnel up or down and answers once that is done
+        (the box gives up connecting after a minute). The box policy keeps the
+        client that way after a restart; a client that cannot connect is not
+        left turned on.
+        """
         client = self.require_vpn_client(profile)
-        value = build_box_vpn_policy(self._box_policy(), client, enabled)
-        await self._client.async_set_target_policy("0.0.0.0", {"vpnClient": value})
-        await self._coordinator.async_request_refresh()
+        # Turning one off while it connects waits, so the last choice wins.
+        async with self.in_order(f"vpn/{client.profile_id}"):
+            await self._async_switch_vpn_client(client, enabled)
+
+    async def _async_switch_vpn_client(self, client: VpnClient, enabled: bool) -> None:
+        try:
+            await self._client.async_run_command(
+                "startVpnClient" if enabled else "stopVpnClient",
+                {"type": client.vpn_type, "profileId": client.profile_id},
+            )
+        except FirewallaProtocolError as err:
+            if enabled:
+                raise FirewallaControlError(
+                    f"The box could not connect {client.name}: {err}"
+                ) from err
+            # The box also stops a client once its policy says off.
+            LOGGER.warning("Stopping VPN client %s failed: %s", client.name, err)
+        # Every client is in one policy value, so never build it on old data.
+        async with self.in_order("box/vpnClient"):
+            value = build_box_vpn_policy(self._box_policy(), client, enabled)
+            await self._client.async_set_target_policy("0.0.0.0", {"vpnClient": value})
+            await self._coordinator.async_request_refresh()
 
     async def async_set_target_vpn(self, unique_key: str, profile: str | None) -> None:
-        """Send a device, group, user or network through a VPN client (None = off)."""
+        """Send a device, group, user or network through a VPN client (None = off).
+
+        A client that is down is connected first: the box would keep the choice
+        but send nothing through it, or block the target if its kill switch is on.
+        """
         target = self.require_target(unique_key)
         if target.kind is TargetKind.BOX:
             raise FirewallaControlError(
                 "Pick a device, group, user or network; for all traffic use a route"
             )
-        if profile:
-            client = self.require_vpn_client(profile)
-            value: dict[str, Any] = {"state": True, "profileId": client.profile_id}
-        else:
-            current = target.policy.get("vpnClient")
-            value = dict(current) if isinstance(current, dict) else {}
-            value["state"] = False
-        await self._client.async_set_target_policy(
-            target.policy_target, {"vpnClient": value}
-        )
-        await self._coordinator.async_request_refresh()
+        async with self.in_order(f"{unique_key}/vpn"):
+            if profile:
+                profile_id = self.require_vpn_client(profile).profile_id
+                async with self.in_order(f"vpn/{profile_id}"):
+                    client = self.require_vpn_client(profile_id)
+                    if not (client.enabled and client.connected):
+                        await self._async_switch_vpn_client(client, True)
+                value: dict[str, Any] = {"state": True, "profileId": profile_id}
+            else:
+                current = self.require_target(unique_key).policy.get("vpnClient")
+                value = dict(current) if isinstance(current, dict) else {}
+                value["state"] = False
+            await self._client.async_set_target_policy(
+                target.policy_target, {"vpnClient": value}
+            )
+            await self._coordinator.async_request_refresh()
 
     def require_rule(self, rule_id: str) -> RuleEntry:
         """Return one rule or raise."""

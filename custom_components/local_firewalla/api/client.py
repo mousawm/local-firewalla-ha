@@ -611,9 +611,11 @@ class FirewallaApiClient:
             )
 
         if decrypted_payload.get(_RAW_MESSAGE_CODE_KEY) != 200:
+            reason = decrypted_payload.get(_RAW_MESSAGE_KEY)
             raise FirewallaProtocolError(
                 "Firewalla local runtime returned code "
                 f"{decrypted_payload.get(_RAW_MESSAGE_CODE_KEY)}"
+                + (f": {reason}" if isinstance(reason, str) and reason else "")
             )
 
         data_payload = decrypted_payload.get(_RAW_MESSAGE_DATA_KEY)

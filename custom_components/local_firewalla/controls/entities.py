@@ -37,7 +37,11 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from ..const import DOMAIN, LOGGER
 from ..coordinator import FirewallaConfigEntry
-from ..entity import FirewallaCommandSwitch, FirewallaEntity
+from ..entity import (
+    FirewallaCommandEntity,
+    FirewallaCommandSwitch,
+    FirewallaEntity,
+)
 from ..helpers.device_registry import via_device_kwargs
 from .catalog import (
     APP_ICONS,
@@ -501,7 +505,9 @@ class FirewallaVpnClientSwitch(FirewallaControlEntity, FirewallaCommandSwitch):
 _NO_VPN = "Off"
 
 
-class FirewallaVpnSelect(FirewallaControlEntity, SelectEntity):
+class FirewallaVpnSelect(
+    FirewallaControlEntity, FirewallaCommandEntity[str], SelectEntity
+):
     """Which VPN client a device, group, user or network goes through."""
 
     _attr_icon = "mdi:vpn"
@@ -520,6 +526,8 @@ class FirewallaVpnSelect(FirewallaControlEntity, SelectEntity):
     @property
     def current_option(self) -> str | None:
         """Return the client in use, or Off."""
+        if self._commanded is not None:
+            return self._commanded
         if self.control_target is None:
             return None
         profile = self.control_manager.target_vpn(self._target_key)
@@ -530,8 +538,11 @@ class FirewallaVpnSelect(FirewallaControlEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         """Send the target through a client, or stop."""
-        await self.control_manager.async_set_target_vpn(
-            self._target_key, None if option == _NO_VPN else option
+        await self._async_command(
+            option,
+            lambda: self.control_manager.async_set_target_vpn(
+                self._target_key, None if option == _NO_VPN else option
+            ),
         )
 
 

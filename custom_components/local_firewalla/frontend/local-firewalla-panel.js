@@ -11,6 +11,10 @@
 
 const DOMAIN = "local_firewalla";
 const POLL_MS = 15000;
+// After a change: how often to look for the read of the box that shows it, and
+// how long to wait for that before showing what the box last reported again.
+const CONFIRM_POLL_MS = 1500;
+const CONFIRM_MAX_MS = 60000;
 
 const KIND_LABEL = {
   box: "Box",
@@ -41,6 +45,53 @@ const APP_ICONS = {
   twitter: "mdi:twitter",
   whatsapp: "mdi:whatsapp",
   youtube: "mdi:youtube",
+};
+
+// What a change does to the page's copy of the box, so it shows at once.
+const editTarget = (key, edit) => (box) => {
+  const t = box.targets.find((x) => x.key === key);
+  if (t) edit(t);
+};
+
+const editRule = (id, changes) => (box) => {
+  const r = (box.rules || []).find((x) => x.id === id);
+  if (r) Object.assign(r, changes);
+};
+
+const editBlock = (key, block, changes) => editTarget(key, (t) => {
+  const [states, name] = block.startsWith("app:") ? [t.apps, block.slice(4)] : [t.tiles, block];
+  states[name] = { ...states[name], ...changes };
+});
+
+const editToggle = (key, toggle, on, minutes) => editTarget(key, (t) => {
+  t.toggles[toggle] = on;
+  if (toggle in (t.toggle_sources || {})) t.toggle_sources[toggle] = "own";
+  // Only the box can count how many devices it now applies to.
+  if (t.applied_devices) delete t.applied_devices[toggle];
+  if (toggle === "emergency_access") t.emergency_until = on && minutes ? Date.now() / 1000 + minutes * 60 : null;
+});
+
+// Worked out from what the page shows now, so a read that already has the change
+// does not count extra minutes twice.
+const editLimit = (t, limit, action, minutes) => {
+  const cur = (t.time_limits || {})[limit] || {};
+  // A target's own limit starts afresh; only the time used is shared.
+  const lim = { used: 0, extra: 0, paused: false, ...(cur.inherited ? { used: cur.used, quota: cur.quota } : cur), inherited: false };
+  if (action === "set") lim.quota = minutes;
+  else if (action === "extra") lim.extra += minutes;
+  else lim.paused = action === "pause";
+  const allowed = lim.quota + lim.extra;
+  lim.remaining = Math.max(0, allowed - lim.used);
+  lim.reached = !lim.paused && lim.used >= allowed;
+  return editTarget(t.key, (x) => {
+    if (action === "remove") delete x.time_limits[limit];
+    else x.time_limits[limit] = lim;
+  });
+};
+
+const editVpn = (id, changes) => (box) => {
+  const c = (box.vpn_clients || []).find((x) => x.id === id);
+  if (c) Object.assign(c, changes);
 };
 
 // Activity pages: page key -> title. Each has a `_<key>Page()` renderer.
@@ -640,6 +691,10 @@ class LocalFirewallaPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._state = null;
+    // What the box last reported, and the changes it does not show yet;
+    // `_state` is the first with the second applied.
+    this._reported = null;
+    this._changes = [];
     this._boxIndex = 0;
     this._view = { page: "home" };
     this._history = [];
@@ -647,7 +702,6 @@ class LocalFirewallaPanel extends HTMLElement {
     this._query = "";
     this._sheet = null;
     this._toast = null;
-    this._busy = false;
     this._showMore = false;
     this._timer = null;
     // Activity pages: fetched data per section, and each page's view choices.
@@ -685,6 +739,7 @@ class LocalFirewallaPanel extends HTMLElement {
 
   disconnectedCallback() {
     clearInterval(this._timer);
+    clearTimeout(this._confirmTimer);
   }
 
   // ---- data -------------------------------------------------------------
@@ -692,12 +747,68 @@ class LocalFirewallaPanel extends HTMLElement {
   async _load(quiet = false) {
     if (!this._hass) return;
     try {
-      this._state = await this._hass.callWS({ type: `${DOMAIN}/controls/state` });
+      this._reported = await this._hass.callWS({ type: `${DOMAIN}/controls/state` });
       this._error = null;
     } catch (err) {
       this._error = err?.message || String(err);
     }
-    if (!quiet || !this._sheet) this._render();
+    this._applyChanges();
+    if (quiet) this._refreshPage();
+    else this._render();
+  }
+
+  // Forget the changes the box has caught up with and show the rest on top of
+  // what it reported. A state read before a change would undo it on screen.
+  _applyChanges() {
+    if (!this._reported) return;
+    const boxIn = (state, change) => state.boxes.find((b) => b.entry_id === change.entry);
+    this._changes = this._changes.filter((c) => !c.done
+      || (Date.now() < c.giveUpAt && !(boxIn(this._reported, c)?.read > c.tooOld)));
+    const edits = this._changes.filter((c) => c.edit);
+    this._state = edits.length ? structuredClone(this._reported) : this._reported;
+    for (const c of edits) {
+      const box = boxIn(this._state, c);
+      if (box) c.edit(box);
+    }
+  }
+
+  // Waiting for an answer only the box can give, so the page is dimmed.
+  get _busy() {
+    return this._changes.some((c) => !c.edit && !c.done);
+  }
+
+  // Render again without taking away what the user is filling in: a sheet or an
+  // open list waits, typed text and the focus are put back.
+  _refreshPage() {
+    const root = this.shadowRoot;
+    const main = root.querySelector("main");
+    if (this._sheet || root.activeElement?.matches("select")) {
+      main?.classList.toggle("busy", this._busy);
+      return;
+    }
+    const controls = () => [...root.querySelectorAll("main button, main input, main select, main textarea")];
+    const before = controls();
+    const focused = before.indexOf(root.activeElement);
+    const selection = focused < 0 ? null : [before[focused].selectionStart, before[focused].selectionEnd];
+    const typed = before.filter((el) => el.id && el.matches("input, textarea") && el.value !== el.defaultValue);
+    this._render();
+    for (const el of typed) {
+      const again = root.getElementById(el.id);
+      if (again) again.value = el.value;
+    }
+    const after = controls();
+    if (focused < 0 || after.length !== before.length) return;
+    after[focused].focus({ preventScroll: true });
+    if (selection[0] != null) after[focused].setSelectionRange(...selection);
+  }
+
+  _awaitConfirmation() {
+    clearTimeout(this._confirmTimer);
+    if (!this.isConnected || !this._changes.some((c) => c.done)) return;
+    this._confirmTimer = setTimeout(async () => {
+      await this._load(true);
+      this._awaitConfirmation();
+    }, CONFIRM_POLL_MS);
   }
 
   get _box() {
@@ -709,28 +820,47 @@ class LocalFirewallaPanel extends HTMLElement {
     return this._box?.targets.find((t) => t.key === key) || null;
   }
 
-  async _call(payload, okText) {
-    this._busy = true;
+  // Send a change. With `edit`, the page shows it right away and takes it back
+  // if the box refuses; without, the page waits for the box.
+  async _call(payload, okText, edit = null) {
+    const change = { entry: this._box.entry_id, edit, done: false };
+    this._changes.push(change);
+    this._applyChanges();
     this._render();
     try {
-      await this._hass.callWS({ entry_id: this._box.entry_id, ...payload });
+      const reply = await this._hass.callWS({ entry_id: change.entry, ...payload });
+      change.tooOld = reply?.too_old ?? -1;
+      change.giveUpAt = Date.now() + CONFIRM_MAX_MS;
+      change.done = true;
       this._flash(okText);
       await this._load(true);
+      this._awaitConfirmation();
     } catch (err) {
+      this._changes = this._changes.filter((c) => c !== change);
+      this._applyChanges();
       this._flash(err?.message || String(err), true);
-    } finally {
-      this._busy = false;
-      this._render();
+      this._refreshPage();
     }
   }
 
   _flash(text, isError = false) {
     this._toast = { text, isError };
+    this._showToast();
     clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => {
       this._toast = null;
-      this._render();
+      this._showToast();
     }, 3200);
+  }
+
+  _toastHtml() {
+    return this._toast ? `<div class="toast ${this._toast.isError ? "err" : ""}">${esc(this._toast.text)}</div>` : "";
+  }
+
+  // Leaves the rest of the page alone, so nothing being typed is lost.
+  _showToast() {
+    this.shadowRoot.querySelector(".toast")?.remove();
+    this.shadowRoot.querySelector(".shell")?.insertAdjacentHTML("afterend", this._toastHtml());
   }
 
   // ---- navigation ---------------------------------------------------------
@@ -864,7 +994,7 @@ class LocalFirewallaPanel extends HTMLElement {
         </main>
       </div>
       ${this._sheet ? this._sheetHtml() : ""}
-      ${this._toast ? `<div class="toast ${this._toast.isError ? "err" : ""}">${esc(this._toast.text)}</div>` : ""}
+      ${this._toastHtml()}
     `;
     this._renderedPage = pageKey;
     const main = root.querySelector("main");
@@ -1720,6 +1850,7 @@ class LocalFirewallaPanel extends HTMLElement {
     this._call(
       { type: `${DOMAIN}/controls/time_limit`, target: s.targetKey, limit: s.limit, action, minutes: minutes || null },
       text,
+      editLimit(this._target(s.targetKey), s.limit, action, minutes),
     );
   }
 
@@ -2212,19 +2343,21 @@ class LocalFirewallaPanel extends HTMLElement {
       return this._call({ ...base, action: "schedule", schedule: this._schedulePayload(s.sched) }, "Schedule saved");
     }
     this._sheet = null;
-    if (act === "pause") return this._call({ ...base, action: "pause", minutes: minutes || null }, minutes ? `Rule paused for ${mins(minutes)}` : "Rule paused");
-    if (act === "resume") return this._call({ ...base, action: "resume" }, "Rule resumed");
-    if (act === "delete") return this._call({ ...base, action: "delete" }, "Rule deleted");
-    if (act === "reset-hits") return this._call({ ...base, action: "reset_hits" }, "Hit count reset");
+    if (act === "pause") return this._call({ ...base, action: "pause", minutes: minutes || null }, minutes ? `Rule paused for ${mins(minutes)}` : "Rule paused", editRule(r.id, { paused: true }));
+    if (act === "resume") return this._call({ ...base, action: "resume" }, "Rule resumed", editRule(r.id, { paused: false }));
+    if (act === "delete") return this._call({ ...base, action: "delete" }, "Rule deleted",
+      (box) => { box.rules = box.rules.filter((x) => x.id !== r.id); });
+    if (act === "reset-hits") return this._call({ ...base, action: "reset_hits" }, "Hit count reset", editRule(r.id, { hits: 0, last_hit: null }));
     if (act === "to-block" || act === "to-allow") {
       const action = act.slice(3);
-      return this._call({ ...base, action: "update", rule: { action } }, `Rule changed to ${action}`);
+      return this._call({ ...base, action: "update", rule: { action } }, `Rule changed to ${action}`, editRule(r.id, { action }));
     }
     if (act === "disturb") {
       return this._call({ ...base, action: "update", rule: { action: "disturb", ...this._disturbPayload(s.dist) } }, "Disturb saved");
     }
     if (act === "rename") {
-      return this._call({ ...base, action: "update", rule: { name: s.newName, notes: s.newNotes } }, "Rule saved");
+      return this._call({ ...base, action: "update", rule: { name: s.newName, notes: s.newNotes } }, "Rule saved",
+        editRule(r.id, { name: s.newName, notes: s.newNotes }));
     }
     if (act === "qos") {
       return this._call({ ...base, action: "update", rule: { qos: this._qosPayload(s.qos) } }, "Smart Queue saved");
@@ -2482,7 +2615,7 @@ class LocalFirewallaPanel extends HTMLElement {
         <button class="row" data-vpn-pick="${esc(t.key)}">
           <div class="ico"><ha-icon icon="mdi:vpn"></ha-icon></div>
           <div class="main"><div class="title">VPN Client</div>
-            <div class="sub">${c ? `${esc(c.name)} · ${c.connected ? "Connected" : "Not connected"}` : "Not used"}</div></div>
+            <div class="sub">${c ? `${esc(c.name)} · ${c.connected ? "Connected" : c.enabled ? "Connecting…" : "Not connected"}` : "Not used"}</div></div>
           <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon>
         </button>
       </div>`;
@@ -2652,7 +2785,8 @@ class LocalFirewallaPanel extends HTMLElement {
     const x = this._state.catalog.toggles.find((y) => y.key === toggle);
     const timed = (toggle === "emergency_access" && !on) || (toggle === "rules_active" && on);
     if (!timed) {
-      this._call({ type: `${DOMAIN}/controls/toggle`, target: targetKey, toggle, on: !on }, `${x.label} ${on ? "off" : "on"}`);
+      this._call({ type: `${DOMAIN}/controls/toggle`, target: targetKey, toggle, on: !on }, `${x.label} ${on ? "off" : "on"}`,
+        editToggle(targetKey, toggle, !on));
       return;
     }
     this._sheet = { kind: "toggle", targetKey, toggle, title: x.label, icon: x.icon, sub: t?.name, mode: "menu", turnOn: !on };
@@ -2775,7 +2909,8 @@ class LocalFirewallaPanel extends HTMLElement {
     if (s.kind === "toggle") {
       const x = this._state.catalog.toggles.find((y) => y.key === s.toggle);
       const text = minutes ? `${x.label} ${s.turnOn ? "on" : "off"} for ${minutes} min` : `${x.label} ${s.turnOn ? "on" : "off"}`;
-      this._call({ type: `${DOMAIN}/controls/toggle`, target: s.targetKey, toggle: s.toggle, on: s.turnOn, minutes: minutes || null }, text);
+      this._call({ type: `${DOMAIN}/controls/toggle`, target: s.targetKey, toggle: s.toggle, on: s.turnOn, minutes: minutes || null }, text,
+        editToggle(s.targetKey, s.toggle, s.turnOn, minutes));
       return;
     }
     const what = s.title;
@@ -2785,6 +2920,7 @@ class LocalFirewallaPanel extends HTMLElement {
     this._call(
       { type: `${DOMAIN}/controls/block`, target: s.targetKey, block: s.block, minutes: minutes || null, until: until || null },
       text,
+      editBlock(s.targetKey, s.block, { blocked: true, inherited: false, ends_at: until || (minutes ? Date.now() / 1000 + minutes * 60 : null) }),
     );
   }
 
@@ -2855,7 +2991,8 @@ class LocalFirewallaPanel extends HTMLElement {
     });
     root.querySelector("[data-reset-hits-yes]")?.addEventListener("click", () => {
       this._sheet = null;
-      this._call({ type: `${DOMAIN}/controls/rule`, action: "reset_hits" }, "Hit count reset");
+      this._call({ type: `${DOMAIN}/controls/rule`, action: "reset_hits" }, "Hit count reset",
+        (box) => { for (const r of box.rules) Object.assign(r, { hits: 0, last_hit: null }); });
     });
 
     root.querySelector('[data-act="back"]')?.addEventListener("click", () => this._back());
@@ -2969,7 +3106,8 @@ class LocalFirewallaPanel extends HTMLElement {
         const on = el.dataset.on === "1";
         const c = (this._box.vpn_clients || []).find((x) => x.id === el.dataset.vpnSwitch);
         this._call({ type: `${DOMAIN}/controls/vpn`, action: on ? "disconnect" : "connect", vpn: el.dataset.vpnSwitch },
-          `${c ? c.name : "VPN"} ${on ? "disconnecting" : "connecting"}`);
+          `${c ? c.name : "VPN"} ${on ? "disconnected" : "connected"}`,
+          editVpn(el.dataset.vpnSwitch, on ? { enabled: false, connected: false } : { enabled: true }));
       }));
     root.querySelectorAll("[data-vpn-use]").forEach((el) =>
       el.addEventListener("click", () => {
@@ -2978,7 +3116,12 @@ class LocalFirewallaPanel extends HTMLElement {
         const vpn = el.dataset.vpnUse || null;
         const c = (this._box.vpn_clients || []).find((x) => x.id === vpn);
         this._call({ type: `${DOMAIN}/controls/vpn`, action: "use", target: s.targetKey, vpn },
-          vpn ? `Now using ${c ? c.name : "the VPN"}` : "VPN off");
+          vpn ? `Now using ${c ? c.name : "the VPN"}` : "VPN off",
+          (box) => {
+            editTarget(s.targetKey, (t) => { t.vpn = vpn; })(box);
+            // The box connects it first when it is off.
+            if (vpn) editVpn(vpn, { enabled: true })(box);
+          });
       }));
     root.querySelectorAll("[data-vpn-pick]").forEach((el) =>
       el.addEventListener("click", () => {
@@ -2999,7 +3142,8 @@ class LocalFirewallaPanel extends HTMLElement {
         this._call(on
           ? { type: `${DOMAIN}/controls/unblock`, target: box.key, block: key }
           : { type: `${DOMAIN}/controls/block`, target: box.key, block: key, minutes: null, until: null },
-          `${tile?.label || key} ${on ? "off" : "on"}`);
+          `${tile?.label || key} ${on ? "off" : "on"}`,
+          editBlock(box.key, key, on ? { blocked: false, ends_at: null } : { blocked: true, inherited: false, ends_at: null }));
       }));
     root.querySelectorAll("[data-ctl-toggle]").forEach((el) =>
       el.addEventListener("click", () => {
@@ -3007,7 +3151,8 @@ class LocalFirewallaPanel extends HTMLElement {
         const key = el.dataset.ctlToggle;
         const on = el.dataset.on !== "1";
         const label = (this._state.catalog.toggles.find((x) => x.key === key) || {}).label || key;
-        this._call({ type: `${DOMAIN}/controls/toggle`, target: box.key, toggle: key, on, minutes: null }, `${label} ${on ? "on" : "off"}`);
+        this._call({ type: `${DOMAIN}/controls/toggle`, target: box.key, toggle: key, on, minutes: null }, `${label} ${on ? "on" : "off"}`,
+          editToggle(box.key, key, on));
       }));
     root.querySelector("[data-user-create]")?.addEventListener("click", () => {
       const name = (this.shadowRoot.getElementById("new-user").value || "").trim();
@@ -3017,18 +3162,20 @@ class LocalFirewallaPanel extends HTMLElement {
     root.querySelector("[data-user-rename]")?.addEventListener("click", (ev) => {
       const name = (this.shadowRoot.getElementById("user-name").value || "").trim();
       if (!name) return this._flash("Enter a name", true);
-      this._call({ type: `${DOMAIN}/controls/users`, action: "rename", target: ev.currentTarget.dataset.userRename, name }, `Renamed to ${name}`);
+      this._call({ type: `${DOMAIN}/controls/users`, action: "rename", target: ev.currentTarget.dataset.userRename, name }, `Renamed to ${name}`,
+        editTarget(ev.currentTarget.dataset.userRename, (t) => { t.name = name; }));
     });
     root.querySelector("[data-user-delete]")?.addEventListener("click", (ev) => {
       const t = this._target(ev.currentTarget.dataset.userDelete);
       this._sheet = { kind: "userdel", targetKey: t.key, title: "Delete User", icon: "mdi:account-remove", sub: t.name };
       this._render();
     });
-    root.querySelector("[data-user-delete-yes]")?.addEventListener("click", async () => {
+    root.querySelector("[data-user-delete-yes]")?.addEventListener("click", () => {
       const s = this._sheet;
       this._sheet = null;
-      await this._call({ type: `${DOMAIN}/controls/users`, action: "delete", target: s.targetKey }, `${s.sub} deleted`);
       this._home("users");
+      this._call({ type: `${DOMAIN}/controls/users`, action: "delete", target: s.targetKey }, `${s.sub} deleted`,
+        (box) => { box.targets = box.targets.filter((t) => t.key !== s.targetKey); });
     });
     root.querySelector("[data-user-devs]")?.addEventListener("click", (ev) => {
       const key = ev.currentTarget.dataset.userDevs;
@@ -3047,18 +3194,26 @@ class LocalFirewallaPanel extends HTMLElement {
       const s = this._sheet;
       this._sheet = null;
       this._call({ type: `${DOMAIN}/controls/users`, action: "devices", target: s.targetKey, devices: s.picked },
-        `${s.sub}: ${s.picked.length} device${s.picked.length === 1 ? "" : "s"}`);
+        `${s.sub}: ${s.picked.length} device${s.picked.length === 1 ? "" : "s"}`,
+        (box) => {
+          // A device belongs to one user, so it leaves the one it was with.
+          for (const [key, keys] of Object.entries(box.user_devices)) {
+            box.user_devices[key] = key === s.targetKey ? s.picked : keys.filter((k) => !s.picked.includes(k));
+          }
+        });
     });
     root.querySelector("[data-quarantine]")?.addEventListener("change", (ev) => {
       if (!ev.target.value) return;
-      this._call({ type: `${DOMAIN}/controls/users`, action: "quarantine", target: ev.target.value }, "Quarantine group set");
+      this._call({ type: `${DOMAIN}/controls/users`, action: "quarantine", target: ev.target.value }, "Quarantine group set",
+        ((t) => (box) => { box.quarantine = { group: t.target_id, group_name: t.name }; })(this._target(ev.target.value)));
     });
     root.querySelector("[data-plan-save]")?.addEventListener("click", () => {
       const totalGb = Number(this.shadowRoot.getElementById("plan-gb").value);
       const day = Number(this.shadowRoot.getElementById("plan-day").value);
       if (!(totalGb > 0)) return this._flash("Enter the plan size in GB", true);
       if (!(day >= 1 && day <= 31)) return this._flash("The reset day is 1 to 31", true);
-      this._call({ type: `${DOMAIN}/controls/users`, action: "data_plan", total_gb: totalGb, reset_day: day }, "Data plan saved");
+      this._call({ type: `${DOMAIN}/controls/users`, action: "data_plan", total_gb: totalGb, reset_day: day }, "Data plan saved",
+        (box) => { box.data_plan = { ...box.data_plan, total: Math.round(totalGb * 1e9), reset_day: day }; });
     });
     root.querySelectorAll("[data-scan]").forEach((el) =>
       el.addEventListener("click", () => {
@@ -3079,7 +3234,8 @@ class LocalFirewallaPanel extends HTMLElement {
     root.querySelectorAll("[data-adblock-mode]").forEach((el) =>
       el.addEventListener("click", () => this._call(
         { type: `${DOMAIN}/controls/rule`, action: "adblock_mode", rule: { mode: el.dataset.adblockMode } },
-        `Ad Block mode: ${el.dataset.adblockMode}`)));
+        `Ad Block mode: ${el.dataset.adblockMode}`,
+        (box) => { box.adblock_mode = el.dataset.adblockMode; })));
     root.querySelector("[data-region-add]")?.addEventListener("click", () => {
       const code = (this.shadowRoot.getElementById("region").value || "").trim().toUpperCase();
       if (!/^[A-Z]{2}$/.test(code)) return this._flash("Use a two-letter country code like RU", true);
@@ -3118,7 +3274,8 @@ class LocalFirewallaPanel extends HTMLElement {
     root.querySelector("[data-sheet-unblock]")?.addEventListener("click", () => {
       const s = this._sheet;
       this._sheet = null;
-      this._call({ type: `${DOMAIN}/controls/unblock`, target: s.targetKey, block: s.block }, `${s.title} unblocked`);
+      this._call({ type: `${DOMAIN}/controls/unblock`, target: s.targetKey, block: s.block }, `${s.title} unblocked`,
+        editBlock(s.targetKey, s.block, { blocked: false, ends_at: null }));
     });
   }
 }

@@ -80,7 +80,7 @@ PANEL_ELEMENT = "local-firewalla-panel"
 PANEL_STATIC_URL = "/local_firewalla_static"
 PANEL_TITLE = "Firewalla"
 PANEL_ICON = "mdi:wall-fire"
-_PANEL_VERSION = "3.7.3"
+_PANEL_VERSION = "3.7.4"
 _DATA_SETUP_DONE = f"{DOMAIN}_controls_setup_done"
 
 SERVICE_BLOCK = "block"
@@ -895,6 +895,8 @@ def _entry_view(entry: Any, manager: FirewallaControlManager) -> dict[str, Any]:
     return {
         "entry_id": entry.entry_id,
         "title": entry.title,
+        # Compared with a change's `too_old` to tell whether this shows it yet.
+        "read": coordinator.last_completed_read,
         "updated_at": (
             coordinator.last_runtime_data_updated_at.timestamp()
             if getattr(coordinator, "last_runtime_data_updated_at", None)
@@ -1019,6 +1021,18 @@ def _ws_state(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None
     )
 
 
+def _ws_done(
+    connection: Any,
+    msg: dict[str, Any],
+    manager: FirewallaControlManager,
+    result: dict[str, Any] | None = None,
+) -> None:
+    """Report a change, and which read of the box is too old to show it."""
+    connection.send_result(
+        msg["id"], {**(result or {"ok": True}), "too_old": manager.last_refresh_request}
+    )
+
+
 def _ws_error(connection: Any, msg: dict[str, Any], err: Exception) -> None:
     LOGGER.warning("Firewalla control failed: %s", err)
     connection.send_error(msg["id"], "firewalla_control_failed", str(err))
@@ -1051,59 +1065,70 @@ def _ws_error(connection: Any, msg: dict[str, Any], err: Exception) -> None:
 async def _ws_rule(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     try:
         manager = _manager_for(hass, msg["entry_id"])
-        action = msg["action"]
-        rule_id = str(msg.get("rule_id") or "")
-        result: dict[str, Any] = {"ok": True}
-        try:
-            schedule = parse_schedule(msg.get("schedule"))
-        except RuleError as err:
-            raise HomeAssistantError(str(err)) from err
-        if action == "add":
-            rule = msg.get("rule") or {}
-            result["rule_id"] = await manager.async_add_rule(
-                action=str(rule.get("action") or "block"),
-                match=str(rule.get("match") or ""),
-                value=str(rule.get("value") or ""),
-                scope=rule.get("scope") or None,
-                direction=rule.get("direction") or None,
-                schedule=schedule,
-                minutes=msg.get("minutes"),
-                notes=rule.get("notes") or None,
-                name=rule.get("name") or None,
-                disturb_level=rule.get("disturb_level") or None,
-                disturb_method=rule.get("disturb_method") or None,
-                qos=rule.get("qos") or None,
-                route=rule.get("route") or None,
-            )
-        elif action == "schedule":
-            await manager.async_set_rule_schedule(rule_id, schedule)
-        elif action == "pause":
-            await manager.async_pause_rule(rule_id, minutes=msg.get("minutes"))
-        elif action == "resume":
-            await manager.async_resume_rule(rule_id)
-        elif action == "delete":
-            await manager.async_delete_rule(rule_id)
-        elif action == "adblock_mode":
-            mode = str((msg.get("rule") or {}).get("mode"))
-            await manager.async_set_adblock_mode(mode)
-        elif action == "reset_hits":
-            await manager.async_reset_rule_hits(rule_id or None)
+        if msg.get("rule_id"):
+            async with manager.in_order(f"rule/{msg['rule_id']}"):
+                result = await _run_rule_action(manager, msg)
         else:
-            rule = msg.get("rule") or {}
-            await manager.async_update_rule(
-                rule_id,
-                action=rule.get("action"),
-                notes=rule.get("notes"),
-                name=rule.get("name"),
-                disturb_level=rule.get("disturb_level"),
-                disturb_method=rule.get("disturb_method"),
-                qos=rule.get("qos"),
-                route=rule.get("route"),
-            )
+            result = await _run_rule_action(manager, msg)
     except Exception as err:
         _ws_error(connection, msg, err)
         return
-    connection.send_result(msg["id"], result)
+    _ws_done(connection, msg, manager, result)
+
+
+async def _run_rule_action(
+    manager: FirewallaControlManager, msg: dict[str, Any]
+) -> dict[str, Any]:
+    action = msg["action"]
+    rule_id = str(msg.get("rule_id") or "")
+    result: dict[str, Any] = {"ok": True}
+    try:
+        schedule = parse_schedule(msg.get("schedule"))
+    except RuleError as err:
+        raise HomeAssistantError(str(err)) from err
+    if action == "add":
+        rule = msg.get("rule") or {}
+        result["rule_id"] = await manager.async_add_rule(
+            action=str(rule.get("action") or "block"),
+            match=str(rule.get("match") or ""),
+            value=str(rule.get("value") or ""),
+            scope=rule.get("scope") or None,
+            direction=rule.get("direction") or None,
+            schedule=schedule,
+            minutes=msg.get("minutes"),
+            notes=rule.get("notes") or None,
+            name=rule.get("name") or None,
+            disturb_level=rule.get("disturb_level") or None,
+            disturb_method=rule.get("disturb_method") or None,
+            qos=rule.get("qos") or None,
+            route=rule.get("route") or None,
+        )
+    elif action == "schedule":
+        await manager.async_set_rule_schedule(rule_id, schedule)
+    elif action == "pause":
+        await manager.async_pause_rule(rule_id, minutes=msg.get("minutes"))
+    elif action == "resume":
+        await manager.async_resume_rule(rule_id)
+    elif action == "delete":
+        await manager.async_delete_rule(rule_id)
+    elif action == "adblock_mode":
+        mode = str((msg.get("rule") or {}).get("mode"))
+        await manager.async_set_adblock_mode(mode)
+    elif action == "reset_hits":
+        await manager.async_reset_rule_hits(rule_id or None)
+    else:
+        rule = msg.get("rule") or {}
+        await manager.async_update_rule(
+            rule_id,
+            action=rule.get("action"),
+            notes=rule.get("notes"),
+            name=rule.get("name"),
+            disturb_level=rule.get("disturb_level"),
+            disturb_method=rule.get("disturb_method"),
+            qos=rule.get("qos"),
+            route=rule.get("route"),
+        )
+    return result
 
 
 @require_admin
@@ -1122,20 +1147,21 @@ async def _ws_rule(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) ->
 async def _ws_block(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     try:
         manager = _manager_for(hass, msg["entry_id"])
-        await manager.async_block(
-            msg["target"],
-            msg["block"],
-            minutes=msg.get("minutes"),
-            until=msg.get("until"),
-            use_timer_choice=False,
-            schedule=parse_schedule(msg.get("schedule"))
-            if msg.get("schedule")
-            else None,
-        )
+        async with manager.in_order(f"{msg['target']}/{msg['block']}"):
+            await manager.async_block(
+                msg["target"],
+                msg["block"],
+                minutes=msg.get("minutes"),
+                until=msg.get("until"),
+                use_timer_choice=False,
+                schedule=parse_schedule(msg.get("schedule"))
+                if msg.get("schedule")
+                else None,
+            )
     except Exception as err:
         _ws_error(connection, msg, err)
         return
-    connection.send_result(msg["id"], {"ok": True})
+    _ws_done(connection, msg, manager)
 
 
 @require_admin
@@ -1153,11 +1179,12 @@ async def _ws_unblock(
 ) -> None:
     try:
         manager = _manager_for(hass, msg["entry_id"])
-        await manager.async_unblock(msg["target"], msg["block"])
+        async with manager.in_order(f"{msg['target']}/{msg['block']}"):
+            await manager.async_unblock(msg["target"], msg["block"])
     except Exception as err:
         _ws_error(connection, msg, err)
         return
-    connection.send_result(msg["id"], {"ok": True})
+    _ws_done(connection, msg, manager)
 
 
 @require_admin
@@ -1175,13 +1202,14 @@ async def _ws_unblock(
 async def _ws_toggle(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
     try:
         manager = _manager_for(hass, msg["entry_id"])
-        await manager.async_set_toggle(
-            msg["target"], msg["toggle"], msg["on"], minutes=msg.get("minutes")
-        )
+        async with manager.in_order(f"{msg['target']}/policy"):
+            await manager.async_set_toggle(
+                msg["target"], msg["toggle"], msg["on"], minutes=msg.get("minutes")
+            )
     except Exception as err:
         _ws_error(connection, msg, err)
         return
-    connection.send_result(msg["id"], {"ok": True})
+    _ws_done(connection, msg, manager)
 
 
 @require_admin
@@ -1203,24 +1231,25 @@ async def _ws_time_limit(
         manager = _manager_for(hass, msg["entry_id"])
         action = msg["action"]
         minutes = msg.get("minutes")
-        if action == "extra":
-            await manager.async_add_extra_time(
-                msg["target"], msg["limit"], int(minutes or 0)
-            )
-        elif action == "remove":
-            await manager.async_set_time_limit(msg["target"], msg["limit"], 0)
-        elif action in ("pause", "resume"):
-            await manager.async_set_time_limit(
-                msg["target"], msg["limit"], None, paused=action == "pause"
-            )
-        else:
-            if not minutes or minutes < 1:
-                raise HomeAssistantError("Pick how many minutes per day")
-            await manager.async_set_time_limit(msg["target"], msg["limit"], minutes)
+        async with manager.in_order(f"{msg['target']}/limit/{msg['limit']}"):
+            if action == "extra":
+                await manager.async_add_extra_time(
+                    msg["target"], msg["limit"], int(minutes or 0)
+                )
+            elif action == "remove":
+                await manager.async_set_time_limit(msg["target"], msg["limit"], 0)
+            elif action in ("pause", "resume"):
+                await manager.async_set_time_limit(
+                    msg["target"], msg["limit"], None, paused=action == "pause"
+                )
+            else:
+                if not minutes or minutes < 1:
+                    raise HomeAssistantError("Pick how many minutes per day")
+                await manager.async_set_time_limit(msg["target"], msg["limit"], minutes)
     except Exception as err:
         _ws_error(connection, msg, err)
         return
-    connection.send_result(msg["id"], {"ok": True})
+    _ws_done(connection, msg, manager)
 
 
 @require_admin
@@ -1248,7 +1277,7 @@ async def _ws_vpn(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> 
     except Exception as err:
         _ws_error(connection, msg, err)
         return
-    connection.send_result(msg["id"], {"ok": True})
+    _ws_done(connection, msg, manager)
 
 
 @require_admin
@@ -1300,7 +1329,7 @@ async def _ws_scan(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) ->
     except Exception as err:
         _ws_error(connection, msg, err)
         return
-    connection.send_result(msg["id"], result)
+    _ws_done(connection, msg, manager, result)
 
 
 @require_admin
@@ -1335,7 +1364,11 @@ async def _ws_users(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
         elif action == "delete":
             await manager.async_delete_user(target)
         elif action == "devices":
-            await manager.async_set_user_devices(target, list(msg.get("devices") or []))
+            # One order for all users: a device can move between them.
+            async with manager.in_order("users/devices"):
+                await manager.async_set_user_devices(
+                    target, list(msg.get("devices") or [])
+                )
         elif action == "quarantine":
             await manager.async_set_quarantine_group(target)
         else:
@@ -1345,7 +1378,7 @@ async def _ws_users(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
     except Exception as err:
         _ws_error(connection, msg, err)
         return
-    connection.send_result(msg["id"], result)
+    _ws_done(connection, msg, manager, result)
 
 
 # The flow rollup asks the box for every device's last day, so the Network
