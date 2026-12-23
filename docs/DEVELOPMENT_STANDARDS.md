@@ -415,6 +415,7 @@ wrong.
 - optimistic changes must remain in memory only
 - the next coordinator refresh remains the source of truth
 - if refreshed state disagrees with optimistic state, the refreshed state wins and the discrepancy must be handled as reconciliation, not hidden silently
+- switches that write to the box must extend `FirewallaCommandSwitch` and run their command through `_async_command()`: it shows the commanded state at once and hands back to the box's state on the first read that started after the write, or immediately when the command fails
 
 ## Runtime registry standards
 

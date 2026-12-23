@@ -215,6 +215,12 @@ class FirewallaDataUpdateCoordinator(DataUpdateCoordinator[FirewallaRuntimeSnaps
         self._llm_tool_mode = get_llm_tool_mode(config_entry.options)
         self._control_options = _get_control_options_signature(config_entry.options)
         self._unavailable_logged = False
+        # Reads of the box are numbered so a switch can tell one that started
+        # after its write from one that was already running. See
+        # `FirewallaCommandSwitch`.
+        self._reads_started = 0
+        self.last_completed_read = 0
+        self.last_refresh_request = 0
         super().__init__(
             hass,
             LOGGER,
@@ -243,8 +249,15 @@ class FirewallaDataUpdateCoordinator(DataUpdateCoordinator[FirewallaRuntimeSnaps
         self.alarm_manager = alarm_manager
         self.flow_manager = flow_manager
 
+    async def async_request_refresh(self) -> None:
+        """Request a refresh, noting which reads are too old to answer it."""
+        self.last_refresh_request = self._reads_started
+        await super().async_request_refresh()
+
     async def _async_update_data(self) -> FirewallaRuntimeSnapshot:
         """Fetch data from Local Firewalla."""
+        self._reads_started += 1
+        read = self._reads_started
         try:
             payload = pop_pending_pairing_init_payload(self.hass, self._license)
             if payload is None:
@@ -291,6 +304,7 @@ class FirewallaDataUpdateCoordinator(DataUpdateCoordinator[FirewallaRuntimeSnaps
             self.alarm_manager.handle_refresh(snapshot)
 
         self.last_runtime_data_updated_at = dt_util.utcnow()
+        self.last_completed_read = read
 
         return snapshot
 

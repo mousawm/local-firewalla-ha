@@ -37,7 +37,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from ..const import DOMAIN, LOGGER
 from ..coordinator import FirewallaConfigEntry
-from ..entity import FirewallaEntity
+from ..entity import FirewallaCommandSwitch, FirewallaEntity
 from ..helpers.device_registry import via_device_kwargs
 from .catalog import (
     APP_ICONS,
@@ -284,7 +284,7 @@ def target_device_info(
     return cast(DeviceInfo, {**info, **via_device_kwargs(router.id, primary)})
 
 
-class FirewallaBlockSwitch(FirewallaControlEntity, SwitchEntity):
+class FirewallaBlockSwitch(FirewallaControlEntity, FirewallaCommandSwitch):
     """One block tile or app block, like the app's round buttons."""
 
     def __init__(
@@ -316,7 +316,7 @@ class FirewallaBlockSwitch(FirewallaControlEntity, SwitchEntity):
         return target.tiles.get(self._block_key)
 
     @property
-    def is_on(self) -> bool | None:
+    def live_is_on(self) -> bool | None:
         """Return whether the block is on."""
         state = self._state()
         return None if state is None else state.blocked
@@ -344,14 +344,22 @@ class FirewallaBlockSwitch(FirewallaControlEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Block, for as long as the target's timer select says."""
-        await self.control_manager.async_block(self._target_key, self._block_key)
+        await self._async_command(
+            True,
+            lambda: self.control_manager.async_block(self._target_key, self._block_key),
+        )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Unblock."""
-        await self.control_manager.async_unblock(self._target_key, self._block_key)
+        await self._async_command(
+            False,
+            lambda: self.control_manager.async_unblock(
+                self._target_key, self._block_key
+            ),
+        )
 
 
-class FirewallaToggleSwitch(FirewallaControlEntity, SwitchEntity):
+class FirewallaToggleSwitch(FirewallaControlEntity, FirewallaCommandSwitch):
     """One policy toggle: Ad Block, Safe Search, Emergency Access ..."""
 
     def __init__(
@@ -368,7 +376,7 @@ class FirewallaToggleSwitch(FirewallaControlEntity, SwitchEntity):
             self._attr_entity_category = EntityCategory.CONFIG
 
     @property
-    def is_on(self) -> bool | None:
+    def live_is_on(self) -> bool | None:
         """Return whether the toggle is on."""
         target = self.control_target
         return None if target is None else target.toggles.get(self._toggle_key)
@@ -399,28 +407,34 @@ class FirewallaToggleSwitch(FirewallaControlEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the toggle on (Emergency Access honours the timer)."""
-        await self.control_manager.async_set_toggle(
-            self._target_key,
-            self._toggle_key,
+        await self._async_command(
             True,
-            minutes=self._timer_minutes()
-            if self._toggle_key == "emergency_access"
-            else None,
+            lambda: self.control_manager.async_set_toggle(
+                self._target_key,
+                self._toggle_key,
+                True,
+                minutes=self._timer_minutes()
+                if self._toggle_key == "emergency_access"
+                else None,
+            ),
         )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the toggle off (pausing rules honours the timer)."""
-        await self.control_manager.async_set_toggle(
-            self._target_key,
-            self._toggle_key,
+        await self._async_command(
             False,
-            minutes=self._timer_minutes()
-            if self._toggle_key == "rules_active"
-            else None,
+            lambda: self.control_manager.async_set_toggle(
+                self._target_key,
+                self._toggle_key,
+                False,
+                minutes=self._timer_minutes()
+                if self._toggle_key == "rules_active"
+                else None,
+            ),
         )
 
 
-class FirewallaVpnClientSwitch(FirewallaControlEntity, SwitchEntity):
+class FirewallaVpnClientSwitch(FirewallaControlEntity, FirewallaCommandSwitch):
     """One VPN client profile, like its switch on the app's VPN Client page."""
 
     _attr_icon = "mdi:vpn"
@@ -451,7 +465,7 @@ class FirewallaVpnClientSwitch(FirewallaControlEntity, SwitchEntity):
         return super().available and self._client() is not None
 
     @property
-    def is_on(self) -> bool | None:
+    def live_is_on(self) -> bool | None:
         """Return whether the client is turned on."""
         client = self._client()
         return None if client is None else client.enabled
@@ -471,11 +485,17 @@ class FirewallaVpnClientSwitch(FirewallaControlEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Connect the client."""
-        await self.control_manager.async_set_vpn_client(self._profile_id, True)
+        await self._async_command(
+            True,
+            lambda: self.control_manager.async_set_vpn_client(self._profile_id, True),
+        )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Disconnect the client."""
-        await self.control_manager.async_set_vpn_client(self._profile_id, False)
+        await self._async_command(
+            False,
+            lambda: self.control_manager.async_set_vpn_client(self._profile_id, False),
+        )
 
 
 _NO_VPN = "Off"
@@ -673,7 +693,7 @@ def _hms(minutes: float | None) -> str:
     return f"{hours:02d}:{rest // 60:02d}:{rest % 60:02d}"
 
 
-class FirewallaTimeLimitSwitch(FirewallaTimeLimitEntity, SwitchEntity):
+class FirewallaTimeLimitSwitch(FirewallaTimeLimitEntity, FirewallaCommandSwitch):
     """Whether the limit is on; off pauses it, like the app's Pause."""
 
     def __init__(
@@ -685,7 +705,7 @@ class FirewallaTimeLimitSwitch(FirewallaTimeLimitEntity, SwitchEntity):
         self._attr_unique_id = f"{self._unique_base}_active"
 
     @property
-    def is_on(self) -> bool | None:
+    def live_is_on(self) -> bool | None:
         """Return whether a limit is set and not paused."""
         if self.control_target is None:
             return None
@@ -699,6 +719,9 @@ class FirewallaTimeLimitSwitch(FirewallaTimeLimitEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Resume the limit, or set a 1-hour one if there is none yet."""
+        await self._async_command(True, self._async_resume)
+
+    async def _async_resume(self) -> None:
         target = self.control_target
         own = (
             None
@@ -716,8 +739,11 @@ class FirewallaTimeLimitSwitch(FirewallaTimeLimitEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Pause the limit."""
-        await self.control_manager.async_set_time_limit(
-            self._target_key, self._limit_key, None, paused=True
+        await self._async_command(
+            False,
+            lambda: self.control_manager.async_set_time_limit(
+                self._target_key, self._limit_key, None, paused=True
+            ),
         )
 
 
