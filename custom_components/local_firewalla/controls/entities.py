@@ -134,8 +134,9 @@ def build_control_switches(
             if toggle.key in options.toggles and toggle.key in target.toggles:
                 entities.append(FirewallaToggleSwitch(entry, target, toggle.key))
         entities.extend(
-            FirewallaTimeLimitSwitch(entry, target, key)
-            for key in _limit_keys(target, options)
+            build_limit_switches(
+                entry, [(target, key) for key in _limit_keys(entry, target)]
+            )
         )
         if target.kind is TargetKind.BOX:
             entities.extend(
@@ -164,11 +165,47 @@ def build_app_sensors(
     return [FirewallaAppUsedSensor(entry, target, app_id) for app_id in app_ids]
 
 
-def _limit_keys(target: ControlTarget, options: ControlOptions) -> list[str]:
+def build_limit_switches(
+    entry: FirewallaConfigEntry, limits: list[tuple[ControlTarget, str]]
+) -> list[SwitchEntity]:
+    """Return the pause switch of each time limit."""
+    return [FirewallaTimeLimitSwitch(entry, target, key) for target, key in limits]
+
+
+def build_limit_numbers(
+    entry: FirewallaConfigEntry, limits: list[tuple[ControlTarget, str]]
+) -> list[NumberEntity]:
+    """Return the daily-limit number of each time limit."""
+    return [FirewallaTimeLimitNumber(entry, target, key) for target, key in limits]
+
+
+def build_limit_sensors(
+    entry: FirewallaConfigEntry, limits: list[tuple[ControlTarget, str]]
+) -> list[SensorEntity]:
+    """Return the time-used-today sensor of each time limit."""
+    return [FirewallaTimeUsedSensor(entry, target, key) for target, key in limits]
+
+
+def build_limit_buttons(
+    entry: FirewallaConfigEntry, limits: list[tuple[ControlTarget, str]]
+) -> list[ButtonEntity]:
+    """Return the extra-time buttons of each time limit."""
+    return [
+        FirewallaExtraTimeButton(entry, target, key, minutes)
+        for target, key in limits
+        for minutes in TIME_LIMIT_EXTRA_BUTTON_MINUTES
+    ]
+
+
+def _limit_keys(entry: FirewallaConfigEntry, target: ControlTarget) -> list[str]:
     """Return the time limits that get entities on this target."""
     if target.kind not in TIME_LIMIT_KINDS:
         return []
-    return [key for key in options.time_limits if key]
+    picked = get_control_options(entry.options).time_limits
+    return [
+        *(key for key in picked if key),
+        *(key for key in app_usage_for(entry).limits(target) if key not in picked),
+    ]
 
 
 def _limit_pairs(entry: FirewallaConfigEntry) -> list[tuple[ControlTarget, str]]:
@@ -177,16 +214,13 @@ def _limit_pairs(entry: FirewallaConfigEntry) -> list[tuple[ControlTarget, str]]
     return [
         (target, key)
         for target in selected_targets(manager, options)
-        for key in _limit_keys(target, options)
+        for key in _limit_keys(entry, target)
     ]
 
 
 def build_control_numbers(entry: FirewallaConfigEntry) -> list[NumberEntity]:
     """Return daily-limit numbers, and the data plan numbers on the box."""
-    numbers: list[NumberEntity] = [
-        FirewallaTimeLimitNumber(entry, target, key)
-        for target, key in _limit_pairs(entry)
-    ]
+    numbers = build_limit_numbers(entry, _limit_pairs(entry))
     box = _picked_box(entry)
     if box is not None:
         numbers.extend(
@@ -206,10 +240,7 @@ def _picked_box(entry: FirewallaConfigEntry) -> ControlTarget | None:
 
 def build_control_sensors(entry: FirewallaConfigEntry) -> list[SensorEntity]:
     """Return time and app used-today sensors, and the Scan results on the box."""
-    sensors: list[SensorEntity] = [
-        FirewallaTimeUsedSensor(entry, target, key)
-        for target, key in _limit_pairs(entry)
-    ]
+    sensors = build_limit_sensors(entry, _limit_pairs(entry))
     app_usage = app_usage_for(entry)
     for target in selected_targets(
         control_manager_for(entry), get_control_options(entry.options)
@@ -224,11 +255,7 @@ def build_control_sensors(entry: FirewallaConfigEntry) -> list[SensorEntity]:
 
 def build_control_buttons(entry: FirewallaConfigEntry) -> list[ButtonEntity]:
     """Return extra-time buttons, and the Scan buttons on the box."""
-    buttons: list[ButtonEntity] = [
-        FirewallaExtraTimeButton(entry, target, key, minutes)
-        for target, key in _limit_pairs(entry)
-        for minutes in TIME_LIMIT_EXTRA_BUTTON_MINUTES
-    ]
+    buttons = build_limit_buttons(entry, _limit_pairs(entry))
     box = _picked_box(entry)
     if box is not None:
         buttons.extend(FirewallaScanButton(entry, box, kind) for kind in _SCAN_BUTTONS)

@@ -24,7 +24,11 @@ from .const import (
 )
 from .controls import FirewallaControlManager
 from .controls.api import async_setup_controls_api
-from .controls.app_usage import FirewallaAppUsage, found_apps_store
+from .controls.app_usage import (
+    FirewallaAppUsage,
+    found_apps_store,
+    found_limits_store,
+)
 from .controls.options import merge_watched_into_controls
 from .controls.setup import async_reconcile_control_entities
 from .coordinator import (
@@ -214,8 +218,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: FirewallaConfigEntry) ->
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: FirewallaConfigEntry) -> None:
-    """Forget the apps found for a removed entry."""
+    """Forget the apps and time limits found for a removed entry."""
     await found_apps_store(hass, entry.entry_id).async_remove()
+    await found_limits_store(hass, entry.entry_id).async_remove()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FirewallaConfigEntry) -> bool:

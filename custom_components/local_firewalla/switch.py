@@ -53,6 +53,7 @@ from .controls.entities import (
     app_usage_for,
     build_app_switches,
     build_control_switches,
+    build_limit_switches,
 )
 from .coordinator import FirewallaConfigEntry, get_enabled_ssid_entities
 from .entity import FirewallaCommandSwitch
@@ -96,6 +97,11 @@ async def async_setup_entry(
             lambda target, app_ids: async_add_entities(
                 build_app_switches(entry, target, app_ids)
             )
+        )
+    )
+    entry.async_on_unload(
+        app_usage_for(entry).add_limit_listener(
+            lambda limits: async_add_entities(build_limit_switches(entry, limits))
         )
     )
 

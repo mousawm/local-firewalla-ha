@@ -2901,7 +2901,111 @@ async def test_removing_the_entry_forgets_its_apps(
     async with _auto_apps_entry(hass) as (entry, _init, _history, _create):
         await _set_up(hass, entry)
         key = f"{DOMAIN}.{entry.entry_id}.found_apps"
+        limits_key = f"{DOMAIN}.{entry.entry_id}.found_time_limits"
         assert hass_storage[key]["data"] == {"device_aabbcc000001": ["roblox"]}
+        assert hass_storage[limits_key]["data"] == {
+            "device_aabbcc000001": ["roblox+minecraft"]
+        }
         await hass.config_entries.async_remove(entry.entry_id)
         await hass.async_block_till_done()
         assert key not in hass_storage
+        assert limits_key not in hass_storage
+
+
+_LIMIT_SUFFIXES = ("active", "extra", "extra_15", "extra_60", "quota", "used")
+
+
+def _limit_ids(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, str]:
+    return {
+        e.unique_id: e.entity_id
+        for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        if "_limit_" in e.unique_id
+    }
+
+
+def _limit_set(*bases: str) -> set[str]:
+    return {f"{base}_{suffix}" for base in bases for suffix in _LIMIT_SUFFIXES}
+
+
+def _without_rules(*pids: str) -> dict[str, Any]:
+    payload = _payload()
+    payload["policyRules"] = [
+        rule for rule in payload["policyRules"] if rule["pid"] not in pids
+    ]
+    return payload
+
+
+async def test_time_limits_set_in_the_app_get_entities_where_they_are_set(
+    hass: HomeAssistant,
+) -> None:
+    async with _auto_apps_entry(
+        hass,
+        control_devices=[TV, PHONE],
+        control_groups=["5"],
+        control_users=["7"],
+        control_time_limits=["youtube"],
+    ) as (entry, init, _history, create):
+        init.return_value = _without_rules("22")
+        await _set_up(hass, entry)
+        group = "license-123_control_group_5"
+        # YouTube is picked by hand for every target and not made twice. The
+        # TV's Internet limit was not picked, and stays out.
+        youtube = _limit_set(
+            *(f"{key}_limit_youtube" for key in (_TV_KEY, _PHONE_KEY, _USER_KEY, group))
+        )
+        shared = _limit_set(f"{_TV_KEY}_limit_roblox_minecraft")
+        ids = _limit_ids(hass, entry)
+        assert set(ids) == youtube | shared
+        quota = ids[f"{_TV_KEY}_limit_roblox_minecraft_quota"]
+        assert hass.states.get(quota).state == "90.0"
+
+        # Set (and paused) in the app later on: added without a reload, on the
+        # user only and not on the phone that inherits it.
+        init.return_value = _payload()
+        await _refresh(hass, entry)
+        ids = _limit_ids(hass, entry)
+        tiktok = _limit_set(f"{_USER_KEY}_limit_tiktok")
+        assert set(ids) == youtube | shared | tiktok
+        assert hass.states.get(ids[f"{_USER_KEY}_limit_tiktok_quota"]).state == "30.0"
+        assert hass.states.get(ids[f"{_USER_KEY}_limit_tiktok_active"]).state == "off"
+        create.assert_not_awaited()
+
+
+async def test_found_time_limits_stay_until_their_app_is_excluded(
+    hass: HomeAssistant,
+) -> None:
+    async with _auto_apps_entry(hass, control_users=["7"], control_time_limits=[]) as (
+        entry,
+        init,
+        _history,
+        _create,
+    ):
+        await _set_up(hass, entry)
+        shared = _limit_set(f"{_TV_KEY}_limit_roblox_minecraft")
+        tiktok = _limit_set(f"{_USER_KEY}_limit_tiktok")
+        assert set(_limit_ids(hass, entry)) == shared | tiktok
+
+        # Deleted in the app: still there after a reload, showing no limit.
+        init.return_value = _without_rules("22")
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        ids = _limit_ids(hass, entry)
+        assert set(ids) == shared | tiktok
+        assert hass.states.get(ids[f"{_USER_KEY}_limit_tiktok_quota"]).state == "0.0"
+
+        # One excluded app is enough for a limit on two apps.
+        assert {"roblox", "minecraft", "tiktok"} <= (
+            entry.runtime_data.app_usage.known_apps()
+        )
+        hass.config_entries.async_update_entry(
+            entry,
+            options={**entry.options, "control_auto_apps_excluded": ["minecraft"]},
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert set(_limit_ids(hass, entry)) == tiktok
+
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, "control_auto_apps": False}
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert _limit_ids(hass, entry) == {}

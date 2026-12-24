@@ -13,7 +13,11 @@ from .const import (
     TRANS_KEY_ENTITY_BUTTON_SYNC_RUNTIME,
     TRANS_KEY_PURPOSE_RUNTIME_SYNC_BUTTON,
 )
-from .controls.entities import build_control_buttons
+from .controls.entities import (
+    app_usage_for,
+    build_control_buttons,
+    build_limit_buttons,
+)
 from .coordinator import FirewallaConfigEntry
 from .entity import FirewallaEntity
 
@@ -31,6 +35,11 @@ async def async_setup_entry(
     del _hass
     async_add_entities(
         [FirewallaSyncRuntimeButton(entry), *build_control_buttons(entry)]
+    )
+    entry.async_on_unload(
+        app_usage_for(entry).add_limit_listener(
+            lambda limits: async_add_entities(build_limit_buttons(entry, limits))
+        )
     )
 
 

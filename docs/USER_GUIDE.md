@@ -927,6 +927,19 @@ How apps are found:
   can take that long to show on a device
 - groups, networks and the box get no automatic apps
 
+App time limits that are set in the Firewalla app are added too, with the same
+entities as *Time limits to create*: the daily limit, the time used today, the
+pause switch and the extra-time buttons.
+
+- a limit is added on the picked device, group, user or network it is set on. A
+  limit on a user is on the user, not on each of the user's devices
+- a new limit appears with the next update of the box, however little the app is
+  used. A paused limit counts too
+- no limit is ever created or changed by this, and the Internet limit still
+  follows *Time limits to create*
+- when a limit is deleted, its entities stay and the daily limit shows 0, so it
+  can be set again from Home Assistant
+
 An app that was found keeps its entities on days it is not used. To remove one,
 pick it under *Apps to never add automatically*. That applies to every device and
 user, and leaves a switch picked under *App blocks to create* in place. Turning
