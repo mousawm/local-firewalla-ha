@@ -74,6 +74,7 @@ from .controls.entities import (
     app_usage_for,
     build_app_sensors,
     build_control_sensors,
+    build_limit_sensors,
     target_device_info,
 )
 from .coordinator import FirewallaConfigEntry
@@ -126,6 +127,11 @@ async def async_setup_entry(
             lambda target, app_ids: async_add_entities(
                 build_app_sensors(entry, target, app_ids)
             )
+        )
+    )
+    entry.async_on_unload(
+        app_usage_for(entry).add_limit_listener(
+            lambda limits: async_add_entities(build_limit_sensors(entry, limits))
         )
     )
 

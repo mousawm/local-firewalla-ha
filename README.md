@@ -74,7 +74,8 @@ Nothing is created for a device, group or user until you pick it, so a box with 
     gets the online sensor only.
   - a **picked user** also gets a sensor with today's Internet time, per-app usage and the user's devices.
   - with **Add apps automatically** on (off by default), each picked device and user also gets the apps it really uses: a *Block (app)*
-    switch and a *(app) used today* sensor in minutes. See [Apps added automatically](docs/USER_GUIDE.md#apps-added-automatically).
+    switch and a *(app) used today* sensor in minutes. App time limits set in the Firewalla app get their time limit entities too.
+    See [Apps added automatically](docs/USER_GUIDE.md#apps-added-automatically).
 - **Manage rule selection**: pick which of the box's own rules appear as switches.
 - **General options → System settings**: the update interval, how long a device may be quiet before it counts as offline or away,
   per-network and per-Wi-Fi status entities, and how much the AI assistant may see and do.
