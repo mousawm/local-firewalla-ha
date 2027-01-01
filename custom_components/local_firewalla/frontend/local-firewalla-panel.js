@@ -2634,6 +2634,8 @@ class LocalFirewallaPanel extends HTMLElement {
         <div class="knob ${on ? "on" : ""}"></div>
       </button>`;
     const users = (id) => this._box.targets.filter((t) => t.vpn === id).map((t) => t.name);
+    const servers = [["vpn_server", "OpenVPN"], ["wireguard_server", "WireGuard"], ["amneziawg_server", "AmneziaWG"]]
+      .filter(([key]) => key in box.toggles);
     return `
       <div class="card">
         <div class="card-title"><span>Smart Queue</span></div>
@@ -2661,11 +2663,11 @@ class LocalFirewallaPanel extends HTMLElement {
         <div class="card-desc" style="padding-top:10px">Pick which devices, groups or networks use a VPN on their own page.</div>
       </div>
 
-      ${"vpn_server" in box.toggles ? `
+      ${servers.length ? `
       <div class="card">
         <div class="card-title"><span>VPN Server</span></div>
-        <div class="card-desc">Reach your home network from anywhere (OpenVPN). Profiles are managed in the Firewalla app.</div>
-        ${knob("VPN Server", "", box.toggles.vpn_server, `data-ctl-toggle="vpn_server"`)}
+        <div class="card-desc">Reach your home network from anywhere. Profiles are managed in the Firewalla app.</div>
+        ${servers.map(([key, name]) => knob(name, "", box.toggles[key], `data-ctl-toggle="${key}"`)).join("")}
       </div>` : ""}`;
   }
 

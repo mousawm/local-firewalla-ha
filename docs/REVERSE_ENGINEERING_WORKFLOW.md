@@ -3419,6 +3419,27 @@ LED) and for per-client wireless connection attributes (`rssi`, `band`,
 pairing/init (`api/client.py`), but the returned data is not yet parsed into
 the normalized model.
 
+### Finding 45: WireGuard and AmneziaWG servers are switched in `networkConfig`
+
+**Source:** Firewalla's published box code (`firewalla/firewalla` and
+`firewalla/firerouter`, `master`, read 2027-01-01). **Not yet confirmed by a packet
+capture or on a live box.**
+
+- The servers are `networkConfig.interface.wireguard.wg0` and
+  `networkConfig.interface.amneziawg.awg0`. `enabled` turns one on or off: the
+  router plugin opens the `listenPort` in the firewall only while it is `true`.
+- `get` with `item: networkConfig` and the app's `init` reply return the config
+  unfiltered, `privateKey` included. Only the cloud check-in copy has it removed.
+- The write is the same full-config `set` as Finding 24. The box compares the
+  `ncid` sent with the current one and answers `ncid not match` if the config
+  changed in between.
+- Interfaces with `assetsController`, `fwapc`, `mspId` or `autonomous` belong to
+  access points or a VPN mesh and are not the user's server.
+- The older `policy.wireguard` setting is used by the `navy` platform only, which
+  has no `networkConfig`. There the box makes a new key when a write lacks `privateKey`. The
+  integration does not write it.
+- OpenVPN stays a policy: `policy.vpn.state`.
+
 ### Finding 25: Internet quality is a `networkMonitorData` read with per-WAN ping samples
 
 **Scenario:**

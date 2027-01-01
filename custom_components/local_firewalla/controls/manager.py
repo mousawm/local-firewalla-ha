@@ -58,6 +58,7 @@ from .model import (
     _as_list,
     build_control_snapshot,
     build_toggle_value,
+    find_vpn_server,
 )
 from .rules import (
     DISTURB_MATCHES,
@@ -90,6 +91,9 @@ AUTO_SCAN_DEFAULT_CRON = "0 3 * * *"
 _DOMAIN_RE = re.compile(
     r"^(\*\.)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$", re.I
 )
+
+# A WireGuard key: 32 bytes in base64.
+_WIREGUARD_KEY_RE = re.compile(r"[A-Za-z0-9+/]{43}=")
 
 if TYPE_CHECKING:
     from ..api import FirewallaApiClient
@@ -565,6 +569,14 @@ class FirewallaControlManager:
                 )
             await self._coordinator.async_request_refresh()
             return
+        if toggle.vpn_server is not None:
+            # One at a time: a write makes any config read before it stale.
+            async with self._order_locks.setdefault("networkConfig", asyncio.Lock()):
+                await self._async_set_vpn_server(
+                    toggle.vpn_server, toggle.label, turn_on
+                )
+            await self._coordinator.async_request_refresh()
+            return
         value: dict[str, Any] = {
             toggle.policy_key: build_toggle_value(
                 target.policy,
@@ -589,6 +601,34 @@ class FirewallaControlManager:
                 value["aclTimer"] = {}
         await self._async_write_policy(target, value)
         await self._coordinator.async_request_refresh()
+
+    async def _async_set_vpn_server(
+        self, category: str, label: str, turn_on: bool
+    ) -> None:
+        """Turn the box's WireGuard or AmneziaWG server on or off.
+
+        The box only takes its whole network config back, so it is read right
+        before the write. Its `ncid` goes along, and the box refuses the write
+        if anything changed the config in between.
+        """
+        config = await self._client.async_get_item("networkConfig")
+        server = find_vpn_server(config, category)
+        if server is None:
+            raise FirewallaControlError(
+                f"{label} is not set up on this box. Set it up in the Firewalla app"
+            )
+        if server.get("enabled") is turn_on:
+            return
+        # Without the server's key the box could not bring the server up, and
+        # every client profile would stop working.
+        if not _WIREGUARD_KEY_RE.fullmatch(str(server.get("privateKey") or "")):
+            raise FirewallaControlError(
+                f"The box did not report the {label} key, so writing its settings "
+                "back could break it. Change it in the Firewalla app"
+            )
+        server["enabled"] = turn_on
+        config["ts"] = int(time.time() * 1000)
+        await self._client.async_set_network_config(config)
 
     async def async_set_policy(
         self, unique_key: str, policy_value: dict[str, Any]

@@ -684,6 +684,37 @@ def _apply_rule_feature(target: ControlTarget, feature: _RuleFeature) -> None:
     target.toggle_sources[key] = source
 
 
+# The interface the app creates for each VPN server.
+_VPN_SERVER_INTERFACES: Final = {"wireguard": "wg0", "amneziawg": "awg0"}
+# Marks on interfaces the box or an MSP runs for itself: the links to
+# Firewalla access points and VPN meshes.
+_MANAGED_INTERFACE_KEYS: Final = ("assetsController", "fwapc", "mspId", "autonomous")
+
+
+def find_vpn_server(network_config: Any, category: str) -> dict[str, Any] | None:
+    """Return the WireGuard or AmneziaWG server's entry in a network config.
+
+    Both live in `networkConfig.interface.<category>.<interface>` with an
+    `enabled` flag. None when the box has no such server, or has several and
+    none is the app's own.
+    """
+    interfaces = (
+        network_config.get("interface") if isinstance(network_config, Mapping) else None
+    )
+    entries = interfaces.get(category) if isinstance(interfaces, Mapping) else None
+    if not isinstance(entries, Mapping):
+        return None
+    servers = {
+        name: entry
+        for name, entry in entries.items()
+        if isinstance(entry, dict)
+        and not any(entry.get(key) for key in _MANAGED_INTERFACE_KEYS)
+    }
+    if len(servers) == 1:
+        return next(iter(servers.values()))
+    return servers.get(_VPN_SERVER_INTERFACES[category])
+
+
 def build_control_snapshot(
     payload: Mapping[str, Any] | None,
     *,
@@ -880,6 +911,15 @@ def build_control_snapshot(
         for feature in rule_features:
             _apply_rule_feature(target, feature)
         snapshot.targets[target.unique_key] = target
+    for toggle in POLICY_TOGGLES:
+        if toggle.vpn_server is None:
+            continue
+        server = find_vpn_server(payload.get("networkConfig"), toggle.vpn_server)
+        if server is None:
+            del box.toggles[toggle.key]
+            del box.toggle_sources[toggle.key]
+        else:
+            box.toggles[toggle.key] = _truthy(server.get("enabled"))
     box.applied_devices = {
         toggle.key: sum(1 for d in devices if not d.stale and d.toggles.get(toggle.key))
         for toggle in POLICY_TOGGLES
