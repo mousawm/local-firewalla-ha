@@ -58,6 +58,9 @@ const editRule = (id, changes) => (box) => {
   if (r) Object.assign(r, changes);
 };
 
+// Where an inherited block or limit is set.
+const SOURCE_LABEL = { group: "a group", user: "its user", network: "its network" };
+
 const editBlock = (key, block, changes) => editTarget(key, (t) => {
   const [states, name] = block.startsWith("app:") ? [t.apps, block.slice(4)] : [t.tiles, block];
   states[name] = { ...states[name], ...changes };
@@ -1766,7 +1769,7 @@ class LocalFirewallaPanel extends HTMLElement {
     if (lim.paused) { sub = `Paused · ${mins(lim.quota)} per day`; cls = "paused"; }
     else if (lim.reached) { sub = `Limit reached · ${mins(lim.used)} used today`; cls = "red"; }
     if (lim.extra && !lim.paused) sub += ` · +${mins(lim.extra)} extra`;
-    if (lim.inherited) sub += " · from a group";
+    if (lim.inherited) sub += ` · from ${SOURCE_LABEL[lim.source] || "a group"}`;
     return `
       <button class="limit-row" data-limit="${esc(key)}" data-target="${esc(t.key)}">
         <ha-icon icon="${this._limitIcon(key)}"></ha-icon>
@@ -1831,7 +1834,7 @@ class LocalFirewallaPanel extends HTMLElement {
     const lim = s.lim;
     if (s.mode === "pick") return `Pick what to limit for ${esc(s.sub)}`;
     if (!lim) return `New daily limit for ${esc(s.sub)}`;
-    if (lim.inherited) return `${esc(mins(lim.quota))} per day, set on a group. Set ${esc(s.sub)}'s own limit:`;
+    if (lim.inherited) return `${esc(mins(lim.quota))} per day, set on ${SOURCE_LABEL[lim.source] || "a group"}. Set ${esc(s.sub)}'s own limit:`;
     if (lim.paused) return `Paused · ${esc(mins(lim.quota))} per day`;
     return `${esc(mins(lim.used))} of ${esc(mins(lim.quota + (lim.extra || 0)))} used today`;
   }
@@ -1884,8 +1887,8 @@ class LocalFirewallaPanel extends HTMLElement {
   }
 
   _stateText(st) {
-    if (!st?.blocked) return "Block Off";
-    if (st.inherited) return "Group On";
+    if (!st?.blocked) return st?.scheduled ? "Scheduled" : "Block Off";
+    if (st.inherited) return { user: "User On", network: "Network On" }[st.source] || "Group On";
     if (st.ends_at) return `${timeLeft(st.ends_at)} left`;
     return "Block On";
   }
@@ -2059,7 +2062,7 @@ class LocalFirewallaPanel extends HTMLElement {
 
   _rulesCard(t) {
     if (t.kind === "box") return "";
-    const rules = (this._box.rules || []).filter((r) => r.scope === t.key);
+    const rules = (this._box.rules || []).filter((r) => (r.scopes || []).includes(t.key));
     return `
       <div class="card">
         <div class="card-title"><span>Rules</span></div>
@@ -2681,7 +2684,7 @@ class LocalFirewallaPanel extends HTMLElement {
         <div class="knob ${on ? "on" : ""}"></div>
       </button>`;
     const threat = cat.tiles.filter((x) => x.key in box.tiles && ["lookalike_domains", "new_domains"].includes(x.key));
-    const regions = (this._box.rules || []).filter((r) => r.target_type === "country" && !r.scope && r.action === "block");
+    const regions = (this._box.rules || []).filter((r) => r.target_type === "country" && r.scope_label === "All Devices" && r.action === "block");
     const toggle = (key) => key in box.toggles;
     const devicesWith = (key) => this._box.targets.filter((t) => t.kind !== "box" && t.toggles[key] && (t.toggle_sources || {})[key] === "own").length;
     const applied = (key) => {
@@ -2867,8 +2870,8 @@ class LocalFirewallaPanel extends HTMLElement {
       : s.kind === "toggle"
       ? esc(s.sub || "")
       : s.st?.blocked
-        ? (s.st.inherited ? "Blocked by a group" : s.st.ends_at ? `Blocked until ${esc(clock(s.st.ends_at))}` : "Block On")
-        : "Block Off";
+        ? (s.st.inherited ? `Blocked by ${SOURCE_LABEL[s.st.source] || "a group"}` : s.st.ends_at ? `Blocked until ${esc(clock(s.st.ends_at))}` : "Block On")
+        : this._stateText(s.st);
     return `
       <div class="scrim" data-sheet-close="1">
         <div class="sheet" data-sheet-stop="1">

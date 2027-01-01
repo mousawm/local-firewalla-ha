@@ -24,7 +24,14 @@ from typing import Any
 from ..models import FirewallaFlowRecord
 from ..utils.flow import build_flow_record
 from .catalog import APP_RULE_TARGET_PREFIX, BLOCK_TILES, TargetKind
-from .model import ControlSnapshot, _as_float, _as_list, _rule_end, _truthy
+from .model import (
+    ControlSnapshot,
+    _as_float,
+    _as_list,
+    _rule_end,
+    _truthy,
+    rule_waits_for_start,
+)
 
 SCHEDULE_ALWAYS = "always"
 SCHEDULE_DAILY = "daily"
@@ -279,6 +286,8 @@ class RuleEntry:
     # address, and the device id (a MAC, or a VPN peer / interface id).
     last_hit_target: str | None = None
     last_hit_device: str | None = None
+    # Every control target the rule names; `scope_key` is the first.
+    scope_keys: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         """Return the rule for the panel and services."""
@@ -289,6 +298,7 @@ class RuleEntry:
             "target": self.target,
             "target_label": self.target_label,
             "scope": self.scope_key,
+            "scopes": list(self.scope_keys),
             "scope_label": self.scope_label,
             "direction": self.direction,
             "schedule": self.schedule.as_dict(),
@@ -405,20 +415,17 @@ def build_rule_entries(
             continue
         action = str(rule.get("action") or "block")
         target_type, target, label = _target_of(rule, snapshot.apps)
-        scope_key: str | None = None
-        scope_label = "All Devices"
         refs = [s.lower() for s in _as_list(rule.get("scope"))] + _as_list(
             rule.get("tag")
         )
         if target_type == "internet" and target.lower() in scopes:
             refs.insert(0, target.lower())
-        for ref in refs:
-            if ref in scopes:
-                scope_key, scope_label = scopes[ref]
-                break
-        else:
-            if refs:
-                scope_label = refs[0]
+        # By key, so a user named in both of its forms is listed once.
+        named = dict(scopes[ref] for ref in refs if ref in scopes)
+        labels = list(named.values())
+        if _as_list(rule.get("guids")):
+            labels.append("VPN Clients")
+        scope_label = ", ".join(labels) or (refs[0] if refs else "All Devices")
         end = _rule_end(rule)
         method = rule.get("disturbMethod")
         if isinstance(method, str) and method.strip():
@@ -438,15 +445,14 @@ def build_rule_entries(
                 target_type=target_type,
                 target=target,
                 target_label=label,
-                scope_key=scope_key,
+                scope_key=next(iter(named), None),
+                scope_keys=list(named),
                 scope_label=scope_label,
                 direction=str(rule.get("direction") or "bidirection"),
                 schedule=read_schedule(rule),
                 # A one-time rule waiting for its start is not "paused".
                 paused=_truthy(rule.get("disabled"))
-                and not (
-                    (_as_float(rule.get("idleTs")) or 0) > now and rule.get("expireTs")
-                ),
+                and not rule_waits_for_start(rule, now),
                 ends_at=end,
                 notes=str(rule.get("notes") or ""),
                 hits=int(hits or 0),

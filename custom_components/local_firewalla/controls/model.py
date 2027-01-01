@@ -35,6 +35,14 @@ BOX_TARGET_ID = "box"
 BOX_POLICY_TARGET = "0.0.0.0"
 
 
+# Where a block or limit is set. A device's groups and users are both "group",
+# like the app's "Group On".
+SOURCE_OWN: Final = "own"
+SOURCE_GROUP: Final = "group"
+SOURCE_USER: Final = "user"
+SOURCE_NETWORK: Final = "network"
+
+
 @dataclass(slots=True)
 class BlockState:
     """The state of one tile or app block on one target."""
@@ -42,20 +50,28 @@ class BlockState:
     blocked: bool = False
     # Epoch seconds when a timed block ends; None for "always".
     ends_at: float | None = None
-    # True when the block comes from a wider scope (e.g. the device's group).
-    inherited: bool = False
+    # Where the block comes from: "own", or the wider scope it is set on
+    # ("group", "user" or "network").
+    source: str = SOURCE_OWN
+    # An own or wider block has active hours; it does not count as blocked.
+    scheduled: bool = False
     rule_ids: list[str] = field(default_factory=list)
     # Direct rules that exist but are disabled or expired.
     paused_rule_ids: list[str] = field(default_factory=list)
 
     @property
+    def inherited(self) -> bool:
+        """Return whether the block comes from a wider scope."""
+        return self.source != SOURCE_OWN
+
+    @property
     def label(self) -> str:
         """Return the app's caption under the tile."""
         if not self.blocked:
-            return "Block Off"
+            return "Scheduled" if self.scheduled else "Block Off"
         if self.ends_at is not None:
             return "Timed Block"
-        return "Group On" if self.inherited else "Block On"
+        return f"{self.source.title()} On" if self.inherited else "Block On"
 
     def as_dict(self) -> dict[str, Any]:
         """Return a JSON-friendly view."""
@@ -63,6 +79,8 @@ class BlockState:
             "blocked": self.blocked,
             "ends_at": self.ends_at,
             "inherited": self.inherited,
+            "source": self.source,
+            "scheduled": self.scheduled,
             "rule_ids": list(self.rule_ids),
             "label": self.label,
         }
@@ -81,9 +99,14 @@ class TimeLimitState:
     extra: int = 0
     extra_until: float | None = None
     paused: bool = False
-    # True when the limit is set on one of the device's groups or users.
-    inherited: bool = False
+    # Where the limit is set, like `BlockState.source`.
+    source: str = SOURCE_OWN
     period: str = ""
+
+    @property
+    def inherited(self) -> bool:
+        """Return whether the limit comes from a wider scope."""
+        return self.source != SOURCE_OWN
 
     def extra_active(self, now: float) -> int:
         """Return the extra minutes that still count now."""
@@ -115,6 +138,7 @@ class TimeLimitState:
             "reached": self.reached(now),
             "paused": self.paused,
             "inherited": self.inherited,
+            "source": self.source,
         }
 
 
@@ -134,7 +158,8 @@ class ControlTarget:
     # How rules name this target: scope MACs or tag refs.
     rule_scope: list[str] = field(default_factory=list)
     rule_tags: list[str] = field(default_factory=list)
-    # Wider targets whose rules also apply (a device's groups and users).
+    # Wider targets whose rules also apply: a device's groups, users and
+    # network, or the user a group belongs to.
     parent_tags: list[str] = field(default_factory=list)
     tiles: dict[str, BlockState] = field(default_factory=dict)
     apps: dict[str, BlockState] = field(default_factory=dict)
@@ -388,8 +413,13 @@ def _rule_is_active(rule: Mapping[str, Any], now: float) -> bool:
 
 
 def _rule_is_scheduled(rule: Mapping[str, Any]) -> bool:
-    """Rules with an active-time schedule are not tiles: they are rules."""
-    return bool(rule.get("cronTime")) or bool(rule.get("duration"))
+    """Return whether a rule has active hours."""
+    return bool(rule.get("cronTime") or rule.get("duration"))
+
+
+def rule_waits_for_start(rule: Mapping[str, Any], now: float) -> bool:
+    """Return whether a one-time rule is held disabled until it starts."""
+    return bool(rule.get("expireTs")) and (_as_float(rule.get("idleTs")) or 0) > now
 
 
 @dataclass(slots=True)
@@ -402,6 +432,10 @@ class _RuleView:
     ends_at: float | None
     active: bool
     limit: TimeLimitState | None = None
+    # The rule has active hours: always on is not what it does.
+    scheduled: bool = False
+    # The rule names VPN clients, which are not targets here.
+    vpn_clients: bool = False
 
 
 def _classify_rule(rule: Mapping[str, Any], now: float) -> _RuleView | None:
@@ -421,8 +455,6 @@ def _classify_rule(rule: Mapping[str, Any], now: float) -> _RuleView | None:
     # limit, and edits here only touch its quota, so the schedule is kept.
     if action == TIME_LIMIT_ACTION or usage is not None:
         return _classify_time_limit(rule, rule_id, usage, scope, tags, target)
-    if _rule_is_scheduled(rule):
-        return None
     # Only plain blocks are tiles. Allow, slow-down ("qos"/"disturb") and other
     # actions are rules the app shows elsewhere; never touch them from a tile.
     if action != "block":
@@ -442,6 +474,7 @@ def _classify_rule(rule: Mapping[str, Any], now: float) -> _RuleView | None:
                     break
     if key is None:
         return None
+    waiting = rule_waits_for_start(rule, now)
     return _RuleView(
         rule_id=rule_id,
         kind=key,
@@ -449,7 +482,9 @@ def _classify_rule(rule: Mapping[str, Any], now: float) -> _RuleView | None:
         tags=tags,
         target=target.lower(),
         ends_at=_rule_end(rule),
-        active=_rule_is_active(rule, now),
+        active=_rule_is_active(rule, now) or waiting,
+        scheduled=waiting or _rule_is_scheduled(rule),
+        vpn_clients=bool(_as_list(rule.get("guids"))),
     )
 
 
@@ -491,27 +526,60 @@ def _is_internet(view: _RuleView) -> bool:
     return view.kind in ("internet", f"limit:{TIME_LIMIT_INTERNET}")
 
 
-def _rule_applies(view: _RuleView, target: ControlTarget) -> tuple[bool, bool]:
-    """Return (applies, inherited) for one rule on one target."""
+def _rule_source(view: _RuleView, target: ControlTarget) -> str | None:
+    """Return where one rule on a target comes from, None if it is not on it."""
     if target.kind is TargetKind.BOX:
         if _is_internet(view) or view.limit is not None:
-            return (False, False)
-        return (not view.scope and not view.tags, False)
+            return None
+        everyone = not (view.scope or view.tags or view.vpn_clients)
+        return SOURCE_OWN if everyone else None
     if target.kind is TargetKind.DEVICE:
         mac = (target.mac or "").lower()
         if _is_internet(view) and view.target == mac and not view.tags:
-            return (True, False)
+            return SOURCE_OWN
         if mac and mac in view.scope:
-            return (True, False)
-        if any(tag in target.parent_tags for tag in view.tags):
-            return (True, True)
-        return (False, False)
-    if any(tag in target.rule_tags for tag in view.tags):
-        return (True, False)
-    return (False, False)
+            return SOURCE_OWN
+    elif any(tag in target.rule_tags for tag in view.tags):
+        return SOURCE_OWN
+    covering = [tag for tag in view.tags if tag in target.parent_tags]
+    if not covering:
+        return None
+    if target.kind is TargetKind.GROUP:
+        return SOURCE_USER
+    if all(tag.startswith("intf:") for tag in covering):
+        return SOURCE_NETWORK
+    return SOURCE_GROUP
 
 
-def _merge(state: BlockState, view: _RuleView, inherited: bool) -> None:
+def scope_without(
+    rule: Mapping[str, Any], target: ControlTarget
+) -> dict[str, list[str]] | None:
+    """Return the changes that take a target off a rule.
+
+    None when nothing else is on the rule, so it has to be deleted: the box
+    applies a rule that names nobody to every device. Empty when the rule does
+    not name the target.
+    """
+    scope, tags = _as_list(rule.get("scope")), _as_list(rule.get("tag"))
+    mac = (target.mac or "").lower()
+    other_scope = [item for item in scope if item.lower() != mac]
+    other_tags = [tag for tag in tags if tag not in target.rule_tags]
+    if not (other_scope or other_tags or _as_list(rule.get("guids"))):
+        return None
+    changes: dict[str, list[str]] = {}
+    if other_scope != scope:
+        changes["scope"] = other_scope
+    if other_tags != tags:
+        changes["tag"] = other_tags
+    return changes
+
+
+def _merge(state: BlockState, view: _RuleView, source: str) -> None:
+    inherited = source != SOURCE_OWN
+    if view.scheduled:
+        # It blocks only in its active hours, and a tile never replaces it.
+        state.scheduled = state.scheduled or view.active
+        return
     if not view.active:
         if not inherited:
             state.paused_rule_ids.append(view.rule_id)
@@ -522,9 +590,11 @@ def _merge(state: BlockState, view: _RuleView, inherited: bool) -> None:
         return
     if not state.blocked or (state.inherited and not inherited):
         state.blocked = True
-        state.inherited = inherited
+        state.source = source
         state.ends_at = view.ends_at
         return
+    if state.source == SOURCE_NETWORK:
+        state.source = source
     # Two rules: the block lasts as long as the longest one.
     if state.ends_at is not None and (
         view.ends_at is None or view.ends_at > state.ends_at
@@ -764,6 +834,27 @@ def build_control_snapshot(
 
     # Every tag's own policy, by rule ref, for inherited toggles and nesting.
     tag_policies: dict[str, Mapping[str, Any]] = {}
+
+    def with_parents(refs: list[str]) -> set[str]:
+        """Return tag refs plus every tag they sit in.
+
+        Groups can sit inside users, and a user's affiliated group stands for
+        the user: both bring the user's rules and settings along.
+        """
+        found: set[str] = set()
+        pending = list(refs)
+        while pending:
+            ref = pending.pop()
+            if ref in found:
+                continue
+            found.add(ref)
+            pending.extend(_host_tags(tag_policies.get(ref, {})))
+            if ref.startswith("tag:") and ref[4:] in backing_owner:
+                pending.append(f"userTag:{backing_owner[ref[4:]]}")
+            if ref.startswith("userTag:") and ref[8:] in user_backing:
+                pending.append(f"tag:{user_backing[ref[8:]]}")
+        return found
+
     for key, prefix in TAG_RULE_PREFIXES.items():
         for uid, tag in _tags_section(payload, key).items():
             policy = tag.get("policy")
@@ -793,6 +884,7 @@ def build_control_snapshot(
                 policy_target=f"tag:{uid}",
                 policy=dict(policy) if isinstance(policy, Mapping) else {},
                 rule_tags=[f"tag:{uid}"],
+                parent_tags=sorted(with_parents([f"tag:{uid}"]) - {f"tag:{uid}"}),
             )
         )
 
@@ -839,21 +931,12 @@ def build_control_snapshot(
             continue
         policy = host.get("policy")
         policy = dict(policy) if isinstance(policy, Mapping) else {}
-        parent_tags = _host_tags(policy)
-        # Groups can sit inside users, and a user's affiliated group stands
-        # for the user: both bring the user's rules and settings along.
-        for ref in list(parent_tags):
-            parent_tags.extend(_host_tags(tag_policies.get(ref, {})))
-            if ref.startswith("tag:") and ref[4:] in backing_owner:
-                parent_tags.append(f"userTag:{backing_owner[ref[4:]]}")
-        for ref in list(parent_tags):
-            if ref.startswith("userTag:") and ref[8:] in user_backing:
-                parent_tags.append(f"tag:{user_backing[ref[8:]]}")
+        parents = with_parents(_host_tags(policy))
         intf = host.get("intf")
         network_id = intf if isinstance(intf, str) and intf else None
         if network_id:
-            parent_tags.append(f"intf:{network_id}")
-        parent_tags = sorted(set(parent_tags))
+            parents.add(f"intf:{network_id}")
+        parent_tags = sorted(parents)
         last_active = _as_float(
             host.get("lastActiveTimestamp") or host.get("lastActive")
         )
@@ -997,11 +1080,11 @@ def _fill_states(
     target.apps = {app_id: BlockState() for app_id in apps}
     target.time_limits = {}
     for view in rules:
-        applies, inherited = _rule_applies(view, target)
-        if not applies:
+        source = _rule_source(view, target)
+        if source is None:
             continue
         if view.limit is not None:
-            _merge_limit(target, view, inherited)
+            _merge_limit(target, view, source)
             continue
         if view.kind.startswith("app:"):
             state = target.apps.setdefault(view.kind[4:], BlockState())
@@ -1009,7 +1092,7 @@ def _fill_states(
             state = target.tiles[view.kind]
         else:
             continue
-        _merge(state, view, inherited)
+        _merge(state, view, source)
     target.toggles = {
         toggle.key: read_toggle(target.policy, toggle)
         for toggle in POLICY_TOGGLES
@@ -1018,15 +1101,15 @@ def _fill_states(
     target.toggle_sources = dict.fromkeys(target.toggles, "own")
 
 
-def _merge_limit(target: ControlTarget, view: _RuleView, inherited: bool) -> None:
+def _merge_limit(target: ControlTarget, view: _RuleView, source: str) -> None:
     """Keep one limit per key: the target's own one wins over a group's."""
     if view.limit is None or target.kind not in TIME_LIMIT_KINDS:
         return
     key = view.kind[6:]
     current = target.time_limits.get(key)
-    if current is not None and (inherited or not current.inherited):
+    if current is not None and (source != SOURCE_OWN or not current.inherited):
         return
-    target.time_limits[key] = replace(view.limit, inherited=inherited)
+    target.time_limits[key] = replace(view.limit, source=source)
 
 
 def _tiles_for(target: ControlTarget) -> list[BlockTile]:

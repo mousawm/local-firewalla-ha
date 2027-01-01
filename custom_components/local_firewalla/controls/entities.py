@@ -64,7 +64,13 @@ from .catalog import (
     TargetKind,
 )
 from .manager import FirewallaControlManager
-from .model import BlockState, ControlTarget, TimeLimitState
+from .model import (
+    SOURCE_GROUP,
+    SOURCE_USER,
+    BlockState,
+    ControlTarget,
+    TimeLimitState,
+)
 from .options import ControlOptions, get_control_options
 from .vpn import VpnClient
 
@@ -406,7 +412,9 @@ class FirewallaBlockSwitch(FirewallaControlEntity, FirewallaCommandSwitch):
         return {
             "status": state.label,
             "ends_at": ends,
-            "inherited_from_group": state.inherited,
+            "inherited_from_group": state.source in (SOURCE_GROUP, SOURCE_USER),
+            "source": state.source,
+            "scheduled": state.scheduled,
             "rule_ids": state.rule_ids,
             "next_block_timer": TIMER_PRESETS_BY_KEY[
                 self.control_manager.timer_choice(self._target_key)
@@ -743,7 +751,8 @@ class FirewallaTimeLimitEntity(FirewallaControlEntity):
             "extra_minutes": limit.extra_active(now),
             "limit_reached": limit.reached(now),
             "paused": limit.paused,
-            "inherited_from_group": limit.inherited,
+            "inherited_from_group": limit.source in (SOURCE_GROUP, SOURCE_USER),
+            "source": limit.source,
             "rule_id": limit.rule_id,
         }
 

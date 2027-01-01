@@ -454,6 +454,159 @@ async def test_unblock_deletes_own_rules_and_refuses_inherited() -> None:
         await manager.async_unblock(_key(manager, TargetKind.DEVICE, TV), "gaming")
 
 
+def _shared_payload() -> dict[str, Any]:
+    """Return a box where rules cover several groups, a user and VPN clients."""
+    payload = _payload()
+    # IOT sits inside the user areen, as in the app.
+    payload["tags"]["5"]["policy"]["userTags"] = ["7"]
+    payload["tags"]["6"] = {"uid": "6", "name": "Kids", "policy": {}}
+
+    def rule(pid: str, target: str, **extra: Any) -> dict[str, Any]:
+        return {
+            "pid": pid,
+            "action": "block",
+            "type": "category",
+            "target": target,
+            **extra,
+        }
+
+    payload["policyRules"] = [
+        rule("1", "games", tag=["tag:5", "tag:6"]),
+        rule("2", "social", tag=["tag:8"]),
+        rule("3", "av", tag=["intf:net-1"]),
+        rule("4", "gamble", guids=["wg_peer:abc"]),
+        rule("5", "drugs", tag=["tag:5"], cronTime="0 20 * * *", duration="3600"),
+        rule("6", "porn", scope=[TV, PHONE]),
+        rule("7", "p2p", tag=["tag:5"], guids=["wg_peer:abc"]),
+        rule(
+            "8",
+            "TLX-fw-youtube",
+            action="app_block",
+            tag=["tag:5", "tag:6"],
+            appTimeUsage={"app": "youtube", "apps": ["youtube"], "quota": 60},
+        ),
+        # A one-time block the box holds disabled until it starts.
+        rule(
+            "9",
+            "shopping",
+            tag=["tag:5"],
+            disabled="1",
+            idleTs=str(NOW + 3600),
+            expireTs=str(NOW + 7200),
+        ),
+    ]
+    return payload
+
+
+def _shared_manager() -> tuple[FirewallaControlManager, _FakeClient, _FakeCoordinator]:
+    client = _FakeClient()
+    coordinator = _FakeCoordinator(_shared_payload())
+    return FirewallaControlManager(coordinator, client), client, coordinator
+
+
+def test_group_blocks_from_a_user_a_network_and_a_schedule() -> None:
+    snap = build_control_snapshot(_shared_payload(), now=NOW)
+    iot = snap.find(TargetKind.GROUP, "5")
+    kids = snap.find(TargetKind.GROUP, "6")
+    tv = snap.find(TargetKind.DEVICE, TV)
+
+    # A block on the user covers the group inside it.
+    social = iot.tiles["social"]
+    assert (social.blocked, social.source, social.label) == (True, "user", "User On")
+    assert social.rule_ids == []
+    assert not kids.tiles["social"].blocked
+    assert tv.tiles["social"].label == "Group On"
+    assert tv.tiles["video"].label == "Network On"
+
+    # Active hours show, but are not an always-on block.
+    for key in ("drugs", "shopping"):
+        tile = iot.tiles[key]
+        assert (tile.blocked, tile.label) == (False, "Scheduled")
+        assert tile.rule_ids == tile.paused_rule_ids == []
+    assert kids.tiles["drugs"].label == "Block Off"
+
+    # A rule for VPN clients only is not a rule for everyone.
+    assert not snap.targets["box_box"].tiles["gambling"].blocked
+
+
+def test_rules_list_names_everyone_on_a_shared_rule() -> None:
+    payload = _shared_payload()
+    snap = build_control_snapshot(payload, now=NOW)
+    rules = {r.rule_id: r for r in build_rule_entries(payload, snap, now=NOW)}
+    iot = snap.find(TargetKind.GROUP, "5").unique_key
+    kids = snap.find(TargetKind.GROUP, "6").unique_key
+
+    assert rules["1"].scope_label == "IOT, Kids"
+    assert rules["1"].as_dict()["scopes"] == [iot, kids]
+    assert rules["1"].scope_key == iot
+    assert (rules["4"].scope_key, rules["4"].scope_label) == (None, "VPN Clients")
+    assert rules["7"].scope_label == "IOT, VPN Clients"
+
+
+async def test_unblocking_one_of_several_keeps_the_others_blocked() -> None:
+    manager, client, _ = _shared_manager()
+    iot = _key(manager, TargetKind.GROUP, "5")
+
+    await manager.async_unblock(iot, "gaming")
+    await manager.async_unblock(_key(manager, TargetKind.DEVICE, TV), "porn")
+    await manager.async_unblock(iot, "p2p")
+    await manager.async_set_time_limit(iot, "youtube", 0)
+
+    assert client.deleted == []
+    for update in client.updated:
+        del update["updatedTime"]
+    assert client.updated == [
+        {"pid": "1", "tag": ["tag:6"]},
+        {"pid": "6", "scope": [PHONE]},
+        {"pid": "7", "tag": []},  # still limited to the VPN client
+        {"pid": "8", "tag": ["tag:6"]},
+    ]
+
+
+async def test_a_timer_on_one_group_leaves_the_shared_block_on_the_other() -> None:
+    manager, client, _ = _shared_manager()
+    await manager.async_block(
+        _key(manager, TargetKind.GROUP, "5"), "gaming", minutes=30
+    )
+    assert client.deleted == []
+    assert client.updated[0]["tag"] == ["tag:6"]
+    assert client.created[0]["tag"] == ["tag:5"]
+
+
+async def test_two_groups_leaving_a_shared_rule_at_once() -> None:
+    manager, client, coordinator = _shared_manager()
+
+    async def update(value: dict[str, Any]) -> None:
+        await asyncio.sleep(0)
+        client.updated.append(value)
+
+    async def request_refresh() -> None:
+        coordinator.last_refresh_request = coordinator.last_completed_read
+
+    async def refresh() -> None:
+        # The box's copy, with what was written so far.
+        payload = _shared_payload()
+        for value in client.updated:
+            for rule in payload["policyRules"]:
+                if rule["pid"] == value["pid"]:
+                    rule.update(value)
+        coordinator.last_init_payload = payload
+        coordinator.last_completed_read += 1
+
+    client.async_update_rule_raw = update
+    coordinator.async_request_refresh = request_refresh
+    coordinator.async_refresh = refresh
+
+    await asyncio.gather(
+        manager.async_unblock(_key(manager, TargetKind.GROUP, "5"), "gaming"),
+        manager.async_unblock(_key(manager, TargetKind.GROUP, "6"), "gaming"),
+    )
+    # The first leaves the rule to the second, which then deletes it. An update
+    # to no groups would block every device.
+    assert [value["tag"] for value in client.updated] == [["tag:6"]]
+    assert client.deleted == ["1"]
+
+
 async def test_toggles_write_policy() -> None:
     manager, client, _ = _manager()
     await manager.async_set_toggle("box_box", "safe_search", True)
@@ -553,6 +706,7 @@ def test_time_limit_states() -> None:
         "reached": False,
         "paused": False,
         "inherited": False,
+        "source": "own",
     }
 
 

@@ -3419,6 +3419,22 @@ LED) and for per-client wireless connection attributes (`rssi`, `band`,
 pairing/init (`api/client.py`), but the returned data is not yet parsed into
 the normalized model.
 
+### Finding 46: One rule can cover several groups, and an emptied scope means everyone
+
+**Source:** Firewalla's published box code (`alarm/PolicyManager2.js`,
+`alarm/Policy.js`, `net2/Monitorable.js`, `master`, read 2027-01-01). **Not yet
+confirmed by a packet capture or on a live box.**
+
+- A rule's `tag`, `scope` and `guids` are lists, so one rule can cover several
+  groups, devices and VPN clients. `guids` holds the VPN clients.
+- `policy:update` merges the fields it is given into the stored rule. A `tag` or
+  `scope` sent empty is deleted from it, and a rule left with none of the three
+  applies to every device. To take one target off a shared rule, send the
+  remaining list; when nothing remains, delete the rule.
+- The box refuses an update that would make the rule equal to another one
+  (`409`, `policy already exists`).
+- Tags nest: a device in a group that sits in a user also gets the user's rules.
+
 ### Finding 45: WireGuard and AmneziaWG servers are switched in `networkConfig`
 
 **Source:** Firewalla's published box code (`firewalla/firewalla` and
