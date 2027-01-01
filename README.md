@@ -102,7 +102,7 @@ from Home Assistant:
 | **Smart Queue** (main switch, per-device opt-out, rules with High / Medium / Low priority and a speed cap per direction) | panel Network page, `smart_queue` / `smart_queue_device` switches, `add_rule` / `update_rule` with `action: qos` |
 | **Routes** (send a device's traffic, or traffic to a domain, IP, network or category, out a chosen WAN or VPN client; strict or with fallback) | panel Network page, `add_rule` / `update_rule` with `action: route` and `via` |
 | **VPN Client** (connect / disconnect each profile; pick which device, group, user or network uses it, which connects it if it is off) | panel Network page and a VPN Client row on each target page, a `VPN client` switch per profile, a `VPN client` select per picked target, `set_vpn_client`, `set_target_vpn`, `list_vpn` |
-| **VPN Server** (OpenVPN on/off) | panel Network page, `vpn_server` switch |
+| **VPN Server** (OpenVPN, WireGuard and AmneziaWG on/off) | panel Network page, `vpn_server` / `wireguard_server` / `amneziawg_server` switches |
 | **Scan** (External Open Ports, System Vulnerabilities with Automatic Scan, Port Forwarding list) | panel Scan page, `Scan open ports` / `Scan system vulnerabilities` buttons, `Open ports from Internet` / `Vulnerabilities found` sensors, `auto_scan` switch, `scan`, `get_scan_results` |
 | **Services** (DNS over HTTPS, Unbound, Custom DNS Rules, NTP Intercept) | panel Services page, `dns_over_https` / `unbound` / `ntp_intercept` switches, `add_dns_override` |
 | **Users** (create, rename, delete, Manage Devices) | panel Users page and a Devices / User card on each user's page, `create_user`, `rename_user`, `delete_user`, `set_user_devices` |
@@ -250,7 +250,7 @@ Router/bridge Mode, Social Hour, Incognito Mode, Firewalla Web, the setup wizard
 
 The vulnerability scan reports the device, service, port and user name of each weak login. The password the box found is never stored in Home Assistant. Device Active Protect's Mode and Apply To, DNS over VPN and the RADIUS server stay in the Firewalla app for now.
 
-The WireGuard server switch is left out on purpose: the box keeps its private key out of what it reports, so writing that setting back would make the box create a new key and every phone using it would need a new profile.
+The WireGuard and AmneziaWG server switches appear once the server is set up in the Firewalla app, on boxes that keep it in their network settings (Gold, Purple and newer models, not the Red and Blue series). The box only accepts its whole network settings back, so each switch reads them right before writing and changes nothing but that server's on/off flag. If the server's private key is missing from what the box sent, the switch stops with an error instead of writing, so existing client profiles keep working. Tick *WireGuard Server* and *AmneziaWG Server* under the toggles in the App controls options to get switch entities. The switch for OpenVPN is still named `vpn_server`.
 
 Ad Block mode can only be switched after it has been set once in the Firewalla app, because the app writes the filter list names the first time.
 

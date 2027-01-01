@@ -2288,6 +2288,9 @@ set_toggle:
             - device_isolation
             - emergency_access
             - rules_active
+            - vpn_server
+            - wireguard_server
+            - amneziawg_server
       name: Toggle
     "on":
       required: true

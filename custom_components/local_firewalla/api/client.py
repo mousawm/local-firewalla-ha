@@ -1188,13 +1188,19 @@ class FirewallaApiClient:
         is the current ``networkConfig`` value with the target profile's
         ``paused`` field already applied and a fresh ``ts``.
         """
+        return await self.async_set_network_config(network_config_payload)
+
+    async def async_set_network_config(
+        self, network_config: dict[str, object]
+    ) -> dict[str, object]:
+        """Write the box's full ``networkConfig`` back."""
         return await self._async_send_local_message(
             message_type=_SET_MESSAGE_TYPE,
             data={
                 _PAIRING_COMMAND_TIMEOUT_KEY: _WIRELESS_WRITE_TIMEOUT_SECONDS,
                 _WIRELESS_WRITE_LAN_ONLY_KEY: _WIRELESS_WRITE_LAN_ONLY_VALUE,
                 _COMMAND_ITEM_KEY: "networkConfig",
-                _COMMAND_VALUE_KEY: {"config": network_config_payload},
+                _COMMAND_VALUE_KEY: {"config": network_config},
             },
             target=DEFAULT_INIT_TARGET,
         )

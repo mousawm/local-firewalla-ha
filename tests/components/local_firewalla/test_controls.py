@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -36,6 +37,7 @@ from custom_components.local_firewalla.controls import (
     TargetKind,
     build_control_snapshot,
 )
+from custom_components.local_firewalla.controls.model import find_vpn_server
 from custom_components.local_firewalla.controls.options import get_control_options
 from custom_components.local_firewalla.controls.vpn import target_vpn
 from custom_components.local_firewalla.models import (
@@ -315,6 +317,11 @@ class _FakeClient:
         self.commands: list[tuple[str, dict[str, Any] | None]] = []
         self.replies: dict[str, dict[str, Any]] = {}
         self.sets: list[tuple[str, dict[str, Any], str]] = []
+        self.network_configs: list[dict[str, Any]] = []
+
+    async def async_set_network_config(self, config: dict[str, Any]) -> dict[str, Any]:
+        self.network_configs.append(config)
+        return {"ncid": "new"}
 
     async def async_set_feature(self, feature: str, enabled: bool) -> None:
         self.features.append((feature, enabled))
@@ -1834,6 +1841,133 @@ def test_vpn_clients_and_switches() -> None:
     assert manager.target_vpn(tv.unique_key) == "wg1"
 
 
+_WG_KEY = "A" * 43 + "="
+
+
+def _vpn_server_config() -> dict[str, Any]:
+    return {
+        "ncid": "n1",
+        "ts": 1,
+        "interface": {
+            "phy": {"eth0": {"enabled": True}},
+            "wireguard": {
+                "wg0": {
+                    "enabled": False,
+                    "listenPort": 51820,
+                    "privateKey": _WG_KEY,
+                    "peers": [{"publicKey": "p1", "presharedKey": "s1"}],
+                },
+                "wg_ap": {"enabled": True, "assetsController": True},
+                "wg1": {"enabled": True, "mspId": "msp-1"},
+            },
+            "amneziawg": {"awg0": {"enabled": True, "privateKey": _WG_KEY, "jc": 4}},
+        },
+    }
+
+
+def _vpn_server_manager() -> tuple[
+    FirewallaControlManager, _FakeClient, _FakeCoordinator
+]:
+    client = _FakeClient()
+    coordinator = _FakeCoordinator(_payload() | {"networkConfig": _vpn_server_config()})
+    return FirewallaControlManager(coordinator, client), client, coordinator
+
+
+def test_vpn_server_states() -> None:
+    manager, _, _ = _vpn_server_manager()
+    box = manager.snapshot.find(TargetKind.BOX, "box")
+    # Access point and mesh interfaces are on, but are not the user's server.
+    assert box.toggles["wireguard_server"] is False
+    assert box.toggles["amneziawg_server"] is True
+
+    # No switch for a server the box does not have.
+    plain, _, _ = _manager()
+    toggles = plain.snapshot.find(TargetKind.BOX, "box").toggles
+    assert "wireguard_server" not in toggles and "amneziawg_server" not in toggles
+    assert "vpn_server" in toggles
+
+
+def test_find_vpn_server_with_several_or_odd_entries() -> None:
+    own, other = {"enabled": True}, {"enabled": False}
+    both = {"interface": {"wireguard": {"wg5": other, "wg0": own}}}
+    assert find_vpn_server(both, "wireguard") is own
+    only = {"interface": {"wireguard": {"wg5": other}}}
+    assert find_vpn_server(only, "wireguard") is other
+    unclear = {"interface": {"wireguard": {"wg5": other, "wg6": own}}}
+    assert find_vpn_server(unclear, "wireguard") is None
+    for config in (None, {}, {"interface": None}, {"interface": {"wireguard": []}}):
+        assert find_vpn_server(config, "wireguard") is None
+
+
+@pytest.mark.parametrize(
+    ("toggle", "category", "interface", "turn_on"),
+    [
+        ("wireguard_server", "wireguard", "wg0", True),
+        ("amneziawg_server", "amneziawg", "awg0", False),
+    ],
+)
+async def test_vpn_server_switch_changes_only_its_flag(
+    toggle: str, category: str, interface: str, turn_on: bool
+) -> None:
+    manager, client, coordinator = _vpn_server_manager()
+    # The box changed since the last update: the write builds on a fresh read.
+    fresh = _vpn_server_config() | {"ncid": "n2", "dns": {"eth0": {}}}
+    client.replies["networkConfig"] = fresh
+
+    await manager.async_set_toggle("box_box", toggle, turn_on)
+
+    expected = _vpn_server_config() | {"ncid": "n2", "dns": {"eth0": {}}}
+    expected["interface"][category][interface]["enabled"] = turn_on
+    (written,) = client.network_configs
+    assert written.pop("ts") > expected.pop("ts")
+    assert written == expected
+    assert client.policies == []
+    assert coordinator.refreshes == 1
+
+
+async def test_vpn_server_switches_do_not_overlap() -> None:
+    manager, client, _ = _vpn_server_manager()
+    steps: list[str] = []
+
+    async def _read(item: str, value: dict[str, Any] | None = None) -> dict[str, Any]:
+        steps.append("read")
+        await asyncio.sleep(0)
+        return _vpn_server_config()
+
+    async def _write(config: dict[str, Any]) -> dict[str, Any]:
+        await asyncio.sleep(0)
+        steps.append("write")
+        return {}
+
+    client.async_get_item = _read
+    client.async_set_network_config = _write
+    await asyncio.gather(
+        manager.async_set_toggle("box_box", "wireguard_server", True),
+        manager.async_set_toggle("box_box", "amneziawg_server", False),
+    )
+    assert steps == ["read", "write", "read", "write"]
+
+
+async def test_vpn_server_switch_refuses_an_unsafe_write() -> None:
+    manager, client, _ = _vpn_server_manager()
+    for key in (None, "", "*** redacted ***"):
+        config = _vpn_server_config()
+        config["interface"]["wireguard"]["wg0"]["privateKey"] = key
+        client.replies["networkConfig"] = config
+        with pytest.raises(FirewallaControlError, match="did not report"):
+            await manager.async_set_toggle("box_box", "wireguard_server", True)
+
+    # Removed in the app since the last update.
+    client.replies["networkConfig"] = {"interface": {}}
+    with pytest.raises(FirewallaControlError, match="not set up"):
+        await manager.async_set_toggle("box_box", "wireguard_server", True)
+
+    # Already as asked: nothing to write.
+    client.replies["networkConfig"] = _vpn_server_config()
+    await manager.async_set_toggle("box_box", "wireguard_server", False)
+    assert client.network_configs == []
+
+
 async def test_vpn_and_route_actions() -> None:
     manager, client = _network_manager()
 
@@ -1935,7 +2069,7 @@ async def test_network_services_and_entities(hass: HomeAssistant) -> None:
             "control_box": True,
             "control_devices": [TV],
             "control_tiles": [],
-            "control_toggles": ["smart_queue", "vpn_server"],
+            "control_toggles": ["smart_queue", "vpn_server", "amneziawg_server"],
         },
     )
     entry.add_to_hass(hass)
@@ -1943,13 +2077,14 @@ async def test_network_services_and_entities(hass: HomeAssistant) -> None:
     with (
         patch(
             f"{client}.async_get_runtime_init_payload",
-            return_value=_network_payload(),
+            return_value=_network_payload() | {"networkConfig": _vpn_server_config()},
         ),
         patch(f"{client}.build_runtime_snapshot", return_value=_snapshot()),
         patch(
             f"{client}.async_create_rule_raw", new=AsyncMock(return_value="78")
         ) as create,
         patch(f"{client}.async_update_rule_raw", new=AsyncMock()) as update,
+        patch(f"{client}.async_set_network_config", new=AsyncMock()) as set_network,
         patch(
             f"{client}.async_set_target_policy", new=AsyncMock(return_value={})
         ) as set_policy,
@@ -1959,6 +2094,7 @@ async def test_network_services_and_entities(hass: HomeAssistant) -> None:
                 side_effect=lambda item, value=None: {
                     "externalScanResults": _EXTERNAL_SCAN,
                     "weakPasswordScanTasks": _WEAK_SCAN,
+                    "networkConfig": _vpn_server_config(),
                 }[item]
             ),
         ),
@@ -2130,6 +2266,15 @@ async def test_network_services_and_entities(hass: HomeAssistant) -> None:
             {"type": "wireguard", "profileId": "wg1"},
         )
         assert ids["license-123_control_box_box_toggle_smart_queue"]
+
+        server_id = ids["license-123_control_box_box_toggle_amneziawg_server"]
+        assert hass.states.get(server_id).state == "on"
+        await hass.services.async_call(
+            "switch", "turn_off", {"entity_id": server_id}, blocking=True
+        )
+        interfaces = set_network.await_args.args[0]["interface"]
+        assert interfaces["amneziawg"]["awg0"]["enabled"] is False
+        assert interfaces["amneziawg"]["awg0"]["privateKey"] == _WG_KEY
 
 
 _WEAK_SCAN = {

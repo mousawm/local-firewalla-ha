@@ -172,6 +172,9 @@ class PolicyToggle:
     # `enableFeature` / `disableFeature` commands, not with a policy; when it
     # is off the setting does nothing anywhere.
     feature: str | None = None
+    # A VPN server the box keeps in its network config, not in a policy: its
+    # `networkConfig.interface` category. Boxes without that server lack it.
+    vpn_server: str | None = None
 
 
 _ALL: Final = (
@@ -332,6 +335,24 @@ POLICY_TOGGLES: Final[tuple[PolicyToggle, ...]] = (
         "vpn",
         PolicyShape.STATE,
         (TargetKind.BOX,),
+    ),
+    PolicyToggle(
+        "wireguard_server",
+        "WireGuard Server",
+        "mdi:vpn",
+        "",
+        PolicyShape.BOOL,
+        (TargetKind.BOX,),
+        vpn_server="wireguard",
+    ),
+    PolicyToggle(
+        "amneziawg_server",
+        "AmneziaWG Server",
+        "mdi:vpn",
+        "",
+        PolicyShape.BOOL,
+        (TargetKind.BOX,),
+        vpn_server="amneziawg",
     ),
     # Protect > Device Active Protect: the main switch is the `dap` feature.
     # Its mode and Apply To stay in the app (their format is not confirmed).
