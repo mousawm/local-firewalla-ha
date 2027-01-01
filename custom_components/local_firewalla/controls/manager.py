@@ -59,6 +59,7 @@ from .model import (
     build_control_snapshot,
     build_toggle_value,
     find_vpn_server,
+    scope_without,
 )
 from .rules import (
     DISTURB_MATCHES,
@@ -458,6 +459,37 @@ class FirewallaControlManager:
             payload["autoDeleteWhenExpires"] = "1"
         return payload
 
+    async def _async_release_rule(self, target: ControlTarget, rule_id: str) -> None:
+        """Take a target off a rule, and delete the rule if nobody else is on it.
+
+        One rule can cover several groups or devices. Deleting it for one of
+        them would also unblock the others.
+        """
+        # Two targets can leave the same rule at once; the second has to start
+        # from what the first one left.
+        async with self.in_order(f"rule/{rule_id}"):
+            payload = self._coordinator.last_init_payload or {}
+            raw_rules = payload.get("policyRules")
+            rule = next(
+                (
+                    rule
+                    for rule in (raw_rules if isinstance(raw_rules, list) else [])
+                    if isinstance(rule, Mapping) and str(rule.get("pid")) == rule_id
+                ),
+                None,
+            )
+            if rule is None:
+                return
+            changes = scope_without(rule, target)
+            if changes is None:
+                await self._client.async_delete_rule(rule_id)
+            elif changes:
+                await self._client.async_update_rule_raw(
+                    {"pid": rule_id, **changes, "updatedTime": time.time()}
+                )
+                # Makes the next one to leave this rule read it again first.
+                await self._coordinator.async_request_refresh()
+
     async def async_block(
         self,
         unique_key: str,
@@ -486,7 +518,7 @@ class FirewallaControlManager:
         state = self._block_state(target, block_key)
         # Replace the target's own rules so a new timer wins over an old one.
         for rule_id in [*state.rule_ids, *state.paused_rule_ids]:
-            await self._client.async_delete_rule(rule_id)
+            await self._async_release_rule(target, rule_id)
         payload = self.build_block_payload(target, block_key, duration)
         LOGGER.debug("Creating Firewalla block rule for %s: %s", unique_key, payload)
         await self._client.async_create_rule_raw(payload)
@@ -499,11 +531,11 @@ class FirewallaControlManager:
         rule_ids = [*state.rule_ids, *state.paused_rule_ids]
         if not rule_ids and state.inherited:
             raise FirewallaControlError(
-                f"{target.name} is blocked by one of its groups; "
-                "turn the block off on the group"
+                f"{target.name} is blocked by its {state.source}; "
+                f"turn the block off on the {state.source}"
             )
         for rule_id in rule_ids:
-            await self._client.async_delete_rule(rule_id)
+            await self._async_release_rule(target, rule_id)
         await self._coordinator.async_request_refresh()
 
     # --- toggles -------------------------------------------------------------
@@ -663,9 +695,10 @@ class FirewallaControlManager:
         if limit is not None:
             return limit
         if limit_key in target.time_limits:
+            source = target.time_limits[limit_key].source
             raise FirewallaControlError(
-                f"The {limit_key} time limit on {target.name} comes from one of "
-                "its groups; change it on the group"
+                f"The {limit_key} time limit on {target.name} comes from its "
+                f"{source}; change it on the {source}"
             )
         raise FirewallaControlError(
             f"{target.name} has no {limit_key} time limit; set one first"
@@ -722,7 +755,7 @@ class FirewallaControlManager:
         if minutes is not None and minutes <= 0:
             if limit is None:
                 return
-            await self._client.async_delete_rule(limit.rule_id)
+            await self._async_release_rule(target, limit.rule_id)
             await self._coordinator.async_request_refresh()
             return
         if minutes is not None and minutes > TIME_LIMIT_MAX_MINUTES:

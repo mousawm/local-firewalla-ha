@@ -176,8 +176,10 @@ The panel works for every target on the box, picked in the options or not.
 Blocks are ordinary Firewalla rules, created the same way the app creates them, so the app shows them too:
 category rules (`games`, `social`, `av`, `porn`, `gamble`, `violence`, `drugs`, `p2p`, `shopping`, `vpn`), app rules (`TLX-fw-<app>`), and
 `mac` rules for Internet. Timed blocks carry `expire` and remove themselves. Toggles write the box's policy keys (`adblock`, `safeSearch`,
-`family`, `doh`, `unbound`, `monitor`, `isolation`, `acl` + `aclTimer`). Turning a block off deletes the target's own rule; a block that comes
-from a group shows as *Group On* and is turned off on the group.
+`family`, `doh`, `unbound`, `monitor`, `isolation`, `acl` + `aclTimer`). Turning a block off deletes the target's own rule. If the rule also
+covers other groups or devices, only this one is taken off it and the others stay blocked. A block that comes from a wider scope shows as
+*Group On*, *User On* (a group inside a user) or *Network On*, and is turned off there. A block with active hours shows as *Scheduled*; its
+switch stays off, because the switch is for always-on and timed blocks.
 
 Disturb rules use the box's own levels: `moderate` is the app's Annoying and `high` is Super Annoying (the box reads the limits from its cloud config). `custom` takes `rate_limit` (Mbps), `packet_loss` (%) and `delay` (ms). Example:
 
